@@ -130,7 +130,7 @@ CC_REAL_SERVER=1 CC_TEST_DIR=/tmp/cc-it npx vitest run tests/realserver.test.ts
    Workflow `release.yml` соберёт установщики для всех систем и опубликует GitHub Release. Установленные копии найдут обновление сами (`publish` в `electron-builder.yml`).
 4. Сайт из папки `site/` выкладывается на GitHub Pages workflow `pages.yml` при изменениях в `site/`.
 
-Сборки не подписаны, поэтому Windows SmartScreen показывает «Неизвестный издатель». Для open-source проектов существует бесплатная подпись кода (например, SignPath Foundation, условия нужно проверить на их сайте). Чек-лист перед релизом: [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md).
+Сборки не подписаны, поэтому Windows SmartScreen показывает «Неизвестный издатель». Для open-source проектов существует бесплатная подпись кода (например, SignPath Foundation, условия нужно проверить на их сайте).
 
 ## 6. Облако: лимиты серверов, баны и Telegram Stars
 
