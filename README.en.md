@@ -18,21 +18,15 @@ A desktop app (Windows / macOS / Linux) to run and manage Minecraft servers on y
 
 **Languages:** English and Russian. The language follows the system by default and can be switched in ⚙ Settings → “Язык / Language”.
 
-## Build from source
+**[Website](https://bogdanger011.github.io/Blockpilot/)** · **[Download](https://github.com/bogdanger011/Blockpilot/releases/latest)** · **[Telegram bot](https://t.me/BlockkPilotBot)**
 
-```bash
-npm install
-npm run dev          # run in development
-npm run dist:win     # installer → release/BlockPilot-Setup-x.y.z.exe
-npm test             # unit tests
-```
+## Install
 
-Real-server end-to-end tests (need Java 21 and internet):
+1. Download the installer for your system from the **[latest release](https://github.com/bogdanger011/Blockpilot/releases/latest)**: `BlockPilot-Setup-x.y.z.exe` (Windows 10/11), `…-mac-arm64.dmg` (Apple Silicon) or `…-mac-x64.dmg` (Intel), `….AppImage` (Linux).
+2. If Windows shows “Windows protected your PC”, click **More info → Run anyway**. This is the usual warning for apps without a paid code-signing certificate.
+3. No need to install Java: BlockPilot picks or downloads the right version itself. Updates install themselves.
 
-```bash
-CC_REAL_SERVER=1 CC_TEST_DIR=/tmp/bp npx vitest run tests/realserver.test.ts
-CC_REAL_INSTALLS=1 CC_TEST_DIR=/tmp/bp2 npx vitest run tests/installs.test.ts
-```
+**Price:** every feature is free, with up to 3 servers. More servers cost ⭐ Telegram Stars in [@BlockkPilotBot](https://t.me/BlockkPilotBot), or invite friends: +1 server for every two.
 
 ## New in 1.2
 
@@ -52,26 +46,13 @@ CC_REAL_INSTALLS=1 CC_TEST_DIR=/tmp/bp2 npx vitest run tests/installs.test.ts
 
 See [CHANGELOG.md](CHANGELOG.md).
 
-## Cloud: server limits, bans and Telegram Stars (for the owner)
+## Privacy
 
-Official builds connect to **BlockPilot Cloud** (the `server/` folder, Node.js 22.13+, no runtime dependencies):
+Official builds show a consent screen on first launch. Sent: a random installation ID, app version, OS, system language, number of servers, and Telegram ID/@username only if you link Telegram. Never sent: worlds, files, logs, server settings, player names/IPs, RCON passwords. Your IP is not stored.
 
-- a free plan (2 servers by default) plus extra server slots sold for **⭐ Telegram Stars** in your bot, shared by all installations linked to the same Telegram account;
-- an **admin panel** at `https://your-domain/admin`: every installation (OS, version, language, server count, limit, Telegram, last seen) and payment, bans with a reason, bonus slots, Stars refunds, an audit log.
+## For developers
 
-Deployment guide (VPS, Docker or systemd, Caddy, @BotFather, `.env`, embedding the public key): [docs/CLOUD.md](docs/CLOUD.md) (in Russian). A build without the `MAIN_VITE_CLOUD_*` variables (`npm run dev`, forks) runs without the cloud: no limits, nothing is sent.
-
-**Privacy.** Official builds show a consent screen on first launch. Sent: a random installation ID, app version, OS, system language, number of servers, and Telegram ID/@username only if the user links Telegram. Never sent: worlds, files, logs, server settings, player names/IPs, RCON passwords. The user's IP is not stored.
-
-**Security.** See [SECURITY.md](SECURITY.md) for the protections (Electron Fuses, ASAR integrity, sandboxed renderer, safe unzip, HTTPS + checksums, signed cloud tokens) and how to report a vulnerability.
-
-## Translations
-
-UI strings are written in Russian as `t("…")` and translated in `src/shared/i18n.en.ts`. `npm run i18n:check` (also run in CI) lists untranslated strings.
-
-## Releasing
-
-Set `publish.owner` in `electron-builder.yml`, add the repository variables `BLOCKPILOT_CLOUD_URL`, `BLOCKPILOT_CLOUD_PUBLIC_KEY`, `BLOCKPILOT_TELEGRAM_BOT` (optional: without them the release has no cloud), bump `version` in `package.json`, push a tag `vX.Y.Z`. The `release.yml` workflow builds installers for all platforms and attaches them to a GitHub Release; installed apps update themselves.
+Building from source, architecture, tests, the cloud server and releasing: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) (in Russian; quick start: `npm install`, `npm run dev`, `npm test`). Security and reporting vulnerabilities: [SECURITY.md](SECURITY.md).
 
 ## License
 
