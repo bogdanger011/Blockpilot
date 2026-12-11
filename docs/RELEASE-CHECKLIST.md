@@ -12,7 +12,7 @@
   git push -u origin main
   ```
   `.env`, `server/data`, `node_modules` в репозиторий не попадут: они в `.gitignore`.
-- [ ] `electron-builder.yml`: `owner: YOUR_GITHUB_USERNAME` → свой ник. Без этого автообновление не найдёт релизы.
+- [x] `electron-builder.yml`: `owner` и `repo` указывают на `bogdanger011/Blockpilot`. Без этого автообновление не найдёт релизы.
 - [ ] Settings → Actions → General → Workflow permissions → **Read and write** (чтобы релиз мог прикрепить файлы).
 - [ ] После первого push проверить вкладку Actions: CI должен быть зелёным на Windows, macOS и Linux.
 

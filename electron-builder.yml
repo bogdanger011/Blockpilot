@@ -26,8 +26,8 @@ electronFuses:
 # Auto-update source. Replace "owner" with your GitHub user/organization before the first release.
 publish:
   provider: github
-  owner: YOUR_GITHUB_USERNAME
-  repo: blockpilot
+  owner: bogdanger011
+  repo: Blockpilot
   releaseType: release
 win:
   target:
