@@ -7,7 +7,7 @@
 
 **[Сайт](https://bogdanger011.github.io/Blockpilot/)** · **[Скачать](https://github.com/bogdanger011/Blockpilot/releases/latest)** · **[Telegram-бот](https://t.me/BlockkPilotBot)**
 
-![Обзор](docs/dashboard.png)
+![Сервер с модами и подключение друзей в BlockPilot](docs/demo.gif)
 
 ---
 
@@ -96,6 +96,8 @@
 ![Подключение для друзей](docs/connect.png)
 
 ## 4. Возможности
+
+![Обзор](docs/dashboard.png)
 
 ### Новое в 1.2 (подробно — в [CHANGELOG.md](CHANGELOG.md))
 
