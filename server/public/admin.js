@@ -129,6 +129,7 @@
         ['Забанено', s.banned],
         ['Платежей', s.payments],
         ['Заработано', `${s.stars} ⭐`],
+        ['Приглашено друзей', s.referrals ?? 0],
         ['Серверов у всех', s.servers]
       ].map(([l, v]) => h('div', { class: 'card' }, h('div', { class: 'l' }, l), h('div', { class: 'v' }, String(v))))
     )
@@ -161,7 +162,7 @@
         'tr',
         {},
         h('td', {}, h('div', { class: 'mono' }, r.id.slice(0, 8)), h('div', { class: 'sub' }, `${r.os || '?'} ${r.arch || ''} · v${r.app_version || '?'} · ${r.locale || ''}`)),
-        h('td', {}, tgName ? h('div', {}, tgName, h('div', { class: 'sub mono' }, `id ${r.tg_id} · куплено +${r.tg_extra}`)) : h('span', { class: 'sub' }, 'не привязан')),
+        h('td', {}, tgName ? h('div', {}, tgName, h('div', { class: 'sub mono' }, `id ${r.tg_id} · куплено +${r.tg_extra}` + (r.tg_referrals ? ` · друзей ${r.tg_referrals} (+${r.tg_ref_servers})` : ''))) : h('span', { class: 'sub' }, 'не привязан')),
         h('td', {}, h('b', {}, `${r.servers_count} / ${r.max_servers}`), h('div', { class: 'sub' }, `бонус +${r.bonus_servers}`)),
         h('td', {}, ago(r.last_seen), h('div', { class: 'sub' }, `с ${dt(r.created_at)} · ${r.checkins} заходов`)),
         h('td', {}, banned ? h('span', { class: 'badge b-red', title: r.ban_reason || r.tg_ban_reason || '' }, r.banned ? 'БАН' : 'БАН TG') : Date.now() - r.last_seen < 86400000 ? h('span', { class: 'badge b-green' }, 'АКТИВЕН') : h('span', { class: 'badge b-gray' }, 'НЕАКТИВЕН'), banned ? h('div', { class: 'sub' }, r.ban_reason || r.tg_ban_reason || '') : null),

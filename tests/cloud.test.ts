@@ -219,6 +219,45 @@ describe('BlockPilot Cloud', () => {
     expect(audit.data.rows.map((a: any) => a.action)).toEqual(expect.arrayContaining(['ban-install', 'unban-install', 'set-bonus', 'refund', 'payment', 'link']))
   })
 
+  it('referral program: +1 server for every 2 friends who link a fresh install', async () => {
+    const base = (await client.sync(1)).maxServers!
+    const toReferrer = () => [...calls].reverse().find((c) => c.method === 'sendMessage' && c.params.chat_id === 555)!.params.text as string
+    async function friendLinks(id: number, file: string) {
+      const friend = { id, username: `friend${id}`, language_code: 'ru' }
+      await cloud.bot.handle(msg('/start ref_555', friend) as any)
+      const c = makeClient(join(tmp, file))
+      await c.acceptConsent()
+      await c.sync(0)
+      const link = await c.linkCode()
+      await cloud.bot.handle(msg(`/start ${link.code}`, friend) as any)
+      return c
+    }
+
+    const a = await friendLinks(1001, 'friend-a.json')
+    expect(toReferrer()).toMatch(/Засчитано друзей: 1\. До следующего бонуса: 1/)
+    expect((await client.sync(1)).maxServers).toBe(base)
+
+    await friendLinks(1002, 'friend-b.json')
+    expect(toReferrer()).toMatch(/Лимит увеличен на 1/)
+    expect((await client.sync(1)).maxServers).toBe(base + 1)
+
+    // no abuse: self-invites, users the bot already knows, and re-linking an install that was linked before
+    await cloud.bot.handle(msg('/start ref_1002', { id: 1002, username: 'friend1002', language_code: 'ru' }) as any)
+    await cloud.bot.handle(msg('/start ref_555', { id: 777, username: 'thief', language_code: 'en' }) as any)
+    expect(cloud.svc.referralPending(555)).toBe(0)
+    const c3 = { id: 1003, username: 'friend1003', language_code: 'ru' }
+    await cloud.bot.handle(msg('/start ref_555', c3) as any)
+    expect(cloud.svc.referralPending(555)).toBe(1)
+    await cloud.bot.handle(msg(`/start ${(await a.linkCode()).code}`, c3) as any)
+    expect(cloud.svc.referralCount(555)).toBe(2)
+
+    await cloud.bot.handle(msg('/invite') as any)
+    expect(lastCall('sendMessage')!.params.text).toMatch(/start=ref_555[\s\S]*Засчитано друзей: <b>2<\/b>[\s\S]*Получено серверов: <b>\+1<\/b>/)
+    expect((await admin('overview')).data.stats.referrals).toBe(2)
+    const row = (await admin('installs?q=player')).data.rows.find((r: any) => r.tg_id === 555)
+    expect(row).toMatchObject({ tg_referrals: 2, tg_ref_servers: 1, max_servers: base + 1 })
+  })
+
   it('bot long-polling picks up updates', async () => {
     const before = calls.filter((c) => c.method === 'sendMessage').length
     queue.push(msg('/status'))

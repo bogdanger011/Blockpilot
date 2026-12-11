@@ -27,6 +27,10 @@ export interface TgUserRow {
   terms_accepted_at: number | null
   banned: number
   ban_reason: string | null
+  /** Telegram user who invited this one (referral program). */
+  referred_by: number | null
+  /** When the invite counted: the invited user linked a fresh BlockPilot install. */
+  referral_qualified_at: number | null
 }
 
 export interface PaymentRow {
@@ -87,6 +91,11 @@ export class Db {
         at INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT, details TEXT
       );
     `)
+    // migrations for databases created by older versions
+    const cols = new Set((this.sql.prepare('PRAGMA table_info(tg_users)').all() as { name: string }[]).map((c) => c.name))
+    if (!cols.has('referred_by')) this.sql.exec('ALTER TABLE tg_users ADD COLUMN referred_by INTEGER')
+    if (!cols.has('referral_qualified_at')) this.sql.exec('ALTER TABLE tg_users ADD COLUMN referral_qualified_at INTEGER')
+    this.sql.exec('CREATE INDEX IF NOT EXISTS tg_users_ref ON tg_users(referred_by)')
   }
 
   audit(actor: string, action: string, target?: string, details?: unknown): void {

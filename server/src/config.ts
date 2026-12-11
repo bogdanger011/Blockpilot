@@ -17,6 +17,9 @@ export interface Config {
   trustProxy: boolean
   freeServers: number
   packs: Pack[]
+  /** Referral program: every `referralInvites` qualified invites give `referralServers` slots (0 = off). */
+  referralInvites: number
+  referralServers: number
   adminPassword: string
   sessionSecret: Buffer
   botToken: string
@@ -57,6 +60,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     dataDir,
     trustProxy: env.TRUST_PROXY === '1',
     freeServers: Math.max(0, Number(env.FREE_SERVERS ?? 2)),
+    referralInvites: Math.max(0, Math.floor(Number(env.REFERRAL_INVITES ?? 2)) || 0),
+    referralServers: Math.max(0, Math.floor(Number(env.REFERRAL_SERVERS ?? 1)) || 0),
     packs,
     adminPassword,
     sessionSecret: env.SESSION_SECRET ? Buffer.from(env.SESSION_SECRET) : loadSecret(dataDir),

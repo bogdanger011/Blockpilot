@@ -70,6 +70,9 @@ export class Bot {
         return this.onStart(m.from, m.chat.id, arg)
       case '/buy':
         return this.showPacks(m.from, m.chat.id)
+      case '/invite':
+      case '/ref':
+        return this.invite(m.from, m.chat.id)
       case '/status':
         return this.status(m.from, m.chat.id)
       case '/terms':
@@ -87,27 +90,57 @@ export class Bot {
     return this.svc.db.upsertTgUser(from.id, from.username ?? null, from.first_name ?? null)
   }
 
+  private get referralOn(): boolean {
+    return this.svc.cfg.referralInvites > 0 && this.svc.cfg.referralServers > 0
+  }
+
   private limitText(tgId: number, lang: Lang): string {
     const u = this.svc.db.tgUser(tgId)!
     const installs = this.svc.installsOf(tgId)
-    const limit = this.svc.cfg.freeServers + u.extra_servers
+    const ref = this.svc.referralServersOf(tgId)
+    const limit = this.svc.cfg.freeServers + u.extra_servers + ref
+    const refPart = ref ? L(lang, ` + за друзей ${ref}`, ` + referrals ${ref}`) : ''
     return L(
       lang,
-      `Лимит серверов: <b>${limit}</b> (бесплатно ${this.svc.cfg.freeServers} + куплено ${u.extra_servers}). Привязано установок: ${installs.length}.`,
-      `Server limit: <b>${limit}</b> (free ${this.svc.cfg.freeServers} + purchased ${u.extra_servers}). Linked installs: ${installs.length}.`
+      `Лимит серверов: <b>${limit}</b> (бесплатно ${this.svc.cfg.freeServers} + куплено ${u.extra_servers}${refPart}). Привязано установок: ${installs.length}.`,
+      `Server limit: <b>${limit}</b> (free ${this.svc.cfg.freeServers} + purchased ${u.extra_servers}${refPart}). Linked installs: ${installs.length}.`
     )
   }
 
   private buyKeyboard(lang: Lang) {
-    return { inline_keyboard: [[{ text: L(lang, '⭐ Увеличить лимит', '⭐ Increase limit'), callback_data: 'menu:buy' }]] }
+    const rows = [[{ text: L(lang, '⭐ Увеличить лимит', '⭐ Increase limit'), callback_data: 'menu:buy' }]]
+    if (this.referralOn) rows.push([{ text: L(lang, '👥 Пригласить друзей', '👥 Invite friends'), callback_data: 'menu:invite' }])
+    return { inline_keyboard: rows }
+  }
+
+  /** "+1 server for every 2 friends" */
+  private referralRule(lang: Lang): string {
+    const { referralInvites: per, referralServers: give } = this.svc.cfg
+    return L(lang, `+${give} сервер(ов) за каждых ${per} приглашённых друзей`, `+${give} server(s) for every ${per} invited friends`)
   }
 
   // ------------------------------------------------------------------ commands
 
   private async onStart(from: TgUser, chatId: number, code: string): Promise<void> {
     const lang = langOf(from)
+    const isNew = !this.svc.db.tgUser(from.id)
     const tgu = this.user(from)
     if (code === 'buy') return this.showPacks(from, chatId)
+    if (code === 'invite') return this.invite(from, chatId)
+    const ref = /^ref_(\d{1,15})$/.exec(code)
+    if (ref) {
+      const invited = this.svc.attachReferral(tgu.id, Number(ref[1]), isNew)
+      if (invited)
+        await this.tg.send(
+          chatId,
+          L(
+            lang,
+            '🤝 Вас пригласил друг! Скачайте BlockPilot и привяжите его к этому Telegram (<b>Настройки → Аккаунт → Привязать Telegram</b>), тогда приглашение засчитается.',
+            '🤝 A friend invited you! Get BlockPilot and link it to this Telegram (<b>Settings → Account → Link Telegram</b>) so the invite counts.'
+          )
+        )
+      return this.onStart(from, chatId, '')
+    }
     if (code) {
       if (!/^[A-Za-z0-9_-]{8,64}$/.test(code)) return void (await this.tg.send(chatId, L(lang, 'Неверный код привязки.', 'Invalid link code.')))
       const install = this.svc.linkTelegram(code, tgu)
@@ -118,14 +151,19 @@ export class Bot {
         L(lang, `✅ BlockPilot привязан к вашему Telegram (установка <code>${install.id.slice(0, 8)}</code>).\n\n`, `✅ BlockPilot is linked to your Telegram (install <code>${install.id.slice(0, 8)}</code>).\n\n`) + this.limitText(tgu.id, lang),
         { reply_markup: this.buyKeyboard(lang) }
       )
+      if (install.referral) await this.notifyReferrer(install.referral.referrerId, install.referral.count, install.referral.reward)
       return
     }
     await this.tg.send(
       chatId,
       L(
         lang,
-        `👋 Это бот <b>BlockPilot</b> — менеджера серверов Minecraft.\n\n1. В приложении откройте <b>Настройки → Аккаунт → Привязать Telegram</b>.\n2. Здесь можно увеличить лимит серверов за ⭐ Telegram Stars: /buy\n\n/status — ваш лимит · /terms — условия · /paysupport — помощь с оплатой`,
-        `👋 This is the <b>BlockPilot</b> bot — a Minecraft server manager.\n\n1. In the app open <b>Settings → Account → Link Telegram</b>.\n2. Increase your server limit with ⭐ Telegram Stars: /buy\n\n/status — your limit · /terms — terms · /paysupport — payment help`
+        `👋 Это бот <b>BlockPilot</b> — менеджера серверов Minecraft.\n\n1. В приложении откройте <b>Настройки → Аккаунт → Привязать Telegram</b>.\n2. Здесь можно увеличить лимит серверов за ⭐ Telegram Stars: /buy` +
+          (this.referralOn ? `\n3. Или бесплатно: ${this.referralRule(lang)} — /invite` : '') +
+          `\n\n/status — ваш лимит · /terms — условия · /paysupport — помощь с оплатой`,
+        `👋 This is the <b>BlockPilot</b> bot — a Minecraft server manager.\n\n1. In the app open <b>Settings → Account → Link Telegram</b>.\n2. Increase your server limit with ⭐ Telegram Stars: /buy` +
+          (this.referralOn ? `\n3. Or for free: ${this.referralRule(lang)} — /invite` : '') +
+          `\n\n/status — your limit · /terms — terms · /paysupport — payment help`
       ),
       { reply_markup: this.buyKeyboard(lang) }
     )
@@ -176,6 +214,38 @@ export class Bot {
     await this.tg.send(chatId, this.limitText(tgu.id, lang) + (lines.length ? '\n\n' + lines.join('\n') : ''), { reply_markup: this.buyKeyboard(lang) })
   }
 
+  private async invite(from: TgUser, chatId: number): Promise<void> {
+    const lang = langOf(from)
+    const tgu = this.user(from)
+    if (!this.referralOn) return this.help(from, chatId)
+    if (tgu.banned) return void (await this.tg.send(chatId, L(lang, '⛔ Аккаунт заблокирован.', '⛔ This account is banned.')))
+    const per = this.svc.cfg.referralInvites
+    const count = this.svc.referralCount(tgu.id)
+    const pending = this.svc.referralPending(tgu.id)
+    const earned = this.svc.referralServersOf(tgu.id)
+    const left = per - (count % per)
+    const url = this.svc.referralUrl(tgu.id)
+    await this.tg.send(
+      chatId,
+      L(
+        lang,
+        `👥 <b>Приглашайте друзей</b>: ${this.referralRule(lang)}.\n\nВаша ссылка:\n${esc(url)}\n\nДруг засчитывается, когда он впервые открывает бота по вашей ссылке и привязывает к своему Telegram новую установку BlockPilot.\n\nЗасчитано друзей: <b>${count}</b>${pending ? ` (ещё ${pending} не привязали BlockPilot)` : ''}\nПолучено серверов: <b>+${earned}</b>\nДо следующего бонуса: ${left}`,
+        `👥 <b>Invite friends</b>: ${this.referralRule(lang)}.\n\nYour link:\n${esc(url)}\n\nA friend counts once they open the bot through your link for the first time and link a new BlockPilot install to their Telegram.\n\nFriends counted: <b>${count}</b>${pending ? ` (${pending} more have not linked BlockPilot yet)` : ''}\nServers earned: <b>+${earned}</b>\nUntil the next bonus: ${left}`
+      )
+    )
+  }
+
+  private async notifyReferrer(referrerId: number, count: number, reward: boolean): Promise<void> {
+    const ref = this.svc.db.tgUser(referrerId)
+    if (!ref) return
+    const lang: Lang = 'ru'
+    const per = this.svc.cfg.referralInvites
+    const text = reward
+      ? L(lang, `🎉 Ваш друг привязал BlockPilot! Засчитано друзей: ${count}. Лимит увеличен на ${this.svc.cfg.referralServers}.\n\n`, `🎉 Your friend linked BlockPilot! Friends counted: ${count}. Your limit grew by ${this.svc.cfg.referralServers}.\n\n`) + this.limitText(referrerId, lang)
+      : L(lang, `👍 Ваш друг привязал BlockPilot! Засчитано друзей: ${count}. До следующего бонуса: ${per - (count % per)}.`, `👍 Your friend linked BlockPilot! Friends counted: ${count}. Until the next bonus: ${per - (count % per)}.`)
+    await this.tg.send(referrerId, text).catch(() => undefined)
+  }
+
   private async paySupport(from: TgUser, chatId: number, text: string): Promise<void> {
     const lang = langOf(from)
     this.user(from)
@@ -196,7 +266,7 @@ export class Bot {
     const s = this.svc.stats()
     await this.tg.send(
       chatId,
-      `📊 Установок: ${s.installs} (активны за сутки: ${s.active24h}, за неделю: ${s.active7d})\nПривязано к Telegram: ${s.linked} · Забанено: ${s.banned}\nПлатежей: ${s.payments} · Звёзд: ${s.stars} ⭐\nАдминка: ${esc(this.svc.cfg.publicUrl)}/admin`
+      `📊 Установок: ${s.installs} (активны за сутки: ${s.active24h}, за неделю: ${s.active7d})\nПривязано к Telegram: ${s.linked} · Забанено: ${s.banned}\nПлатежей: ${s.payments} · Звёзд: ${s.stars} ⭐ · Приглашено друзей: ${s.referrals}\nАдминка: ${esc(this.svc.cfg.publicUrl)}/admin`
     )
   }
 
@@ -212,6 +282,7 @@ export class Bot {
     await this.tg.call('answerCallbackQuery', { callback_query_id: q.id }).catch(() => undefined)
     const data = q.data ?? ''
     if (data === 'menu:buy') return this.showPacks(q.from, chatId)
+    if (data === 'menu:invite') return this.invite(q.from, chatId)
     if (data === 'terms:accept') {
       this.user(q.from)
       this.svc.db.sql.prepare('UPDATE tg_users SET terms_accepted_at = ? WHERE id = ?').run(Date.now(), q.from.id)

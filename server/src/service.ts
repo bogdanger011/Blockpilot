@@ -37,7 +37,44 @@ export class Service {
   // ---------------- entitlements
 
   limitFor(install: InstallRow, tg?: TgUserRow): number {
-    return this.cfg.freeServers + install.bonus_servers + (tg?.extra_servers ?? 0)
+    return this.cfg.freeServers + install.bonus_servers + (tg?.extra_servers ?? 0) + (tg ? this.referralServersOf(tg.id) : 0)
+  }
+
+  // ---------------- referral program
+
+  /** Invited users that count: they linked a fresh install and are not banned. */
+  referralCount(tgId: number): number {
+    return Number((this.db.sql.prepare('SELECT COUNT(*) n FROM tg_users WHERE referred_by = ? AND referral_qualified_at IS NOT NULL AND banned = 0').get(tgId) as { n: number }).n)
+  }
+
+  /** Invited users that have not linked an install yet. */
+  referralPending(tgId: number): number {
+    return Number((this.db.sql.prepare('SELECT COUNT(*) n FROM tg_users WHERE referred_by = ? AND referral_qualified_at IS NULL').get(tgId) as { n: number }).n)
+  }
+
+  referralServersOf(tgId: number): number {
+    const { referralInvites: per, referralServers: give } = this.cfg
+    if (!per || !give) return 0
+    return Math.floor(this.referralCount(tgId) / per) * give
+  }
+
+  referralUrl(tgId: number): string {
+    return this.cfg.botUsername ? `https://t.me/${this.cfg.botUsername}?start=ref_${tgId}` : ''
+  }
+
+  /**
+   * Remembers who invited a Telegram user. Only for users the bot has never seen before
+   * (so existing users cannot be "claimed"), never for oneself, never if the inviter is unknown or banned.
+   */
+  attachReferral(tgId: number, referrerId: number, isNewUser: boolean): boolean {
+    if (!this.cfg.referralInvites || !this.cfg.referralServers) return false
+    if (!isNewUser || referrerId === tgId) return false
+    const ref = this.db.tgUser(referrerId)
+    if (!ref || ref.banned) return false
+    const res = this.db.sql.prepare('UPDATE tg_users SET referred_by = ? WHERE id = ? AND referred_by IS NULL').run(referrerId, tgId)
+    if (Number(res.changes) === 0) return false
+    this.db.audit(`tg:${tgId}`, 'referral', String(referrerId))
+    return true
   }
 
   tokenFor(install: InstallRow): string {
@@ -88,14 +125,31 @@ export class Service {
     return { code, url: this.cfg.botUsername ? `https://t.me/${this.cfg.botUsername}?start=${code}` : '', expiresAt }
   }
 
-  /** Called by the bot for /start <code>. */
-  linkTelegram(code: string, tg: TgUserRow): InstallRow | null {
+  /**
+   * Called by the bot for /start <code>. `referral` is set when this link made an invite count:
+   * the invited user linked an install that had never been linked to any Telegram account.
+   */
+  linkTelegram(code: string, tg: TgUserRow): (InstallRow & { referral?: { referrerId: number; count: number; servers: number; reward: boolean } }) | null {
     const row = this.db.sql.prepare('SELECT * FROM link_codes WHERE code = ?').get(code) as { install_id: string; expires_at: number } | undefined
     if (!row || row.expires_at < Date.now()) return null
     this.db.sql.prepare('DELETE FROM link_codes WHERE code = ?').run(code)
+    const before = this.db.install(row.install_id)
     this.db.sql.prepare('UPDATE installs SET tg_user_id = ? WHERE id = ?').run(tg.id, row.install_id)
     this.db.audit(`tg:${tg.id}`, 'link', row.install_id)
-    return this.db.install(row.install_id) ?? null
+    const install = this.db.install(row.install_id)
+    if (!install) return null
+    const fresh = this.db.tgUser(tg.id)
+    if (before && before.tg_user_id === null && fresh?.referred_by && !fresh.referral_qualified_at) {
+      const res = this.db.sql.prepare('UPDATE tg_users SET referral_qualified_at = ? WHERE id = ? AND referral_qualified_at IS NULL').run(Date.now(), tg.id)
+      if (Number(res.changes) > 0) {
+        const referrerId = fresh.referred_by
+        const count = this.referralCount(referrerId)
+        const per = this.cfg.referralInvites
+        this.db.audit(`tg:${tg.id}`, 'referral-qualified', String(referrerId), { count })
+        return { ...install, referral: { referrerId, count, servers: this.referralServersOf(referrerId), reward: per > 0 && count % per === 0 } }
+      }
+    }
+    return install
   }
 
   installsOf(tgId: number): InstallRow[] {
@@ -168,6 +222,7 @@ export class Service {
       banned: one('SELECT COUNT(*) n FROM installs WHERE banned = 1'),
       tgUsers: one('SELECT COUNT(*) n FROM tg_users'),
       payments: one('SELECT COUNT(*) n FROM payments WHERE refunded_at IS NULL'),
+      referrals: one('SELECT COUNT(*) n FROM tg_users WHERE referral_qualified_at IS NOT NULL'),
       stars: one('SELECT COALESCE(SUM(stars), 0) n FROM payments WHERE refunded_at IS NULL'),
       servers: one('SELECT COALESCE(SUM(servers_count), 0) n FROM installs')
     }
@@ -198,7 +253,11 @@ export class Service {
          ORDER BY i.last_seen DESC LIMIT ? OFFSET ?`
       )
       .all(...args, Math.min(200, opts.limit ?? 50), Math.max(0, opts.offset ?? 0)) as Record<string, unknown>[]
-    for (const r of rows) r.max_servers = this.cfg.freeServers + Number(r.bonus_servers) + Number(r.tg_extra ?? 0)
+    for (const r of rows) {
+      r.tg_referrals = r.tg_id ? this.referralCount(Number(r.tg_id)) : 0
+      r.tg_ref_servers = r.tg_id ? this.referralServersOf(Number(r.tg_id)) : 0
+      r.max_servers = this.cfg.freeServers + Number(r.bonus_servers) + Number(r.tg_extra ?? 0) + Number(r.tg_ref_servers)
+    }
     return { total, rows }
   }
 
