@@ -1,0 +1,833 @@
+// Shared domain types used by the main process (Node), preload and renderer (React).
+
+export type ServerType =
+  | 'vanilla'
+  | 'paper'
+  | 'purpur'
+  | 'spigot'
+  | 'fabric'
+  | 'quilt'
+  | 'forge'
+  | 'neoforge'
+  | 'unknown'
+
+export type ServerStatus = 'offline' | 'starting' | 'online' | 'stopping' | 'crashed'
+
+export type BackupScope = 'worlds' | 'full'
+
+export interface BackupSettings {
+  /** Auto backups on/off (pause). */
+  autoEnabled: boolean
+  /** Interval between auto backups, minutes (default 15). */
+  intervalMinutes: number
+  /** How many auto backups to keep (default 5). Manual backups are never counted. */
+  maxAutoBackups: number
+  /** Only create auto backups while the server is running. */
+  onlyWhenRunning: boolean
+  /** What goes into the archive. */
+  scope: BackupScope
+}
+
+export interface ServerConfig {
+  id: string
+  name: string
+  /** Absolute path of the server folder. */
+  directory: string
+  /** Jar file (relative to directory) or a Forge/NeoForge `*_args.txt` file. */
+  jarFile: string
+  /** `java` (PATH) or absolute path to a java executable. */
+  javaPath: string
+  memoryMinGB: number
+  memoryMaxGB: number
+  /** Extra JVM flags, e.g. Aikar's flags. */
+  jvmArgs: string
+  /** Arguments after the jar (default `nogui`). */
+  serverArgs: string
+  type: ServerType
+  version: string
+  /** Let BlockPilot manage RCON in server.properties (needed for TPS, live player data). */
+  autoRcon: boolean
+  rconPort?: number
+  rconPassword?: string
+  /** Restart automatically after a crash. */
+  autoRestart: boolean
+  backup: BackupSettings
+  createdAt: number
+  /** Sidebar icon preset if there is no server-icon.png. */
+  icon: ServerIconPreset
+  /** Open the port on the router via UPnP while the server runs. */
+  openPortOnStart?: boolean
+  /** Public address of a tunnel (playit.gg, e.g. "name.joinmc.link") — shown to friends instead of the IP. */
+  tunnelAddress?: string
+  /** Daily restart and scheduled commands (local time). */
+  schedule?: ServerSchedule
+  /** Stop when empty, wake on the first join attempt. */
+  sleep?: SleepSettings
+}
+
+export interface VpsTarget {
+  host: string
+  port: number
+  user: string
+}
+
+export interface VpsInstallInput extends VpsTarget {
+  /** Private key file (.key from Oracle) — or a password for VPS that give one. */
+  keyPath?: string
+  password?: string
+  keyPassphrase?: string
+}
+
+export interface VpsResult {
+  panelUrl: string
+  /** Only on the first install (later: reset it). */
+  password?: string
+  /** The panel answered from this computer (Security List / provider firewall is open). */
+  reachable: boolean
+  os?: string
+  arch?: string
+  memMB?: number
+}
+
+export interface VpsSaved extends VpsTarget {
+  keyPath?: string
+  /** SSH host key pinned on the first connection. */
+  fingerprint?: string
+  panelUrl?: string
+  installedAt?: number
+  version?: string
+  reachable?: boolean
+  os?: string
+  arch?: string
+  memMB?: number
+}
+
+export interface VpsStatus {
+  /** Only in the desktop app (the 24/7 panel itself cannot install itself elsewhere). */
+  available: boolean
+  saved?: VpsSaved
+  /** The panel password is stored (encrypted) on this computer. */
+  hasPassword: boolean
+}
+
+export interface LocalWorld {
+  /** Absolute folder of the save. */
+  path: string
+  folder: string
+  /** LevelName from level.dat. */
+  name: string
+  /** Minecraft version the world was last opened in. */
+  version?: string
+  lastPlayed?: number
+  /** "Minecraft", "Prism · Fabric 1.21", ... */
+  launcher: string
+  iconDataUrl?: string
+}
+
+export interface WorldImportResult {
+  name: string
+  version?: string
+  /** The world is from an older version: the server upgrades it on start (a backup was made). */
+  upgraded: boolean
+  sizeMB: number
+  /** Backup of the previous server world, if there was one. */
+  backupId?: string
+}
+
+export interface BedrockStatus {
+  /** Geyser can run on this server type (Paper/Purpur/Spigot, Fabric/Quilt, NeoForge). */
+  supported: boolean
+  reason?: string
+  geyser: boolean
+  floodgate: boolean
+  /** UDP port Bedrock players connect to (19132 by default). */
+  port: number
+  /** Geyser has created its config (the server was started with it at least once). */
+  configured: boolean
+  /** Fabric/NeoForge: the Geyser build for this Minecraft version is older than the current Geyser —
+   *  Bedrock players on an updated game may be refused. */
+  outdated?: { installed: string; latest: string }
+}
+
+export interface SleepSettings {
+  enabled: boolean
+  /** Minutes without players before the server falls asleep. */
+  emptyMinutes: number
+  /** Keep answering on the port while asleep; a join attempt starts the server. */
+  wakeOnJoin: boolean
+}
+
+export interface ServerSchedule {
+  restartEnabled: boolean
+  /** "HH:MM" */
+  restartTime: string
+  /** Chat warnings 10 / 5 / 1 min and 10 s before. */
+  warnPlayers: boolean
+  /** Auto backup right before the restart. */
+  backupBeforeRestart: boolean
+  commands: { time: string; command: string }[]
+}
+
+export type ServerIconPreset = 'grass' | 'stone' | 'nether' | 'end' | 'sand' | 'diamond'
+
+export interface ServerRuntimeState {
+  id: string
+  status: ServerStatus
+  pid?: number
+  startedAt?: number
+  /** When the "Done (x.xs)!" line was seen. */
+  onlineAt?: number
+  playersOnline: number
+  maxPlayers: number
+  port: number
+  /** Local address to show/copy, e.g. `192.168.1.10:25565`. */
+  address: string
+  rconConnected: boolean
+  detectedVersion?: string
+  lastExitCode?: number | null
+  /** A short human readable reason for the last failure (crash, bind error, EULA...). */
+  lastError?: string
+  eulaRequired?: boolean
+  /** Java major the server asked for in its log (wrong Java installed). */
+  javaRequired?: number
+  /** Why the last start failed, in plain words, with fixes (mods, memory, port...). */
+  diagnosis?: CrashDiagnosis
+  /** Stopped by sleep; the port is answered by BlockPilot and a join wakes it. */
+  sleeping?: boolean
+}
+
+export type ModIssueKind = 'missing' | 'version' | 'duplicate' | 'incompatible'
+
+export interface ModIssue {
+  kind: ModIssueKind
+  severity: 'error' | 'warning'
+  /** The mod id the problem is about (the missing dependency, the duplicated mod...). */
+  modId: string
+  modName?: string
+  /** Mods that need it / that conflict with it (display names). */
+  requiredBy: string[]
+  /** Required version range as written by the mod, e.g. ">=0.16.0" or "[1.21.1,1.22)". */
+  requirement?: string
+  /** The version that is installed (for 'version'). */
+  found?: string
+  /** Jar files involved (relative to mods/). */
+  files?: string[]
+  message: string
+  /** BlockPilot can fix it by itself (download from Modrinth, update or disable a jar). */
+  fixable: boolean
+}
+
+export interface ModDoctorReport {
+  checkedAt: number
+  loader: 'fabric' | 'quilt' | 'forge' | 'neoforge' | 'none'
+  mods: number
+  issues: ModIssue[]
+}
+
+export type CrashHint = 'mods' | 'memory' | 'port' | 'eula' | 'java' | 'world' | 'unknown'
+
+export interface CrashDiagnosis {
+  at: number
+  hint: CrashHint
+  title: string
+  explanation: string
+  issues: ModIssue[]
+  /** Mods the crash report blames. */
+  suspects: string[]
+  /** crash-reports/… file name, when one was written. */
+  crashReport?: string
+}
+
+export interface ModFixResult {
+  fixed: string[]
+  failed: { modId: string; error: string }[]
+}
+
+export interface ServerSummary {
+  config: ServerConfig
+  state: ServerRuntimeState
+  /** data: URL of server-icon.png if present. */
+  iconDataUrl?: string
+}
+
+export type LogLevel = 'info' | 'warn' | 'error' | 'debug' | 'command' | 'system' | 'chat'
+
+export interface LogLine {
+  id: number
+  time: number
+  text: string
+  level: LogLevel
+}
+
+export interface StatsSample {
+  t: number
+  /** Process CPU, % of the whole machine (0..100). */
+  cpu: number
+  /** Resident memory of the java process, MB. */
+  memMB: number
+  tps: number | null
+  mspt: number | null
+  entities: number | null
+  chunks: number | null
+}
+
+export interface ServerStats {
+  serverId: string
+  memMaxMB: number
+  history: StatsSample[]
+}
+
+export type Gamemode = 'survival' | 'creative' | 'adventure' | 'spectator'
+
+export interface GeoInfo {
+  local?: boolean
+  country?: string
+  countryCode?: string
+  city?: string
+  isp?: string
+}
+
+export interface PlayerStats {
+  deaths: number
+  mobKills: number
+  playerKills: number
+  playTimeTicks: number
+  blocksMined: number
+  distanceCm: number
+  jumps: number
+  itemsCrafted: number
+  damageDealt: number
+  damageTaken: number
+}
+
+export interface PlayerPosition {
+  x: number
+  y: number
+  z: number
+  dimension: string
+}
+
+export interface PlayerInfo {
+  name: string
+  uuid?: string
+  online: boolean
+  afk: boolean
+  ip?: string
+  geo?: GeoInfo
+  /** Milliseconds, null when the server software does not expose it. */
+  ping: number | null
+  loginAt?: number
+  lastSeen?: number
+  firstSeen?: number
+  /** Detected client/brand: Java, Bedrock (Geyser), Fabric, Forge... */
+  client?: string
+  gamemode?: Gamemode
+  health?: number
+  food?: number
+  xpLevel?: number
+  pos?: PlayerPosition
+  op: boolean
+  opLevel?: number
+  whitelisted: boolean
+  banned: boolean
+  banReason?: string
+  ipBanned: boolean
+  stats?: PlayerStats
+}
+
+export interface InventoryItem {
+  slot: number
+  id: string
+  count: number
+  damage?: number
+  customName?: string
+  enchantments?: { id: string; level: number }[]
+}
+
+export interface PlayerInventory {
+  player: string
+  uuid?: string
+  found: boolean
+  /** playerdata file modification time. */
+  savedAt?: number
+  /** Main inventory incl. hotbar (slots 0..35). */
+  inventory: InventoryItem[]
+  armor: { head?: InventoryItem; chest?: InventoryItem; legs?: InventoryItem; feet?: InventoryItem }
+  offhand?: InventoryItem
+  enderChest: InventoryItem[]
+  selectedSlot?: number
+  /** Simplified NBT tree for the raw inspector. */
+  nbt?: unknown
+  message?: string
+}
+
+export type PlayerAction =
+  | { type: 'kick'; player: string; reason?: string }
+  | { type: 'ban'; player: string; reason?: string }
+  | { type: 'ban-ip'; target: string; reason?: string }
+  | { type: 'pardon'; player: string }
+  | { type: 'pardon-ip'; ip: string }
+  | { type: 'op'; player: string }
+  | { type: 'deop'; player: string }
+  | { type: 'whitelist-add'; player: string }
+  | { type: 'whitelist-remove'; player: string }
+  | { type: 'mute'; player: string; reason?: string }
+  | { type: 'unmute'; player: string }
+  | { type: 'kill'; player: string }
+  | { type: 'clear'; player: string; item?: string }
+  | { type: 'gamemode'; player: string; mode: Gamemode }
+  | { type: 'tp-to-player'; player: string; target: string }
+  | { type: 'tp-player-here'; player: string; target: string }
+  | { type: 'tp-coords'; player: string; x: number; y: number; z: number; dimension?: string }
+  | { type: 'give'; player: string; item: string; count: number }
+  | { type: 'message'; player: string; text: string }
+  | { type: 'heal'; player: string }
+
+export interface CommandResult {
+  ok: boolean
+  via: 'rcon' | 'stdin' | 'none'
+  command?: string
+  output?: string
+  error?: string
+}
+
+export type ModFolder = 'mods' | 'plugins'
+export type ModLoader = 'fabric' | 'quilt' | 'forge' | 'neoforge' | 'bukkit' | 'paper' | 'unknown'
+
+export interface ModUpdateInfo {
+  projectId: string
+  versionId: string
+  versionNumber: string
+  fileName: string
+  url: string
+  sha1?: string
+}
+
+export interface ModInfo {
+  fileName: string
+  folder: ModFolder
+  enabled: boolean
+  size: number
+  modifiedAt: number
+  id?: string
+  name: string
+  version?: string
+  description?: string
+  authors?: string[]
+  loader: ModLoader
+  iconDataUrl?: string
+  sha1?: string
+  update?: ModUpdateInfo
+}
+
+export interface ModInstallResult {
+  file: string
+  status: 'installed' | 'replaced' | 'failed'
+  error?: string
+}
+
+export interface ModrinthHit {
+  projectId: string
+  slug: string
+  title: string
+  description: string
+  author: string
+  downloads: number
+  iconUrl?: string
+  categories: string[]
+  installed?: boolean
+}
+
+export type CatalogSource = 'modrinth' | 'curseforge' | 'hangar' | 'spigot'
+
+export interface CatalogQuery {
+  source: CatalogSource
+  query: string
+  category?: string
+  sort: 'relevance' | 'downloads' | 'newest' | 'updated'
+  offset: number
+}
+
+export interface CatalogHit {
+  source: CatalogSource
+  /** Modrinth project id, Hangar slug or Spigot resource id. */
+  id: string
+  slug: string
+  title: string
+  description: string
+  author: string
+  downloads: number
+  iconUrl?: string
+  categories: string[]
+  url: string
+  /** false: premium or hosted elsewhere — only "open the page" is offered. */
+  installable: boolean
+  note?: string
+  /** Spigot: tested for this Minecraft version (undefined = the author did not say). */
+  compatible?: boolean
+  installed?: boolean
+}
+
+export interface CatalogPage {
+  hits: CatalogHit[]
+  total: number
+  offset: number
+}
+
+export interface CatalogCollection {
+  id: string
+  title: string
+  hits: CatalogHit[]
+}
+
+export interface FileEntry {
+  name: string
+  /** Path relative to the server root, with forward slashes. */
+  path: string
+  isDirectory: boolean
+  size: number
+  modifiedAt: number
+}
+
+export interface FileContent {
+  path: string
+  size: number
+  binary: boolean
+  tooLarge: boolean
+  content: string
+}
+
+export type BackupType = 'auto' | 'manual'
+
+export interface BackupInfo {
+  /** `auto/<file>` or `manual/<file>` */
+  id: string
+  type: BackupType
+  fileName: string
+  filePath: string
+  createdAt: number
+  size: number
+  comment?: string
+  scope: BackupScope
+  worlds: string[]
+  serverVersion?: string
+}
+
+export interface BackupStatus {
+  serverId: string
+  running: boolean
+  runningType?: BackupType
+  phase?: string
+  /** 0..1 */
+  progress?: number
+  nextAutoAt: number | null
+  lastAutoAt?: number
+  lastError?: string
+  autoCount: number
+  manualCount: number
+  totalSize: number
+}
+
+export interface JavaInstall {
+  path: string
+  version: string
+  major: number
+  vendor?: string
+  /** Downloaded by BlockPilot into its runtimes folder. */
+  managed?: boolean
+}
+
+export interface FolderInspection {
+  directory: string
+  exists: boolean
+  suggestedName: string
+  type: ServerType
+  version: string
+  jarCandidates: string[]
+  suggestedJar: string
+  hasEula: boolean
+  eulaAccepted: boolean
+  hasProperties: boolean
+  hasWorld: boolean
+  recommendedJava: number
+  memoryMaxGB?: number
+  iconDataUrl?: string
+}
+
+export interface NewServerInput {
+  name: string
+  directory: string
+  jarFile: string
+  javaPath: string
+  memoryMaxGB: number
+  memoryMinGB?: number
+  jvmArgs?: string
+  type: ServerType
+  version: string
+  autoRcon: boolean
+  icon?: ServerIconPreset
+  acceptEula?: boolean
+}
+
+export type CatalogType = 'vanilla' | 'paper' | 'purpur' | 'fabric' | 'forge' | 'neoforge'
+
+export interface CatalogVersion {
+  id: string
+  stable: boolean
+}
+
+export interface CreateServerInput {
+  /** Empty = "<Core> <version>". */
+  name?: string
+  /** Parent folder, the server folder is created inside it. Empty = default servers folder. */
+  parentDirectory?: string
+  /** Empty = derived from the name (made unique). */
+  folderName?: string
+  type: CatalogType
+  version: string
+  /** 'auto' = pick a matching installed Java or download one. */
+  javaPath: string
+  /** 0 / undefined = automatic from system RAM and core type. */
+  memoryMaxGB?: number
+  acceptEula: boolean
+  autoRcon: boolean
+  icon?: ServerIconPreset
+  jvmArgs?: string
+  /** Start the server right after installation. */
+  startAfter?: boolean
+  /** Build the server from a Modrinth modpack: a local .mrpack file or a Modrinth project id. type/version come from the pack. */
+  modpack?: { path?: string; projectId?: string }
+}
+
+export interface ModpackInfo {
+  name: string
+  version: string
+  summary?: string
+  type: CatalogType
+  mcVersion: string
+  loaderVersion?: string
+  files: number
+  /** Files installed on the server (the rest are client-only). */
+  serverFiles: number
+  clientOnly: number
+  sizeBytes: number
+}
+
+export interface ClientPackResult {
+  path: string
+  /** mods referenced by Modrinth download links */
+  fromModrinth: number
+  /** jars not on Modrinth, packed into the file itself */
+  bundled: string[]
+  /** server-only mods left out */
+  skippedServerOnly: string[]
+  loader: string
+  minecraft: string
+}
+
+export interface ModpackHit {
+  projectId: string
+  slug: string
+  title: string
+  description: string
+  downloads: number
+  iconUrl?: string
+  gameVersions: string[]
+  loaders: string[]
+}
+
+export interface ProgressEvent {
+  taskId: string
+  phase: string
+  progress?: number
+  done?: boolean
+  error?: string
+  /** Multi-step tasks (server wizard): index of the current step and the step titles. */
+  step?: number
+  steps?: string[]
+}
+
+export type NatType = 'public' | 'cgnat' | 'double-nat' | 'vpn' | 'unknown'
+
+/** An address of this computer that friends can use (home network or a virtual LAN such as Radmin VPN). */
+export interface LocalAddress {
+  kind: 'lan' | 'vpn'
+  /** "Radmin VPN", "Hamachi", "ZeroTier", "Tailscale" for kind 'vpn' */
+  name: string
+  address: string
+}
+
+export interface NetworkReport {
+  serverId: string
+  running: boolean
+  port: number
+  /** server-ip from server.properties (should be empty to accept outside connections). */
+  bindIp: string
+  lanIp: string
+  /** Virtual LANs this computer is in (Radmin VPN, Hamachi, ZeroTier, Tailscale). */
+  vpnAddresses: LocalAddress[]
+  gatewayIp?: string
+  publicIp?: string
+  upnp: {
+    available: boolean
+    routerName?: string
+    wanIp?: string
+    /** TCP port currently mapped to this computer. */
+    mapped: boolean
+    /** Mapped to a different computer on the LAN. */
+    mappedElsewhere?: string
+    error?: string
+  }
+  nat: NatType
+  /** Windows only: inbound rule created by BlockPilot. */
+  firewall: 'ok' | 'missing' | 'not-windows'
+  bedrockPort?: number
+  autoOpen: boolean
+}
+
+export interface ExternalCheck {
+  reachable: boolean
+  address: string
+  checkedAt: number
+  motd?: string
+  cached?: boolean
+  error?: string
+}
+
+export interface AdminLists {
+  whitelistEnabled: boolean
+  whitelist: { name: string; uuid?: string }[]
+  ops: { name: string; uuid?: string; level: number }[]
+  bannedPlayers: { name: string; uuid?: string; reason?: string; source?: string; created?: string; expires?: string }[]
+  bannedIps: { ip: string; reason?: string; source?: string; created?: string; expires?: string }[]
+}
+
+export interface GameruleValue {
+  name: string
+  value: string | null
+}
+
+export interface AppSettings {
+  /** Look up player IP geolocation via ip-api.com (sends player IPs to that service). */
+  geoIpEnabled: boolean
+  /** Folder that contains backups (`<root>/<serverId>/{auto,manual}`); empty = default. */
+  backupRoot: string
+  /** Seconds to wait after `stop` before killing the process. */
+  stopTimeoutSec: number
+  /** Ask before quitting when servers are running. */
+  confirmOnQuit: boolean
+  /** Minutes without movement to mark a player AFK. */
+  afkMinutes: number
+  /** Copy every backup to this folder too (e.g. a Яндекс Диск / Google Drive / OneDrive folder). Empty = off. */
+  backupMirror?: string
+  /** Interface language; 'auto' follows the system locale. */
+  language: 'auto' | 'ru' | 'en'
+}
+
+export interface AppInfo {
+  version: string
+  platform: string
+  userDataDir: string
+  defaultBackupRoot: string
+  totalMemGB: number
+  cpuCount: number
+  /** Where the wizard creates new servers by default. */
+  defaultServersDir: string
+  demo?: boolean
+}
+
+/** Account / licence state from BlockPilot Cloud. */
+export interface CloudStatus {
+  /** false = this build has no cloud configured: unlimited, nothing is sent. */
+  enabled: boolean
+  /** The user accepted the data notice. */
+  consent: boolean
+  mode: 'disabled' | 'needs-consent' | 'online' | 'cached' | 'offline'
+  /** null = unlimited. */
+  maxServers: number | null
+  free: number
+  banned: boolean
+  banReason?: string
+  telegram?: { id: number; username?: string }
+  installId?: string
+  lastSync?: number
+  error?: string
+}
+
+export interface UpdateStatus {
+  state: 'dev' | 'idle' | 'checking' | 'latest' | 'downloading' | 'ready' | 'error'
+  currentVersion: string
+  /** Version being downloaded / ready to install. */
+  version?: string
+  progress?: number
+  error?: string
+}
+
+export interface ToastEvent {
+  kind: 'info' | 'success' | 'warning' | 'error'
+  title: string
+  message?: string
+}
+
+/** Events pushed from the main process to the renderer. */
+export interface CraftEvents {
+  'servers:changed': ServerSummary[]
+  'server:state': ServerRuntimeState
+  'server:log': { serverId: string; lines: LogLine[] }
+  'server:stats': { serverId: string; sample: StatsSample; memMaxMB: number }
+  'players:changed': { serverId: string; players: PlayerInfo[] }
+  'mods:changed': { serverId: string }
+  'backup:status': BackupStatus
+  'backups:changed': { serverId: string }
+  'progress': ProgressEvent
+  'toast': ToastEvent
+  'update': UpdateStatus
+  'cloud': CloudStatus
+  'tunnel': TunnelStatus
+  'vps:log': { line: string; step?: string }
+}
+
+export type ToolId = 'spark' | 'chunky' | 'bluemap'
+
+export interface ServerToolsStatus {
+  installed: Record<ToolId, boolean>
+  /** BlueMap is installed but waits for permission to download Minecraft assets. */
+  bluemapNeedsAccept: boolean
+  bluemapPort: number
+  netherExists: boolean
+  endExists: boolean
+}
+
+export interface TelegramEvents {
+  crash: boolean
+  startStop: boolean
+  players: boolean
+  backups: boolean
+}
+
+export interface TelegramStatus {
+  configured: boolean
+  botUsername?: string
+  linked: boolean
+  chatTitle?: string
+  events: TelegramEvents
+  polling: boolean
+  error?: string
+}
+
+export interface TunnelStatus {
+  state: 'off' | 'claiming' | 'downloading' | 'starting' | 'running' | 'error'
+  /** This computer is linked to a playit.gg account. */
+  linked?: boolean
+  /** Bedrock (Geyser) tunnel address, when there is one. */
+  bedrockAddress?: string
+  /** playit.gg account state: "ready", "guest", "email-not-verified"… */
+  accountStatus?: string
+  /** First run: link to attach the agent to a playit.gg account. */
+  claimUrl?: string
+  /** Public addresses the agent reported. */
+  addresses: string[]
+  /** Last agent output lines (for the details view). */
+  lines: string[]
+  error?: string
+}

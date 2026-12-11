@@ -1,0 +1,1020 @@
+// In-memory mock of the whole backend — used when the UI is opened in a plain browser (`npm run demo`).
+// All data here is sample data; nothing touches the disk.
+import { dateLocale, getLanguage, resolveLanguage, t } from '@shared/i18n'
+
+import type { CraftApi } from '@shared/api'
+import type {
+  BedrockStatus,
+  VpsSaved,
+  LocalWorld,
+  AppSettings,
+  BackupInfo,
+  BackupSettings,
+  BackupStatus,
+  CraftEvents,
+  FileEntry,
+  LogLevel,
+  CloudStatus,
+  LogLine,
+  ModInfo,
+  NetworkReport,
+  PlayerInfo,
+  ServerConfig,
+  ServerRuntimeState,
+  ServerSummary,
+  StatsSample
+} from '@shared/types'
+import { DEFAULT_BACKUP_SETTINGS, recommendedJavaFor } from '@shared/minecraft'
+
+/** Demo sample data in the current UI language. */
+const L = (ru: string, en: string): string => (getLanguage() === 'en' ? en : ru)
+/** Demo scenarios from the URL: #consent, #banned, #cgnat (combinable with the language: #banned&en). */
+const demoFlag = (name: string): boolean => location.hash.slice(1).split(/[&,]/).includes(name)
+
+type Listener = (payload: unknown) => void
+const wait = (ms = 120) => new Promise((r) => setTimeout(r, ms))
+const rnd = (a: number, b: number) => a + Math.random() * (b - a)
+const now = () => Date.now()
+
+function cfg(id: string, name: string, type: ServerConfig['type'], version: string, icon: ServerConfig['icon'], ram: number): ServerConfig {
+  return {
+    id,
+    name,
+    directory: `C:\\Servers\\${name.replace(/\s+/g, '-')}`,
+    jarFile: type === 'fabric' ? 'fabric-server-launch.jar' : type === 'paper' ? `paper-${version}-133.jar` : 'server.jar',
+    javaPath: 'C:\\Program Files\\Eclipse Adoptium\\jdk-21.0.5.11-hotspot\\bin\\java.exe',
+    memoryMinGB: 0,
+    memoryMaxGB: ram,
+    jvmArgs: '',
+    serverArgs: 'nogui',
+    type,
+    version,
+    autoRcon: true,
+    rconPort: 25575,
+    autoRestart: false,
+    backup: { ...DEFAULT_BACKUP_SETTINGS },
+    createdAt: now() - 86400000 * 30,
+    icon
+  }
+}
+
+function state(id: string, status: ServerRuntimeState['status'], players: number, max: number, port: number, uptimeMs = 0): ServerRuntimeState {
+  return {
+    id,
+    status,
+    playersOnline: players,
+    maxPlayers: max,
+    port,
+    address: `192.168.1.42:${port}`,
+    rconConnected: status === 'online',
+    startedAt: status === 'online' || status === 'starting' ? now() - uptimeMs : undefined,
+    onlineAt: status === 'online' ? now() - uptimeMs + 20000 : undefined
+  }
+}
+
+const servers: ServerSummary[] = [
+  { config: cfg('smp', 'Survival SMP', 'fabric', '1.21.1', 'grass', 12), state: state('smp', 'online', 12, 20, 25565, (2 * 86400 + 14 * 3600 + 32 * 60) * 1000) },
+  { config: { ...cfg('create', 'Create Modded', 'neoforge', '1.21.1', 'stone', 10), sleep: { enabled: true, emptyMinutes: 10, wakeOnJoin: true } }, state: { ...state('create', 'offline', 0, 20, 25566), sleeping: true } },
+  { config: cfg('sky', 'Skyblock Season 4', 'paper', '1.21.4', 'diamond', 6), state: state('sky', 'online', 4, 15, 25567, 5 * 3600 * 1000) },
+  { config: cfg('hc', 'Hardcore Vanilla', 'vanilla', '1.21.11', 'nether', 4), state: state('hc', 'offline', 0, 10, 25568) },
+  { config: cfg('test', 'Testing Server', 'paper', '26.4', 'end', 2), state: state('test', 'starting', 0, 20, 25569, 4000) }
+]
+
+const NAMES = ['StevePro', 'Alex_Craft', 'NetherKing', 'DiamondMiner', 'Jerry_Ruiter', 'DongyTeemo', 'Comtreuckor', 'CraqbCainer', 'JuhoCreator', 'PixelPanda', 'RedstoneRita', 'BlockBuster']
+const GEO = [
+  { country: L('Россия', 'Russia'), countryCode: 'RU', city: L('Москва', 'Moscow') },
+  { country: L('Украина', 'Ukraine'), countryCode: 'UA', city: L('Киев', 'Kyiv') },
+  { country: L('Казахстан', 'Kazakhstan'), countryCode: 'KZ', city: L('Алматы', 'Almaty') },
+  { country: L('Германия', 'Germany'), countryCode: 'DE', city: L('Берлин', 'Berlin') },
+  { country: L('Беларусь', 'Belarus'), countryCode: 'BY', city: L('Минск', 'Minsk') },
+  { country: L('Польша', 'Poland'), countryCode: 'PL', city: L('Варшава', 'Warsaw') }
+]
+const PINGS = [43, 110, 133, 218, 238, 87, 85, 81, 99, 64, 152, 57]
+
+function makePlayers(count: number, extraOffline: number): PlayerInfo[] {
+  const list: PlayerInfo[] = []
+  for (let i = 0; i < count + extraOffline; i++) {
+    const name = NAMES[i % NAMES.length] + (i >= NAMES.length ? String(i) : '')
+    const online = i < count
+    const dims = ['minecraft:overworld', 'minecraft:overworld', 'minecraft:the_nether', 'minecraft:the_end']
+    list.push({
+      name,
+      uuid: `${(0x1a2b3c4d + i * 7919).toString(16).padStart(8, '0')}-44e9-4726-a5be-${(0xfca90e38aaf5 + i).toString(16).slice(-12)}`,
+      online,
+      afk: online && i === 5,
+      ip: `${[95, 178, 46, 188, 31, 79][i % 6]}.${(i * 37) % 255}.${(i * 91) % 255}.${(i * 53) % 255}`,
+      geo: GEO[i % GEO.length],
+      ping: online ? PINGS[i % PINGS.length] : null,
+      loginAt: online ? now() - (i + 1) * 23 * 60000 : undefined,
+      lastSeen: online ? now() : now() - (i + 2) * 3600000 * 5,
+      firstSeen: now() - 86400000 * (20 + i),
+      client: i === 6 ? 'Bedrock (Geyser)' : 'Java',
+      gamemode: online ? (i === 0 ? 'creative' : 'survival') : undefined,
+      health: online ? Math.round(rnd(8, 20)) : undefined,
+      food: online ? Math.round(rnd(10, 20)) : undefined,
+      xpLevel: online ? Math.round(rnd(0, 45)) : undefined,
+      pos: online ? { x: rnd(-2000, 2000), y: rnd(-40, 140), z: rnd(-2000, 2000), dimension: dims[i % dims.length] } : undefined,
+      op: i === 0 || i === 1 || i === 2,
+      opLevel: i === 0 ? 4 : i < 3 ? 2 : undefined,
+      whitelisted: i < 10,
+      banned: !online && i === count + 1,
+      banReason: !online && i === count + 1 ? L('Гриферство спавна', 'Griefing the spawn') : undefined,
+      ipBanned: false,
+      stats: {
+        deaths: Math.round(rnd(0, 60)),
+        mobKills: Math.round(rnd(50, 4000)),
+        playerKills: Math.round(rnd(0, 30)),
+        playTimeTicks: Math.round(rnd(2, 300) * 3600 * 20),
+        blocksMined: Math.round(rnd(1000, 90000)),
+        distanceCm: Math.round(rnd(1, 900) * 100000),
+        jumps: Math.round(rnd(500, 40000)),
+        itemsCrafted: Math.round(rnd(100, 9000)),
+        damageDealt: Math.round(rnd(1000, 90000)),
+        damageTaken: Math.round(rnd(1000, 40000))
+      }
+    })
+  }
+  return list
+}
+
+const players: Record<string, PlayerInfo[]> = {
+  smp: makePlayers(12, 5),
+  sky: makePlayers(4, 3),
+  create: makePlayers(0, 6),
+  hc: makePlayers(0, 2),
+  test: []
+}
+
+const mod = (name: string, version: string, enabled: boolean, loader: ModInfo['loader'], desc: string, size: number): ModInfo => ({
+  fileName: `${name.toLowerCase().replace(/\s+/g, '-')}-${version}.jar${enabled ? '' : '.disabled'}`,
+  folder: loader === 'paper' || loader === 'bukkit' ? 'plugins' : 'mods',
+  enabled,
+  size,
+  modifiedAt: now() - 86400000 * 3,
+  name,
+  version,
+  description: desc,
+  loader
+})
+
+const mods: Record<string, ModInfo[]> = {
+  smp: [
+    mod('Sodium', '0.6.0', true, 'fabric', L('Оптимизация рендеринга', 'Rendering optimization'), 1_200_000),
+    mod('Lithium', '0.13.1', false, 'fabric', L('Оптимизация игровой логики сервера', 'Server game logic optimization'), 780_000),
+    mod('Clumps', '19.0.0.1', true, 'fabric', L('Объединяет сферы опыта', 'Merges XP orbs'), 52_000),
+    mod('Spark', '1.10.109', true, 'fabric', L('Профилировщик производительности', 'Performance profiler'), 2_900_000),
+    mod('Simple Voice Chat', '2.5.24', false, 'fabric', L('Голосовой чат по близости', 'Proximity voice chat'), 6_100_000),
+    mod('Fabric API', '0.107.0', true, 'fabric', L('Базовая библиотека Fabric', 'Core Fabric library'), 2_300_000),
+    mod('Chunky', '1.4.16', true, 'fabric', L('Прегенерация чанков', 'Chunk pre-generation'), 410_000)
+  ],
+  sky: [
+    mod('LuckPerms', '5.4.145', true, 'bukkit', L('Права и группы', 'Permissions and groups'), 2_400_000),
+    mod('EssentialsX', '2.20.1', true, 'paper', L('Базовые команды', 'Essential commands'), 3_200_000),
+    mod('WorldEdit', '7.3.8', true, 'bukkit', L('Редактор мира', 'World editor'), 6_800_000)
+  ],
+  create: [mod('Create', '6.0.4', true, 'neoforge', L('Механизмы и автоматизация', 'Contraptions and automation'), 16_000_000)],
+  hc: [],
+  test: []
+}
+mods.smp[1].update = { projectId: 'gvQqBUqZ', versionId: 'x', versionNumber: '0.14.3', fileName: 'lithium-0.14.3.jar', url: '' }
+
+const LOG_SAMPLES: [string, LogLevel][] = [
+  ['[Server thread/INFO]: StevePro joined the game', 'info'],
+  [L('[Server thread/INFO]: <Alex_Craft> кто идёт в незер?', '[Server thread/INFO]: <Alex_Craft> who is going to the nether?'), 'chat'],
+  [L('[Server thread/INFO]: <NetherKing> я, жди у портала', '[Server thread/INFO]: <NetherKing> me, wait at the portal'), 'chat'],
+  ['[Server thread/WARN]: Can\'t keep up! Is the server overloaded? Running 2154ms or 43 ticks behind', 'warn'],
+  ['[Server thread/INFO]: DiamondMiner has made the advancement [Diamonds!]', 'info'],
+  ['[Server thread/INFO]: Jerry_Ruiter was slain by Zombie', 'info'],
+  ['[Server thread/INFO]: Saving the game (this may take a moment!)', 'info'],
+  ['[Server thread/INFO]: Saved the game', 'info']
+]
+
+function ts(t: number) {
+  return new Date(t).toLocaleTimeString(dateLocale(), { hour12: false })
+}
+
+let lineId = 0
+function line(text: string, level: LogLevel, t = now()): LogLine {
+  return { id: ++lineId, time: t, text: level === 'system' || level === 'command' ? text : `[${ts(t)}] ${text}`, level }
+}
+
+function bootLog(s: ServerSummary): LogLine[] {
+  const t0 = now() - 60000
+  const v = s.config.version
+  return [
+    line(`[BlockPilot] ${L('Запуск', 'Launching')}: java -Xmx${s.config.memoryMaxGB}G -jar ${s.config.jarFile} nogui`, 'system', t0),
+    line(`[main/INFO]: Loading Minecraft ${v} with Fabric Loader 0.16.9`, 'info', t0 + 400),
+    line(`[Server thread/INFO]: Starting minecraft server version ${v}`, 'info', t0 + 1200),
+    line('[Server thread/INFO]: Loading properties', 'info', t0 + 1300),
+    line(`[Server thread/INFO]: Starting Minecraft server on *:${s.state.port}`, 'info', t0 + 1500),
+    line('[Server thread/INFO]: Preparing level "world"', 'info', t0 + 2100),
+    line('[Server thread/WARN]: Ambiguity between arguments [teleport, location] and [teleport, destination]', 'warn', t0 + 2200),
+    line('[Server thread/INFO]: Starting remote control listener', 'info', t0 + 5000),
+    line('[Server thread/INFO]: RCON running on 0.0.0.0:25575', 'info', t0 + 5100),
+    line('[Server thread/INFO]: Done (8.412s)! For help, type "help"', 'info', t0 + 8500),
+    line(L('[BlockPilot] RCON подключён (127.0.0.1:25575)', '[BlockPilot] RCON connected (127.0.0.1:25575)'), 'system', t0 + 9000),
+    line('[User Authenticator #1/INFO]: UUID of player StevePro is 1a2b3c4d-44e9-4726-a5be-fca90e38aaf5', 'info', t0 + 20000),
+    line('[Server thread/INFO]: StevePro[/95.0.0.0:51234] logged in with entity id 214 at (12.5, 71.0, -40.3)', 'info', t0 + 20100),
+    line('[Server thread/INFO]: StevePro joined the game', 'info', t0 + 20200),
+    line('[Server thread/INFO]: StevePro joined the game', 'info', t0 + 30000),
+    line(L('[Server thread/INFO]: <StevePro> всем привет!', '[Server thread/INFO]: <StevePro> hi everyone!'), 'chat', t0 + 32000),
+    line('[Server thread/ERROR]: Failed to save player data for CraqbCainer', 'error', t0 + 40000),
+    line('[Server thread/INFO]: StevePro joined the game', 'info', t0 + 52000)
+  ]
+}
+
+const logs: Record<string, LogLine[]> = {}
+for (const s of servers) logs[s.config.id] = s.state.status === 'offline' ? [] : bootLog(s)
+
+function genHistory(base: { cpu: number; mem: number; tps: number }): StatsSample[] {
+  const out: StatsSample[] = []
+  for (let i = 60; i > 0; i--) {
+    out.push({
+      t: now() - i * 2000,
+      cpu: Math.max(2, base.cpu + Math.sin(i / 5) * 8 + rnd(-4, 4)),
+      memMB: base.mem + Math.sin(i / 9) * 400 + rnd(-80, 80),
+      tps: Math.min(20, base.tps + rnd(-0.6, 0.3)),
+      mspt: rnd(8, 22),
+      entities: Math.round(rnd(640, 720)),
+      chunks: Math.round(rnd(1800, 1950))
+    })
+  }
+  return out
+}
+const stats: Record<string, StatsSample[]> = { smp: genHistory({ cpu: 34, mem: 5900, tps: 19.9 }), sky: genHistory({ cpu: 12, mem: 2600, tps: 20 }) }
+
+const backups: Record<string, BackupInfo[]> = {}
+for (const s of servers) {
+  const list: BackupInfo[] = []
+  for (let i = 0; i < 5; i++) {
+    const t = now() - (i * 15 + 7) * 60000
+    list.push({ id: `auto/auto-${i}.zip`, type: 'auto', fileName: `auto-${i}.zip`, filePath: '', createdAt: t, size: 412_000_000 + i * 3_000_000, scope: 'worlds', worlds: ['world', 'world_nether', 'world_the_end'], serverVersion: s.config.version })
+  }
+  list.push({ id: 'manual/manual-1.zip', type: 'manual', fileName: 'manual-1.zip', filePath: '', createdAt: now() - 86400000 * 2, size: 398_000_000, scope: 'worlds', worlds: ['world'], comment: L('Перед обновлением до 1.21.1', 'Before updating to 1.21.1'), serverVersion: s.config.version })
+  list.push({ id: 'manual/manual-2.zip', type: 'manual', fileName: 'manual-2.zip', filePath: '', createdAt: now() - 86400000 * 9, size: 1_240_000_000, scope: 'full', worlds: [], comment: L('Полный снимок перед вайпом незера', 'Full snapshot before the nether wipe'), serverVersion: s.config.version })
+  backups[s.config.id] = list
+}
+const nextAuto: Record<string, number> = Object.fromEntries(servers.map((s) => [s.config.id, now() + 8 * 60000 + 31000]))
+
+const properties: Record<string, string> = {
+  motd: 'Survival SMP — BlockPilot',
+  'max-players': '20',
+  difficulty: 'normal',
+  gamemode: 'survival',
+  hardcore: 'false',
+  pvp: 'true',
+  'white-list': 'true',
+  'online-mode': 'true',
+  'view-distance': '12',
+  'simulation-distance': '10',
+  'server-port': '25565',
+  'level-name': 'world',
+  'enable-rcon': 'true',
+  'rcon.port': '25575',
+  'rcon.password': 'demo-password',
+  'broadcast-rcon-to-ops': 'false',
+  'spawn-protection': '16',
+  'allow-flight': 'false',
+  'enable-command-block': 'false',
+  'sync-chunk-writes': 'true'
+}
+
+const FILES: Record<string, FileEntry[]> = {
+  '': [
+    ...['config', 'libraries', 'logs', 'mods', 'world', 'world_nether', 'world_the_end'].map((n) => ({ name: n, path: n, isDirectory: true, size: 0, modifiedAt: now() - 3600000 })),
+    ...[
+      ['banned-ips.json', 2],
+      ['banned-players.json', 180],
+      ['eula.txt', 158],
+      ['fabric-server-launch.jar', 162_000],
+      ['ops.json', 412],
+      ['server-icon.png', 4_200],
+      ['server.properties', 1_480],
+      ['usercache.json', 2_900],
+      ['whitelist.json', 940]
+    ].map(([n, s]) => ({ name: n as string, path: n as string, isDirectory: false, size: s as number, modifiedAt: now() - 7200000 }))
+  ]
+}
+
+function savedMockLanguage(): AppSettings['language'] {
+  try {
+    const v = localStorage.getItem('bp:lang')
+    return v === 'ru' || v === 'en' ? v : 'auto'
+  } catch {
+    return 'auto'
+  }
+}
+const mockSettings: AppSettings = { geoIpEnabled: true, backupRoot: '', stopTimeoutSec: 90, confirmOnQuit: true, afkMinutes: 5, language: savedMockLanguage() }
+
+const mockTools: Record<import('@shared/types').ToolId, boolean> = { spark: true, chunky: false, bluemap: false }
+let mockTg: import('@shared/types').TelegramStatus = { configured: false, linked: false, events: { crash: true, startStop: true, players: true, backups: false }, polling: false }
+let mockTunnel: import('@shared/types').TunnelStatus = { state: 'off', addresses: [], lines: [] }
+
+const demoHit = (source: 'modrinth' | 'curseforge' | 'hangar' | 'spigot', id: string, title: string, description: string, downloads: number, categories: string[], extra: Partial<import('@shared/types').CatalogHit> = {}): import('@shared/types').CatalogHit => ({
+  source, id, slug: id, title, description, author: source === 'spigot' ? '' : 'author', downloads, categories, url: 'https://modrinth.com', installable: true, compatible: true, ...extra
+})
+let mockCf = false
+const DEMO_CATALOG: Record<'modrinth' | 'curseforge' | 'hangar' | 'spigot', import('@shared/types').CatalogHit[]> = {
+  modrinth: [
+    demoHit('modrinth', 'simple-voice-chat', 'Simple Voice Chat', L('Голосовой чат по близости', 'Proximity voice chat'), 79_600_000, ['social'], { installed: true }),
+    demoHit('modrinth', 'chunky', 'Chunky', L('Прогрузка мира заранее', 'Pre-generates chunks'), 31_000_000, ['optimization']),
+    demoHit('modrinth', 'universal-graves', 'Universal Graves', L('Могилки с вещами после смерти', 'Graves keep your items'), 5_300_000, ['utility']),
+    demoHit('modrinth', 'wizards', 'Wizards (RPG Series)', L('Маги, посохи и заклинания', 'Wizards, staves and spells'), 5_800_000, ['magic', 'adventure']),
+    demoHit('modrinth', 'simply-swords', 'Simply Swords', L('Новые мечи и уникальное оружие', 'New swords and unique weapons'), 10_600_000, ['adventure']),
+    demoHit('modrinth', 'skills', "Pufferfish's Skills", L('Дерево навыков', 'Skill trees'), 4_900_000, ['game-mechanics']),
+    demoHit('modrinth', 'create', 'Create', L('Механизмы и автоматизация', 'Contraptions and automation'), 70_000_000, ['technology']),
+    demoHit('modrinth', 'terralith', 'Terralith', L('Сотня новых биомов', '100 new biomes'), 25_000_000, ['worldgen']),
+    demoHit('modrinth', 'farmers-delight', "Farmer's Delight", L('Готовка и фермерство', 'Cooking and farming'), 40_000_000, ['food'])
+  ],
+  curseforge: [
+    demoHit('curseforge', '238222', 'Just Enough Items (JEI)', L('Рецепты предметов', 'Item recipes'), 400_000_000, ['library-api']),
+    demoHit('curseforge', '306612', 'Mekanism', L('Техника и энергия', 'Tech and energy'), 180_000_000, ['technology'], { installable: false, note: L('Автор разрешил скачивание только с сайта', 'The author allows downloads only on the website') })
+  ],
+  hangar: [
+    demoHit('hangar', 'ViaVersion', 'ViaVersion', L('Заходить с новых версий клиента', 'Join with newer clients'), 900_000, ['admin_tools']),
+    demoHit('hangar', 'Geyser', 'Geyser', L('Игроки с телефона и консолей (Bedrock)', 'Bedrock players from phones and consoles'), 700_000, ['gameplay'])
+  ],
+  spigot: [
+    demoHit('spigot', '34315', 'Vault', L('Экономика и права для других плагинов', 'Economy & permissions API'), 3_200_000, [], { compatible: undefined }),
+    demoHit('spigot', '28140', 'LuckPerms', L('Права и группы игроков', 'Permissions and groups'), 1_900_000, []),
+    demoHit('spigot', '9089', 'EssentialsX Premium Kit', L('Пример платного плагина', 'Example of a premium plugin'), 12_000, [], { installable: false, note: L('Платный плагин — только на сайте', 'Premium plugin — on the website only') }),
+    demoHit('spigot', '1997', 'ProtocolLib', L('Библиотека для плагинов', 'Library for plugins'), 4_100_000, [], { compatible: false })
+  ]
+}
+let demoDoctorFixed = false
+function demoDoctor(): import('@shared/types').ModDoctorReport {
+  return {
+    checkedAt: Date.now(),
+    loader: 'fabric',
+    mods: 7,
+    issues: demoDoctorFixed
+      ? []
+      : [
+          {
+            kind: 'missing',
+            severity: 'error',
+            modId: 'structure_pool_api',
+            requiredBy: ['Wizards (RPG Series)', 'Archers (RPG Series)'],
+            requirement: '*',
+            message: L('Не хватает мода «structure_pool_api» — он нужен для: Wizards (RPG Series), Archers (RPG Series).', 'Missing mod “structure_pool_api” — it is needed by: Wizards (RPG Series), Archers (RPG Series).'),
+            fixable: true
+          }
+        ]
+  }
+}
+
+const mockVps: { saved?: VpsSaved; password?: string } = {}
+
+const MOCK_WORLDS: LocalWorld[] = [
+  { path: 'C:/Users/Steve/AppData/Roaming/.minecraft/saves/Island', folder: 'Island', name: 'Остров с братом', version: '1.21.1', lastPlayed: Date.now() - 2 * 3600_000, launcher: 'Minecraft' },
+  { path: 'C:/Users/Steve/AppData/Roaming/ModrinthApp/profiles/Fabulously Optimized/saves/Castle', folder: 'Castle', name: 'Замок', version: '1.20.4', lastPlayed: Date.now() - 3 * 86400_000, launcher: 'Modrinth · Fabulously Optimized' },
+  { path: 'C:/Users/Steve/AppData/Roaming/PrismLauncher/instances/1.21.4/.minecraft/saves/New', folder: 'New', name: 'Новый мир', version: '1.21.4', lastPlayed: Date.now() - 9 * 86400_000, launcher: 'Prism · 1.21.4' }
+]
+
+const bedrockInstalled = new Set<string>()
+function mockBedrock(id: string): BedrockStatus {
+  const type = servers.find((s) => s.config.id === id)?.config.type
+  const supported = type !== 'vanilla' && type !== 'forge'
+  const on = bedrockInstalled.has(id)
+  return { supported, reason: supported ? undefined : t("На чистом Vanilla плагины не ставятся. Создайте сервер Paper той же версии — мир можно перенести, и Bedrock включится одной кнопкой."), geyser: on, floodgate: on, port: 19132, configured: on }
+}
+
+export function createMockApi(): CraftApi {
+  const listeners = new Map<string, Set<Listener>>()
+  const emit = <E extends keyof CraftEvents>(e: E, p: CraftEvents[E]) => listeners.get(e)?.forEach((l) => l(p))
+  const get = (id: string) => servers.find((s) => s.config.id === id)!
+  const setState = (id: string, patch: Partial<ServerRuntimeState>) => {
+    const s = get(id)
+    s.state = { ...s.state, ...patch }
+    emit('server:state', s.state)
+  }
+  const pushLog = (id: string, text: string, level: LogLevel) => {
+    const l = line(text, level)
+    logs[id] = [...(logs[id] ?? []), l]
+    emit('server:log', { serverId: id, lines: [l] })
+  }
+
+  // live simulation
+  setInterval(() => {
+    for (const s of servers) {
+      if (s.state.status !== 'online') continue
+      const id = s.config.id
+      const prev = stats[id]?.at(-1)
+      const sample: StatsSample = {
+        t: now(),
+        cpu: Math.max(2, Math.min(95, (prev?.cpu ?? 30) + rnd(-6, 6))),
+        memMB: Math.max(1500, Math.min(s.config.memoryMaxGB * 1024, (prev?.memMB ?? 4000) + rnd(-180, 200))),
+        tps: Math.min(20, Math.max(15, (prev?.tps ?? 20) + rnd(-0.4, 0.4))),
+        mspt: rnd(8, 24),
+        entities: Math.round(rnd(640, 720)),
+        chunks: Math.round(rnd(1800, 1950))
+      }
+      stats[id] = [...(stats[id] ?? []).slice(-149), sample]
+      emit('server:stats', { serverId: id, sample, memMaxMB: s.config.memoryMaxGB * 1024 })
+      if (Math.random() < 0.35) {
+        const [text, level] = LOG_SAMPLES[Math.floor(Math.random() * LOG_SAMPLES.length)]
+        pushLog(id, text, level)
+      }
+    }
+  }, 2000)
+  setTimeout(() => {
+    setState('test', { status: 'online', onlineAt: now(), rconConnected: true })
+    pushLog('test', '[Server thread/INFO]: Done (6.120s)! For help, type "help"', 'info')
+  }, 6000)
+
+  const mockCloud: CloudStatus = {
+    enabled: true,
+    consent: !demoFlag('consent'),
+    mode: 'online',
+    maxServers: 8,
+    free: 2,
+    banned: demoFlag('banned'),
+    banReason: demoFlag('banned') ? L('Попытка взлома лицензии', 'License cracking attempt') : undefined,
+    telegram: { id: 101, username: 'steve_builder' },
+    installId: '23fc15fc-0000-4000-8000-000000000000',
+    lastSync: now()
+  }
+  const netState = { mapped: false, firewall: false, auto: false }
+  const netReport = (id: string): NetworkReport => ({
+    serverId: id,
+    running: get(id).state.status !== 'offline',
+    port: get(id).state.port,
+    bindIp: '',
+    lanIp: '192.168.1.42',
+    vpnAddresses: [{ kind: 'vpn', name: 'Radmin VPN', address: '26.173.96.87' }],
+    gatewayIp: '192.168.1.1',
+    publicIp: '95.24.10.7',
+    upnp: { available: true, routerName: 'Keenetic Viva', wanIp: demoFlag('cgnat') ? '100.72.14.3' : '95.24.10.7', mapped: netState.mapped },
+    nat: demoFlag('cgnat') ? 'cgnat' : 'public',
+    firewall: netState.firewall ? 'ok' : 'missing',
+    autoOpen: netState.auto
+  })
+
+  const backupStatus = (id: string): BackupStatus => {
+    const list = backups[id] ?? []
+    return {
+      serverId: id,
+      running: false,
+      nextAutoAt: get(id).config.backup.autoEnabled ? nextAuto[id] : null,
+      lastAutoAt: list.find((b) => b.type === 'auto')?.createdAt,
+      autoCount: list.filter((b) => b.type === 'auto').length,
+      manualCount: list.filter((b) => b.type === 'manual').length,
+      totalSize: list.reduce((a, b) => a + b.size, 0)
+    }
+  }
+
+  const api: CraftApi = {
+    isDemo: true,
+    on(event, cb) {
+      if (!listeners.has(event)) listeners.set(event, new Set())
+      listeners.get(event)!.add(cb as Listener)
+      return () => listeners.get(event)?.delete(cb as Listener)
+    },
+    getPathForFile: (f: File) => f.name,
+    uploadFiles: async (files: File[]) => files.map((f) => f.name),
+    app: {
+      getInfo: async () => ({ version: '1.0.0', platform: 'win32', userDataDir: 'C:\\Users\\you\\AppData\\Roaming\\BlockPilot', defaultBackupRoot: 'C:\\Users\\you\\AppData\\Roaming\\BlockPilot\\backups', totalMemGB: 32, cpuCount: 16, defaultServersDir: 'C:\\Users\\you\\Documents\\BlockPilot Servers', demo: true }),
+      getSettings: async () => ({ ...mockSettings }),
+      updateSettings: async (p) => {
+        Object.assign(mockSettings, p)
+        try {
+          if (mockSettings.language === 'auto') localStorage.removeItem('bp:lang')
+          else localStorage.setItem('bp:lang', resolveLanguage(mockSettings.language))
+        } catch {
+          /* storage unavailable */
+        }
+        return { ...mockSettings }
+      },
+      selectDirectory: async () => 'C:\\Servers\\new-server',
+      selectFile: async (title) => (/ключ|key/i.test(title) ? 'C:\\Users\\Steve\\Downloads\\ssh-key-2026-12-11.key' : null),
+      openPath: async () => undefined,
+      showItemInFolder: async () => undefined,
+      openExternal: async (url) => void window.open(url, '_blank'),
+      diagnostics: async () => 'BlockPilot 1.0.0 · demo\nServers:\n- fabric 1.21.1 | online',
+      openLogs: async () => undefined,
+      checkUpdates: async () => ({ state: 'latest', currentVersion: '1.0.0' }),
+      updateStatus: async () => ({ state: 'idle', currentVersion: '1.0.0' }),
+      installUpdate: async () => undefined,
+      minimize: async () => undefined,
+      toggleMaximize: async () => undefined,
+      close: async () => undefined
+    },
+    java: {
+      detect: async () => {
+        await wait(300)
+        return [
+          { path: 'C:\\Program Files\\Eclipse Adoptium\\jdk-25.0.1.8-hotspot\\bin\\java.exe', version: '25.0.1', major: 25, vendor: 'Eclipse Temurin' },
+          { path: 'C:\\Program Files\\Eclipse Adoptium\\jdk-21.0.5.11-hotspot\\bin\\java.exe', version: '21.0.5', major: 21, vendor: 'Eclipse Temurin' },
+          { path: 'C:\\Program Files\\Java\\jdk-17\\bin\\java.exe', version: '17.0.12', major: 17, vendor: 'Oracle' }
+        ]
+      },
+      probe: async () => null,
+      requirement: async (v) => recommendedJavaFor(v),
+      ensure: async (major, taskId) => {
+        for (let i = 1; i <= 8; i++) {
+          emit('progress', { taskId, phase: L(`Загрузка Java ${major} (44 МБ)`, `Downloading Java ${major} (44 MB)`), progress: i / 8 })
+          await wait(180)
+        }
+        emit('progress', { taskId, phase: L(`Java ${major} готова`, `Java ${major} is ready`), progress: 1, done: true })
+        return { path: `C:\\Users\\you\\AppData\\Roaming\\BlockPilot\\runtimes\\temurin-${major}\\bin\\java.exe`, version: `${major}.0.5`, major, vendor: 'Eclipse Temurin · BlockPilot', managed: true }
+      }
+    },
+    servers: {
+      list: async () => servers,
+      inspectFolder: async (d) => ({ directory: d, exists: true, suggestedName: 'new-server', type: 'paper', version: '1.21.4', jarCandidates: ['paper-1.21.4-232.jar'], suggestedJar: 'paper-1.21.4-232.jar', hasEula: true, eulaAccepted: false, hasProperties: true, hasWorld: true, recommendedJava: 21 }),
+      add: async (input) => {
+        const id = `s${Date.now()}`
+        const s: ServerSummary = { config: { ...cfg(id, input.name, input.type, input.version, input.icon ?? 'grass', input.memoryMaxGB), directory: input.directory }, state: state(id, 'offline', 0, 20, 25570) }
+        servers.push(s)
+        players[id] = []
+        mods[id] = []
+        backups[id] = []
+        logs[id] = []
+        emit('servers:changed', [...servers])
+        return s
+      },
+      update: async (id, patch) => {
+        const s = get(id)
+        s.config = { ...s.config, ...patch, backup: { ...s.config.backup, ...(patch.backup ?? {}) } }
+        emit('servers:changed', [...servers])
+        return s
+      },
+      remove: async (id) => {
+        servers.splice(servers.findIndex((s) => s.config.id === id), 1)
+        emit('servers:changed', [...servers])
+      },
+      start: async (id) => {
+        setState(id, { status: 'starting', startedAt: now(), sleeping: false })
+        pushLog(id, `[BlockPilot] ${L('Запуск', 'Launching')}: java -Xmx${get(id).config.memoryMaxGB}G -jar ${get(id).config.jarFile} nogui`, 'system')
+        setTimeout(() => pushLog(id, `[Server thread/INFO]: Starting minecraft server version ${get(id).config.version}`, 'info'), 700)
+        setTimeout(() => pushLog(id, '[Server thread/INFO]: Preparing level "world"', 'info'), 1500)
+        setTimeout(() => {
+          pushLog(id, '[Server thread/INFO]: Done (3.204s)! For help, type "help"', 'info')
+          setState(id, { status: 'online', onlineAt: now(), rconConnected: true })
+        }, 3200)
+      },
+      stop: async (id) => {
+        if (get(id).state.sleeping) return setState(id, { sleeping: false })
+        setState(id, { status: 'stopping' })
+        pushLog(id, '> stop', 'command')
+        pushLog(id, '[Server thread/INFO]: Stopping the server', 'info')
+        setTimeout(() => {
+          pushLog(id, '[Server thread/INFO]: Saving worlds', 'info')
+          pushLog(id, L('[BlockPilot] Процесс завершён (код 0)', '[BlockPilot] Process exited (code 0)'), 'system')
+          setState(id, { status: 'offline', startedAt: undefined, playersOnline: 0, rconConnected: false })
+          players[id] = players[id].map((p) => ({ ...p, online: false, lastSeen: now() }))
+          emit('players:changed', { serverId: id, players: players[id] })
+        }, 2200)
+      },
+      forceStop: async (id) => {
+        pushLog(id, L('[BlockPilot] FORCE STOP: завершение процесса…', '[BlockPilot] FORCE STOP: terminating the process…'), 'system')
+        setState(id, { status: 'offline', startedAt: undefined, playersOnline: 0, rconConnected: false })
+      },
+      dismissDiagnosis: async () => {},
+      restart: async (id) => {
+        await api.servers.stop(id)
+        setTimeout(() => void api.servers.start(id), 2600)
+      },
+      acceptEula: async () => undefined,
+      sendCommand: async (id, command) => {
+        pushLog(id, `> ${command}`, 'command')
+        if (/^list/.test(command)) pushLog(id, `[Server thread/INFO]: There are ${get(id).state.playersOnline} of a max of ${get(id).state.maxPlayers} players online: ${players[id].filter((p) => p.online).map((p) => p.name).join(', ')}`, 'info')
+        else if (/^say /.test(command)) pushLog(id, `[Server thread/INFO]: [Server] ${command.slice(4)}`, 'info')
+        else pushLog(id, `[Server thread/INFO]: Executed: ${command}`, 'info')
+        return { ok: true, via: 'stdin', command }
+      },
+      getLogs: async (id) => logs[id] ?? [],
+      clearLogs: async (id) => void (logs[id] = []),
+      getStats: async (id) => ({ serverId: id, memMaxMB: get(id).config.memoryMaxGB * 1024, history: stats[id] ?? [] }),
+      openFolder: async () => undefined,
+      catalogVersions: async (type, unstable) => {
+        await wait(250)
+        const modern = ['26.4', '26.3', '26.2', '26.1.2', '1.21.11', '1.21.10', '1.21.8', '1.21.4', '1.21.1', '1.21', '1.20.6', '1.20.4', '1.20.1', '1.19.4', '1.19.2', '1.18.2']
+        const legacy = ['1.17.1', '1.16.5', '1.15.2', '1.14.4', '1.13.2', '1.12.2', '1.11.2', '1.10.2', '1.9.4', '1.8.9', '1.8.8', '1.7.10', '1.6.4', '1.5.2']
+        let ids = [...modern, ...legacy]
+        if (type === 'neoforge') ids = modern.slice(0, 11)
+        if (type === 'fabric') ids = [...modern, '1.17.1', '1.16.5', '1.15.2', '1.14.4']
+        if (type === 'paper' || type === 'purpur') ids = ids.filter((v) => v !== '1.7.10' && v !== '1.6.4' && v !== '1.5.2')
+        const list = ids.map((id) => ({ id, stable: true }))
+        return unstable && type === 'vanilla' ? [{ id: '26.5-snapshot-2', stable: false }, { id: '26.5-snapshot-1', stable: false }, ...list] : list
+      },
+      exportClientPack: async () => {
+        await wait(900)
+        return { path: 'C:\\Users\\you\\Desktop\\Survival SMP.mrpack', fromModrinth: 6, bundled: [], skippedServerOnly: [], loader: 'fabric 0.16.14', minecraft: '1.21.1' }
+      },
+      inspectModpack: async () => ({ name: 'DuoSoul: Боёвка + Чилл', version: '1.0.1', type: 'fabric', mcVersion: '1.21.1', loaderVersion: '0.20.1', files: 54, serverFiles: 49, clientOnly: 5, sizeBytes: 137_000_000 }),
+      searchModpacks: async (q) => {
+        await wait(300)
+        const all = [
+          { projectId: 'fo', slug: 'fabulously-optimized', title: 'Fabulously Optimized', description: L('Простая и быстрая сборка для красивой картинки и высокого FPS', 'Simple and fast pack for great graphics and high FPS'), downloads: 9_800_000, gameVersions: ['1.21.4'], loaders: ['fabric'] },
+          { projectId: 'cb', slug: 'cobblemon', title: 'Cobblemon Official Modpack', description: L('Покемоны в Minecraft', 'Pokémon in Minecraft'), downloads: 3_100_000, gameVersions: ['1.21.1'], loaders: ['fabric'] },
+          { projectId: 'bmc', slug: 'better-mc', title: 'Better MC [FABRIC]', description: L('Ванилла+, сотни улучшений', 'Vanilla+, hundreds of improvements'), downloads: 4_400_000, gameVersions: ['1.21.1'], loaders: ['fabric'] },
+          { projectId: 'duo', slug: 'duosoul', title: 'DuoSoul: Боёвка + Чилл', description: L('Кооперативная RPG-сборка для двоих', 'Co-op RPG pack for two'), downloads: 1200, gameVersions: ['1.21.1'], loaders: ['fabric'] }
+        ]
+        return all.filter((h) => !q || h.title.toLowerCase().includes(q.toLowerCase()))
+      },
+      create: async (input, taskId) => {
+        const steps = ['Java', L('Ядро сервера', 'Server core'), L('Настройка', 'Configuration'), L('Запуск', 'Start')]
+        const phases: [number, string][] = [
+          [0, L(`Java ${recommendedJavaFor(input.version)}: уже установлена`, `Java ${recommendedJavaFor(input.version)}: already installed`)],
+          [1, `${L('Загрузка', 'Downloading')} ${input.type}-${input.version}.jar`],
+          [1, `${L('Загрузка', 'Downloading')} ${input.type}-${input.version}.jar`],
+          [1, L('Установка: скачивание библиотек…', 'Installing: downloading libraries…')],
+          [2, L('Настройка server.properties…', 'Configuring server.properties…')],
+          [3, L('Запуск сервера…', 'Starting the server…')]
+        ]
+        for (let i = 0; i < phases.length; i++) {
+          emit('progress', { taskId, phase: phases[i][1], progress: (i % 3) / 3 + 0.3, step: phases[i][0], steps })
+          await wait(450)
+        }
+        const name = input.name || `${input.type[0].toUpperCase()}${input.type.slice(1)} ${input.version}`
+        const s = await api.servers.add({ name, directory: `C:\\Users\\you\\Documents\\BlockPilot Servers\\${name.replace(/\s+/g, '-')}`, jarFile: 'server.jar', javaPath: 'auto', memoryMaxGB: input.memoryMaxGB || 4, type: input.type, version: input.version, autoRcon: input.autoRcon, icon: input.icon })
+        emit('progress', { taskId, phase: L('Готово', 'Done'), progress: 1, done: true, step: steps.length, steps })
+        if (input.startAfter) void api.servers.start(s.config.id)
+        return s
+      }
+    },
+    players: {
+      // the demo has no Minecraft textures (they come from the user's own client jar in the app)
+      itemIcons: async () => ({}),
+      list: async (id) => players[id] ?? [],
+      inventory: async (id, name) => {
+        await wait(400)
+        const ench = [{ id: 'minecraft:sharpness', level: 5 }, { id: 'minecraft:unbreaking', level: 3 }]
+        return {
+          player: name,
+          found: true,
+          savedAt: now() - 3000,
+          selectedSlot: 0,
+          inventory: [
+            { slot: 0, id: 'minecraft:netherite_sword', count: 1, enchantments: ench, customName: L('Экскалибур', 'Excalibur') },
+            { slot: 1, id: 'minecraft:diamond_pickaxe', count: 1, damage: 120, enchantments: [{ id: 'minecraft:efficiency', level: 5 }] },
+            { slot: 2, id: 'minecraft:bow', count: 1 },
+            { slot: 3, id: 'minecraft:cooked_beef', count: 48 },
+            { slot: 4, id: 'minecraft:torch', count: 64 },
+            { slot: 5, id: 'minecraft:ender_pearl', count: 16 },
+            { slot: 6, id: 'minecraft:golden_apple', count: 7 },
+            { slot: 7, id: 'minecraft:water_bucket', count: 1 },
+            { slot: 8, id: 'minecraft:firework_rocket', count: 64 },
+            { slot: 9, id: 'minecraft:oak_log', count: 64 },
+            { slot: 10, id: 'minecraft:cobblestone', count: 64 },
+            { slot: 12, id: 'minecraft:iron_ingot', count: 37 },
+            { slot: 13, id: 'minecraft:diamond', count: 12 },
+            { slot: 18, id: 'minecraft:redstone', count: 50 },
+            { slot: 22, id: 'minecraft:obsidian', count: 14 },
+            { slot: 27, id: 'minecraft:shulker_box', count: 1 },
+            { slot: 31, id: 'minecraft:totem_of_undying', count: 1 },
+            { slot: 35, id: 'minecraft:arrow', count: 64 }
+          ],
+          armor: {
+            head: { slot: 103, id: 'minecraft:netherite_helmet', count: 1, enchantments: [{ id: 'minecraft:protection', level: 4 }] },
+            chest: { slot: 102, id: 'minecraft:elytra', count: 1, damage: 40 },
+            legs: { slot: 101, id: 'minecraft:diamond_leggings', count: 1 },
+            feet: { slot: 100, id: 'minecraft:netherite_boots', count: 1 }
+          },
+          offhand: { slot: -106, id: 'minecraft:shield', count: 1 },
+          enderChest: [{ slot: 0, id: 'minecraft:diamond_block', count: 32 }, { slot: 1, id: 'minecraft:enchanted_golden_apple', count: 3 }],
+          nbt: { DataVersion: 3955, Health: 20, foodLevel: 20, XpLevel: 30, playerGameType: 0, Dimension: 'minecraft:overworld', Pos: [12.5, 71, -40.3], abilities: { flying: 0, mayfly: 0, walkSpeed: 0.1 } }
+        }
+      },
+      action: async (id, a) => {
+        const text = JSON.stringify(a)
+        pushLog(id, `> ${a.type} ${'player' in a ? a.player : ''}`, 'command')
+        if (a.type === 'kick') {
+          players[id] = players[id].map((p) => (p.name === a.player ? { ...p, online: false, lastSeen: now() } : p))
+          setState(id, { playersOnline: players[id].filter((p) => p.online).length })
+          emit('players:changed', { serverId: id, players: players[id] })
+          return { ok: true, via: 'rcon', output: `Kicked ${a.player}: ${a.reason || 'Kicked by an operator'}` }
+        }
+        if (a.type === 'op' || a.type === 'deop') {
+          players[id] = players[id].map((p) => (p.name === a.player ? { ...p, op: a.type === 'op', opLevel: a.type === 'op' ? 4 : undefined } : p))
+          emit('players:changed', { serverId: id, players: players[id] })
+        }
+        if (a.type === 'mute' && get(id).config.type !== 'paper') throw new Error(L('В ванильном Minecraft нет мута. Нужен плагин (EssentialsX, LiteBans) на Paper/Spigot/Purpur.', 'Vanilla Minecraft has no mute. You need a plugin (EssentialsX, LiteBans) on Paper/Spigot/Purpur.'))
+        return { ok: true, via: 'rcon', output: `${L('Готово', 'Done')} (${text.length > 60 ? a.type : text})` }
+      }
+    },
+    cloud: {
+      status: async () => mockCloud,
+      acceptConsent: async () => mockCloud,
+      decline: async () => undefined,
+      refresh: async () => {
+        await wait(400)
+        return { ...mockCloud, lastSync: now() }
+      },
+      linkTelegram: async () => void window.open('https://t.me/', '_blank'),
+      openBot: async () => void window.open('https://t.me/', '_blank')
+    },
+    tools: {
+      status: async () => ({ installed: { ...mockTools }, bluemapNeedsAccept: false, bluemapPort: 8100, netherExists: true, endExists: false }),
+      install: async (_id, tool) => {
+        await wait(900)
+        mockTools[tool] = true
+        return [`${tool}-1.0.jar`]
+      },
+      sparkProfile: async () => {
+        await wait(2500)
+        return 'https://spark.lucko.me/demo'
+      },
+      chunky: async () => {},
+      acceptBluemap: async () => {},
+      resetDimension: async () => {}
+    },
+    telegram: {
+      status: async () => mockTg,
+      setToken: async () => {
+        await wait(600)
+        mockTg = { ...mockTg, configured: true, botUsername: 'MyServersBot', polling: true }
+        return mockTg
+      },
+      clear: async () => (mockTg = { configured: false, linked: false, events: mockTg.events, polling: false }),
+      link: async () => {
+        setTimeout(() => (mockTg = { ...mockTg, linked: true, chatTitle: 'Bogdan' }), 1500)
+      },
+      setEvents: async (p) => (mockTg = { ...mockTg, events: { ...mockTg.events, ...p } }),
+      test: async () => {}
+    },
+    network: {
+      tunnelStatus: async () => mockTunnel,
+      tunnelStart: async () => {
+        const linked = !!mockTunnel.linked
+        mockTunnel = linked ? { state: 'starting', linked, addresses: [], lines: [] } : { state: 'claiming', linked, claimUrl: 'https://playit.gg/claim/demo12345', addresses: [], lines: [] }
+        emit('tunnel', mockTunnel)
+        setTimeout(() => {
+          mockTunnel = { state: 'starting', linked: true, addresses: [], lines: ['agent connected'] }
+          emit('tunnel', mockTunnel)
+        }, linked ? 300 : 2500)
+        setTimeout(() => {
+          mockTunnel = { state: 'running', linked: true, accountStatus: 'guest', addresses: ['brave-fox.gl.joinmc.link', 'brave-fox.gl.at.ply.gg:31000'], bedrockAddress: 'brave-fox.gl.at.ply.gg:31000', lines: ['agent connected', 'tunnel ready'] }
+          emit('tunnel', mockTunnel)
+        }, linked ? 1200 : 3800)
+        return mockTunnel
+      },
+      tunnelUnlink: async () => {
+        mockTunnel = { state: 'off', linked: false, addresses: [], lines: [] }
+        emit('tunnel', mockTunnel)
+        return mockTunnel
+      },
+      tunnelStop: async () => {
+        mockTunnel = { state: 'off', linked: mockTunnel.linked, addresses: [], lines: [] }
+        emit('tunnel', mockTunnel)
+        return mockTunnel
+      },
+      setTunnelAddress: async (id, address) => {
+        get(id).config = { ...get(id).config, tunnelAddress: address || undefined }
+        emit('servers:changed', servers.map((x) => ({ ...x })))
+      },
+      addresses: async () => ({ lan: '192.168.1.42', vpn: [{ kind: 'vpn' as const, name: 'Radmin VPN', address: '26.173.96.87' }] }),
+      diagnose: async (id) => {
+        await wait(900)
+        return netReport(id)
+      },
+      openPort: async (id) => {
+        await wait(700)
+        netState.mapped = true
+        return netReport(id)
+      },
+      closePort: async (id) => {
+        netState.mapped = false
+        return netReport(id)
+      },
+      checkExternal: async (id) => {
+        await wait(1200)
+        const port = get(id).state.port
+        return netState.mapped
+          ? { reachable: true, address: `95.24.10.7:${port}`, checkedAt: now() }
+          : { reachable: false, address: `95.24.10.7:${port}`, checkedAt: now() }
+      },
+      allowFirewall: async (id) => {
+        await wait(600)
+        netState.firewall = true
+        return netReport(id)
+      },
+      setAutoOpen: async (id, enabled) => {
+        netState.auto = enabled
+        if (enabled) netState.mapped = true
+        return netReport(id)
+      },
+      bedrockStatus: async (id) => mockBedrock(id),
+      installBedrock: async (id) => {
+        await wait(900)
+        bedrockInstalled.add(id)
+        return mockBedrock(id)
+      }
+    },
+    admin: {
+      lists: async (id) => ({
+        whitelistEnabled: true,
+        whitelist: (players[id] ?? []).filter((p) => p.whitelisted).map((p) => ({ name: p.name, uuid: p.uuid })),
+        ops: (players[id] ?? []).filter((p) => p.op).map((p) => ({ name: p.name, uuid: p.uuid, level: p.opLevel ?? 4 })),
+        bannedPlayers: (players[id] ?? []).filter((p) => p.banned).map((p) => ({ name: p.name, uuid: p.uuid, reason: p.banReason })),
+        bannedIps: [{ ip: '203.0.113.77', reason: L('Спам-боты', 'Spam bots') }]
+      }),
+      gamerules: async (_id, names) => names.map((n) => ({ name: n, value: /_/.test(n) ? null : ['doDaylightCycle', 'doWeatherCycle', 'doMobSpawning', 'naturalRegeneration', 'announceAdvancements', 'showDeathMessages', 'mobGriefing', 'doFireTick', 'doInsomnia'].includes(n) ? 'true' : 'false' })),
+      setGamerule: async (_id, name, value) => ({ ok: true, via: 'rcon', output: `Gamerule ${name} is now set to: ${value}` })
+    },
+    mods: {
+      list: async (id) => mods[id] ?? [],
+      setEnabled: async (id, _f, fileName, enabled) => {
+        mods[id] = mods[id].map((m) => (m.fileName === fileName ? { ...m, enabled, fileName: enabled ? m.fileName.replace(/\.disabled$/, '') : `${m.fileName}.disabled` } : m))
+      },
+      remove: async (id, _f, fileName) => void (mods[id] = mods[id].filter((m) => m.fileName !== fileName)),
+      install: async (id, paths) => {
+        for (const p of paths) mods[id].push(mod(p.replace(/\.jar$/, ''), '1.0.0', true, 'fabric', L('Установлено перетаскиванием', 'Installed by drag & drop'), 300_000))
+        return paths.map((p) => ({ file: p, status: 'installed' as const }))
+      },
+      openFolder: async () => undefined,
+      reveal: async () => undefined,
+      checkUpdates: async (id) => {
+        await wait(600)
+        return mods[id]
+      },
+      update: async (id, _f, fileName) => {
+        mods[id] = mods[id].map((m) => (m.fileName === fileName && m.update ? { ...m, version: m.update.versionNumber, update: undefined } : m))
+      },
+      updateAll: async (id) => {
+        const n = mods[id].filter((m) => m.update).length
+        mods[id] = mods[id].map((m) => (m.update ? { ...m, version: m.update.versionNumber, update: undefined } : m))
+        return n
+      },
+      searchModrinth: async () => {
+        await wait(300)
+        return [
+          { projectId: 'P7dR8mSH', slug: 'fabric-api', title: 'Fabric API', description: 'Lightweight and modular API providing common hooks and intercompatibility measures.', author: 'modmuss50', downloads: 120_000_000, categories: ['fabric', 'library'], installed: true },
+          { projectId: 'gvQqBUqZ', slug: 'lithium', title: 'Lithium', description: 'No-compromises game logic optimization mod.', author: 'jellysquid3', downloads: 40_000_000, categories: ['fabric', 'optimization'], installed: true },
+          { projectId: 'fALzjamp', slug: 'chunky', title: 'Chunky', description: 'Pre-generates chunks, quickly and efficiently.', author: 'pop4959', downloads: 9_000_000, categories: ['fabric', 'utility'] },
+          { projectId: 'Vebnzrzj', slug: 'luckperms', title: 'LuckPerms', description: 'A permissions plugin/mod for Minecraft servers.', author: 'lucko', downloads: 6_000_000, categories: ['management'] },
+          { projectId: 'uXXizFIs', slug: 'ferrite-core', title: 'FerriteCore', description: 'Memory usage optimizations.', author: 'malte0811', downloads: 50_000_000, categories: ['optimization'] }
+        ]
+      },
+      installModrinth: async (id, projectId) => {
+        await wait(700)
+        mods[id].push(mod(projectId === 'fALzjamp' ? 'Chunky' : 'Mod', '1.0.0', true, 'fabric', L('Установлено из Modrinth', 'Installed from Modrinth'), 400_000))
+        return ['chunky-1.4.16.jar']
+      },
+      curseforgeStatus: async () => ({ configured: mockCf }),
+      setCurseforgeKey: async (k) => {
+        mockCf = !!k
+        return { configured: mockCf }
+      },
+      catalogInfo: async (id) => {
+        const plugin = get(id).config.type === 'paper' || get(id).config.type === 'purpur'
+        return {
+          sources: plugin ? ['modrinth', ...(mockCf ? (['curseforge'] as const) : []), 'hangar', 'spigot'] : ['modrinth', ...(mockCf ? (['curseforge'] as const) : [])],
+          categories: {
+            modrinth: ['optimization', 'adventure', 'magic', 'technology', 'worldgen', 'mobs', 'food', 'decoration', 'storage', 'utility'],
+            hangar: ['admin_tools', 'gameplay', 'protection', 'world_management', 'economy', 'chat'],
+            spigot: [],
+            curseforge: ['magic', 'technology', 'adventure-and-rpg', 'world-gen']
+          }
+        }
+      },
+      searchCatalog: async (_id, q) => {
+        await wait(350)
+        const base = DEMO_CATALOG[q.source] ?? []
+        const hits = base.filter((h) => (!q.query || h.title.toLowerCase().includes(q.query.toLowerCase())) && (!q.category || h.categories.includes(q.category)))
+        return { hits: q.offset ? [] : hits, total: hits.length, offset: q.offset }
+      },
+      featured: async () => {
+        await wait(300)
+        return [
+          { id: 'must', title: L('Без этого никуда', 'Must-haves'), hits: DEMO_CATALOG.modrinth.slice(0, 3) },
+          { id: 'rpg', title: L('Магия и RPG', 'Magic & RPG'), hits: DEMO_CATALOG.modrinth.slice(3, 6) }
+        ]
+      },
+      installCatalog: async (_id, _s, projectId) => {
+        await wait(900)
+        return [`${projectId}.jar`]
+      },
+      doctor: async () => {
+        await wait(500)
+        return demoDoctor()
+      },
+      fixIssues: async () => {
+        await wait(1200)
+        demoDoctorFixed = true
+        return { fixed: ['structure-pool-api-1.2.1+1.21.1-fabric.jar'], failed: [] }
+      }
+    },
+    files: {
+      list: async (_id, rel) =>
+        FILES[rel] ??
+        ['region', 'data', 'playerdata', 'stats', 'level.dat'].map((n, i) => ({ name: n, path: `${rel}/${n}`, isDirectory: i < 4, size: i < 4 ? 0 : 3_420, modifiedAt: now() - 600000 })),
+      read: async (_id, rel) => ({
+        path: rel,
+        size: 1480,
+        binary: rel.endsWith('.png') || rel.endsWith('.jar'),
+        tooLarge: false,
+        content: rel === 'eula.txt' ? 'eula=true\n' : Object.entries(properties).map(([k, v]) => `${k}=${v}`).join('\n') + '\n'
+      }),
+      write: async () => undefined,
+      mkdir: async () => undefined,
+      createFile: async () => undefined,
+      remove: async () => undefined,
+      rename: async (_id, rel) => rel,
+      reveal: async () => undefined,
+      openExternal: async () => undefined,
+      importFiles: async (_id, _r, p) => p.length
+    },
+    properties: {
+      get: async () => ({ ...properties }),
+      save: async (_id, values) => void Object.assign(properties, values)
+    },
+    vps: {
+      status: async () => ({ available: true, saved: mockVps.saved, hasPassword: !!mockVps.password }),
+      install: async (input) => {
+        const steps: [string, string | undefined, number][] = [
+          [L(`Подключение к ${input.user}@${input.host}…`, `Connecting to ${input.user}@${input.host}…`), 'connect', 600],
+          [L('Подключено. Отпечаток ключа сервера: SHA256:q2Xk…', 'Connected. Server key fingerprint: SHA256:q2Xk…'), 'check', 300],
+          [L('Система: ubuntu 24.04, процессор aarch64, память 23980 МБ', 'System: ubuntu 24.04, CPU aarch64, memory 23980 MB'), 'check', 400],
+          [L('Загрузка BlockPilot на сервер (8 файлов)…', 'Uploading BlockPilot to the server (8 files)…'), 'upload', 900],
+          [L('Установка Node.js (официальная сборка, проверка SHA-256)…', 'Installing Node.js (official build, SHA-256 checked)…'), 'node', 1200],
+          ['Node.js v22.24.0 (/opt/blockpilot/node/bin/node)', undefined, 300],
+          [L('Создание службы blockpilot…', 'Creating the blockpilot service…'), 'service', 600],
+          [L('Открытие портов в файрволе сервера…', 'Opening ports in the server firewall…'), 'firewall', 400],
+          ['iptables: opened 8080 (panel), 25565 (Java), 19132 (Bedrock)', undefined, 300],
+          [L(`Проверка панели снаружи: http://${input.host}:8080…`, `Checking the panel from outside: http://${input.host}:8080…`), 'panel', 700],
+          [L('Панель открывается ✓', 'The panel opens ✓'), 'done', 100]
+        ]
+        for (const [line, step, ms] of steps) {
+          await wait(ms)
+          emit('vps:log', { line, step })
+        }
+        mockVps.password = mockVps.password ?? 'k7mqx-2pwhd-r9tne-4fbza'
+        mockVps.saved = { host: input.host, port: input.port, user: input.user, keyPath: input.keyPath, fingerprint: 'SHA256:q2Xk…', panelUrl: `http://${input.host}:8080`, installedAt: now(), reachable: true, os: 'ubuntu 24.04', arch: 'aarch64', memMB: 23980 }
+        return { panelUrl: `http://${input.host}:8080`, password: mockVps.password, reachable: true, os: 'ubuntu 24.04', arch: 'aarch64', memMB: 23980 }
+      },
+      password: async () => mockVps.password ?? null,
+      resetPassword: async () => (mockVps.password = 'n3vfa-8ckz2-hq7tw-m5ruj'),
+      openPanel: async () => {},
+      check: async () => true,
+      forget: async () => {
+        mockVps.saved = undefined
+        mockVps.password = undefined
+      }
+    },
+    world: {
+      localWorlds: async () => {
+        await wait(400)
+        return MOCK_WORLDS
+      },
+      importLocal: async (_id, path) => {
+        await wait(1200)
+        const w = MOCK_WORLDS.find((x) => x.path === path)
+        return { name: w?.name ?? 'World', version: w?.version, upgraded: w?.version !== '1.21.1', sizeMB: 84, backupId: 'manual/manual-demo.zip' }
+      },
+      importPick: async () => null,
+      exportZip: async () => {
+        await wait(900)
+        return { path: 'C:\\Users\\Steve\\Desktop\\Survival.zip', sizeMB: 61 }
+      },
+      exportToGame: async () => {
+        await wait(700)
+        return { path: 'C:\\Users\\Steve\\AppData\\Roaming\\.minecraft\\saves\\Survival' }
+      }
+    },
+    backups: {
+      list: async (id) => [...(backups[id] ?? [])].sort((a, b) => b.createdAt - a.createdAt),
+      status: async (id) => backupStatus(id),
+      createManual: async (id, comment) => {
+        for (let i = 1; i <= 5; i++) {
+          emit('backup:status', { ...backupStatus(id), running: true, runningType: 'manual', phase: L('Архивация…', 'Archiving…'), progress: i / 5 })
+          await wait(250)
+        }
+        const b: BackupInfo = { id: `manual/m${Date.now()}.zip`, type: 'manual', fileName: `manual-${Date.now()}.zip`, filePath: '', createdAt: now(), size: 415_000_000, comment, scope: 'worlds', worlds: ['world', 'world_nether', 'world_the_end'] }
+        backups[id].push(b)
+        emit('backup:status', backupStatus(id))
+        return b
+      },
+      runAutoNow: async (id) => {
+        const b: BackupInfo = { id: `auto/a${Date.now()}.zip`, type: 'auto', fileName: `auto-${Date.now()}.zip`, filePath: '', createdAt: now(), size: 418_000_000, scope: 'worlds', worlds: ['world'] }
+        backups[id].push(b)
+        const autos = backups[id].filter((x) => x.type === 'auto').sort((a, c) => a.createdAt - c.createdAt)
+        while (autos.length > get(id).config.backup.maxAutoBackups) {
+          const old = autos.shift()!
+          backups[id] = backups[id].filter((x) => x !== old)
+        }
+        nextAuto[id] = now() + get(id).config.backup.intervalMinutes * 60000
+        emit('backups:changed', { serverId: id })
+        emit('backup:status', backupStatus(id))
+        return b
+      },
+      restore: async () => {
+        await wait(800)
+      },
+      remove: async (id, backupId) => {
+        backups[id] = backups[id].filter((b) => b.id !== backupId)
+        emit('backup:status', backupStatus(id))
+      },
+      reveal: async () => undefined,
+      updateSettings: async (id, patch) => {
+        const s = get(id)
+        const backup: BackupSettings = { ...s.config.backup, ...patch }
+        s.config = { ...s.config, backup }
+        emit('servers:changed', [...servers])
+        return backup
+      }
+    }
+  }
+  return api
+}

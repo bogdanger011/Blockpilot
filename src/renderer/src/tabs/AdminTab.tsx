@@ -1,0 +1,279 @@
+// Admin panel: world controls, game rules, whitelist, operators and ban lists.
+import { useEffect, useState } from 'react'
+import { CloudLightning, CloudRain, Crown, Gavel, Globe2, ListChecks, Megaphone, Moon, Plus, RefreshCw, Save, ShieldCheck, Sun, Sunrise, Sunset, UserMinus, X } from 'lucide-react'
+import type { AdminLists, GameruleValue } from '@shared/types'
+import { api } from '../api'
+import { run, useApp } from '../store'
+import { Avatar } from '../components/Avatar'
+import { Badge, Button, Card, IconButton, Input, Select, Toggle } from '../components/ui'
+import { doAction } from '../players/PlayerActionDialog'
+import { t } from '@shared/i18n'
+
+const RULES: { id: string; label: string }[] = [
+  { id: 'keepInventory', label: t("Сохранять инвентарь после смерти") },
+  { id: 'doDaylightCycle', label: t("Смена дня и ночи") },
+  { id: 'doWeatherCycle', label: t("Смена погоды") },
+  { id: 'mobGriefing', label: t("Мобы ломают блоки (крипер, эндермен)") },
+  { id: 'doFireTick', label: t("Распространение огня") },
+  { id: 'doMobSpawning', label: t("Спавн мобов") },
+  { id: 'doInsomnia', label: t("Фантомы") },
+  { id: 'doImmediateRespawn', label: t("Мгновенное возрождение") },
+  { id: 'naturalRegeneration', label: t("Естественная регенерация") },
+  { id: 'announceAdvancements', label: t("Объявлять достижения") },
+  { id: 'showDeathMessages', label: t("Сообщения о смерти") }
+]
+
+/** Newer versions (1.21.11+/26.x) renamed rules to snake_case. */
+const snake = (s: string) => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)
+
+export function AdminTab({ serverId }: { serverId: string }) {
+  const server = useApp((s) => s.servers.find((x) => x.config.id === serverId))
+  const online = server?.state.status === 'online'
+  const [lists, setLists] = useState<AdminLists | null>(null)
+  const [rules, setRules] = useState<Record<string, GameruleValue>>({})
+  const [broadcast, setBroadcast] = useState('')
+  const [addWl, setAddWl] = useState('')
+  const [addOp, setAddOp] = useState('')
+
+  const loadLists = async () => {
+    const r = await run(() => api.admin.lists(serverId))
+    if (r) setLists(r)
+  }
+  const loadRules = async () => {
+    if (!online) return
+    const names = RULES.flatMap((r) => [r.id, snake(r.id)])
+    const res = await run(() => api.admin.gamerules(serverId, names))
+    if (!res) return
+    const map: Record<string, GameruleValue> = {}
+    for (const r of RULES) {
+      const v = res.find((x) => x.name === r.id && x.value !== null) ?? res.find((x) => x.name === snake(r.id) && x.value !== null)
+      if (v) map[r.id] = v
+    }
+    setRules(map)
+  }
+  useEffect(() => {
+    void loadLists()
+    void loadRules()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverId, online])
+
+  const cmd = async (command: string, success: string) => {
+    const r = await run(() => api.servers.sendCommand(serverId, command))
+    if (r?.ok) useApp.getState().toast('success', success)
+    setTimeout(() => void loadLists(), 700)
+  }
+
+  return (
+    <div className="grid h-full min-h-0 grid-cols-3 gap-4">
+      <div className="flex min-h-0 flex-col gap-4 overflow-y-auto pr-1 [&>section]:shrink-0">
+        <Card icon={<Globe2 className="size-4" />} title={t("Мир")} subtitle={online ? t("Команды выполняются сразу") : t("Запустите сервер")}>
+          <div className="space-y-3 p-4">
+            <div>
+              <div className="mb-1.5 text-[11.5px] text-ink-3">{t("Время")}</div>
+              <div className="grid grid-cols-4 gap-1.5">
+                <Button disabled={!online} icon={<Sunrise className="size-3.5" />} onClick={() => void cmd('time set 0', t("Утро"))}>
+                  {t("Утро")}
+                </Button>
+                <Button disabled={!online} icon={<Sun className="size-3.5" />} onClick={() => void cmd('time set 6000', t("Полдень"))}>
+                  {t("День")}
+                </Button>
+                <Button disabled={!online} icon={<Sunset className="size-3.5" />} onClick={() => void cmd('time set 12000', t("Закат"))}>
+                  {t("Закат")}
+                </Button>
+                <Button disabled={!online} icon={<Moon className="size-3.5" />} onClick={() => void cmd('time set 18000', t("Полночь"))}>
+                  {t("Ночь")}
+                </Button>
+              </div>
+            </div>
+            <div>
+              <div className="mb-1.5 text-[11.5px] text-ink-3">{t("Погода")}</div>
+              <div className="grid grid-cols-3 gap-1.5">
+                <Button disabled={!online} icon={<Sun className="size-3.5" />} onClick={() => void cmd('weather clear', t("Ясно"))}>
+                  {t("Ясно")}
+                </Button>
+                <Button disabled={!online} icon={<CloudRain className="size-3.5" />} onClick={() => void cmd('weather rain', t("Дождь"))}>
+                  {t("Дождь")}
+                </Button>
+                <Button disabled={!online} icon={<CloudLightning className="size-3.5" />} onClick={() => void cmd('weather thunder', t("Гроза"))}>
+                  {t("Гроза")}
+                </Button>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="flex-1 text-[12.5px]">{t("Сложность")}</span>
+              <Select className="w-40" disabled={!online} defaultValue="" onChange={(e) => e.target.value && void cmd(`difficulty ${e.target.value}`, t("Сложность изменена"))}>
+                <option value="">{t("Выбрать…")}</option>
+                <option value="peaceful">{t("Мирная")}</option>
+                <option value="easy">{t("Лёгкая")}</option>
+                <option value="normal">{t("Нормальная")}</option>
+                <option value="hard">{t("Сложная")}</option>
+              </Select>
+            </div>
+            <Button className="w-full" disabled={!online} icon={<Save className="size-4" />} onClick={() => void cmd('save-all', t("Мир сохраняется"))}>
+              {t("Сохранить мир (save-all)")}
+            </Button>
+          </div>
+        </Card>
+        <Card icon={<Megaphone className="size-4" />} title={t("Объявление")} subtitle={t("/say всем игрокам")}>
+          <div className="flex gap-2 p-4">
+            <Input value={broadcast} disabled={!online} onChange={(e) => setBroadcast(e.target.value)} placeholder={t("Сервер перезагрузится через 5 минут…")} onKeyDown={(e) => e.key === 'Enter' && broadcast.trim() && void cmd(`say ${broadcast}`, t("Отправлено")).then(() => setBroadcast(''))} />
+            <Button variant="primary" disabled={!online || !broadcast.trim()} onClick={() => void cmd(`say ${broadcast}`, t("Отправлено")).then(() => setBroadcast(''))}>
+              {t("Отправить")}
+            </Button>
+          </div>
+        </Card>
+      </div>
+
+      <Card
+        className="overflow-y-auto"
+        icon={<ListChecks className="size-4" />}
+        title={t("Игровые правила")}
+        subtitle={online ? t("gamerule — читаются и меняются через RCON") : t("Доступно при запущенном сервере")}
+        actions={
+          <IconButton title={t("Обновить")} disabled={!online} onClick={() => void loadRules()}>
+            <RefreshCw className="size-4" />
+          </IconButton>
+        }
+      >
+        <div className="divide-y divide-line-soft">
+          {RULES.map((r) => {
+            const v = rules[r.id]
+            return (
+              <div key={r.id} className="flex items-center gap-3 px-4 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[12.5px]">{r.label}</div>
+                  <div className="font-mono text-[10.5px] text-ink-3">{v?.name ?? r.id}</div>
+                </div>
+                {v && (v.value === 'true' || v.value === 'false') ? (
+                  <Toggle
+                    checked={v.value === 'true'}
+                    onChange={async (on) => {
+                      const res = await run(() => api.admin.setGamerule(serverId, v.name, String(on)))
+                      if (res?.ok) setRules({ ...rules, [r.id]: { ...v, value: String(on) } })
+                      else if (res) useApp.getState().toast('warning', t("Не удалось изменить"), res.output)
+                    }}
+                  />
+                ) : (
+                  <span className="text-[11.5px] text-ink-3">{v?.value ?? '—'}</span>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </Card>
+
+      <div className="flex min-h-0 flex-col gap-4 overflow-y-auto pr-1 [&>section]:shrink-0">
+        <Card
+          icon={<ShieldCheck className="size-4" />}
+          title={t("Белый список")}
+          subtitle={lists ? t("{0} игроков", lists.whitelist.length) : ''}
+          actions={
+            <div className="flex items-center gap-2 text-[12px] text-ink-2">
+              {lists?.whitelistEnabled ? <Badge tone="green">{t("ВКЛ")}</Badge> : <Badge>{t("ВЫКЛ")}</Badge>}
+              <Toggle checked={!!lists?.whitelistEnabled} disabled={!online} onChange={(v) => void cmd(`whitelist ${v ? 'on' : 'off'}`, v ? t("Whitelist включён") : t("Whitelist выключен"))} />
+            </div>
+          }
+        >
+          <div className="flex gap-2 p-3 pb-1">
+            <Input value={addWl} disabled={!online} onChange={(e) => setAddWl(e.target.value)} placeholder={t("Ник игрока")} />
+            <Button
+              icon={<Plus className="size-4" />}
+              disabled={!online || !addWl.trim()}
+              onClick={async () => {
+                await doAction(serverId, { type: 'whitelist-add', player: addWl.trim() }, t("{0} добавлен", addWl))
+                setAddWl('')
+                setTimeout(() => void loadLists(), 600)
+              }}
+            >
+              {t("Добавить")}
+            </Button>
+          </div>
+          <div className="max-h-48 overflow-y-auto px-3 pb-3">
+            {lists?.whitelist.map((p) => (
+              <div key={p.name} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-white/[0.03]">
+                <Avatar name={p.name} uuid={p.uuid} size={20} />
+                <span className="flex-1 text-[12.5px]">{p.name}</span>
+                <button className="rounded p-1 text-ink-3 hover:text-[#fca5a5] disabled:opacity-30" disabled={!online} title={t("Убрать")} onClick={async () => {
+                  await doAction(serverId, { type: 'whitelist-remove', player: p.name }, t("{0} удалён из whitelist", p.name))
+                  setTimeout(() => void loadLists(), 600)
+                }}>
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            ))}
+            {lists?.whitelist.length === 0 && <div className="py-3 text-center text-[12px] text-ink-3">{t("Список пуст")}</div>}
+          </div>
+        </Card>
+
+        <Card icon={<Crown className="size-4" />} title={t("Операторы")} subtitle={lists ? `${lists.ops.length} OP` : ''}>
+          <div className="flex gap-2 p-3 pb-1">
+            <Input value={addOp} disabled={!online} onChange={(e) => setAddOp(e.target.value)} placeholder={t("Ник игрока")} />
+            <Button
+              icon={<Plus className="size-4" />}
+              disabled={!online || !addOp.trim()}
+              onClick={async () => {
+                await doAction(serverId, { type: 'op', player: addOp.trim() }, t("{0} теперь OP", addOp))
+                setAddOp('')
+                setTimeout(() => void loadLists(), 600)
+              }}
+            >
+              OP
+            </Button>
+          </div>
+          <div className="max-h-44 overflow-y-auto px-3 pb-3">
+            {lists?.ops.map((p) => (
+              <div key={p.name} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-white/[0.03]">
+                <Avatar name={p.name} uuid={p.uuid} size={20} />
+                <span className="flex-1 text-[12.5px]">{p.name}</span>
+                <Badge tone="violet">LVL {p.level}</Badge>
+                <button className="rounded p-1 text-ink-3 hover:text-[#fca5a5] disabled:opacity-30" disabled={!online} title={t("Снять OP")} onClick={async () => {
+                  await doAction(serverId, { type: 'deop', player: p.name }, t("{0}: OP снят", p.name))
+                  setTimeout(() => void loadLists(), 600)
+                }}>
+                  <UserMinus className="size-3.5" />
+                </button>
+              </div>
+            ))}
+            {lists?.ops.length === 0 && <div className="py-3 text-center text-[12px] text-ink-3">{t("Операторов нет")}</div>}
+          </div>
+        </Card>
+
+        <Card icon={<Gavel className="size-4" />} title={t("Баны")} subtitle={lists ? t("{0} игроков · {1} IP", lists.bannedPlayers.length, lists.bannedIps.length) : ''}>
+          <div className="max-h-56 overflow-y-auto p-3">
+            {lists?.bannedPlayers.map((b) => (
+              <div key={b.name} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-white/[0.03]">
+                <Avatar name={b.name} uuid={b.uuid} size={20} />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[12.5px]">{b.name}</div>
+                  <div className="truncate text-[11px] text-ink-3">{b.reason}</div>
+                </div>
+                <Button size="sm" disabled={!online} onClick={async () => {
+                  await doAction(serverId, { type: 'pardon', player: b.name }, t("{0} разбанен", b.name))
+                  setTimeout(() => void loadLists(), 600)
+                }}>
+                  Pardon
+                </Button>
+              </div>
+            ))}
+            {lists?.bannedIps.map((b) => (
+              <div key={b.ip} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-white/[0.03]">
+                <Badge tone="red">IP</Badge>
+                <div className="min-w-0 flex-1">
+                  <div className="font-mono text-[12px]">{b.ip}</div>
+                  <div className="truncate text-[11px] text-ink-3">{b.reason}</div>
+                </div>
+                <Button size="sm" disabled={!online} onClick={async () => {
+                  await doAction(serverId, { type: 'pardon-ip', ip: b.ip }, t("IP {0} разбанен", b.ip))
+                  setTimeout(() => void loadLists(), 600)
+                }}>
+                  Pardon
+                </Button>
+              </div>
+            ))}
+            {lists && lists.bannedPlayers.length + lists.bannedIps.length === 0 && <div className="py-3 text-center text-[12px] text-ink-3">{t("Банов нет")}</div>}
+          </div>
+        </Card>
+      </div>
+    </div>
+  )
+}

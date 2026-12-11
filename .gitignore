@@ -1,0 +1,12 @@
+node_modules
+out
+release
+*.log
+.DS_Store
+test-servers
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+server/data
+server/dist

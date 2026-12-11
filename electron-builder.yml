@@ -1,0 +1,53 @@
+appId: app.blockpilot.desktop
+productName: BlockPilot
+copyright: Copyright © 2026 BlockPilot contributors
+directories:
+  buildResources: build
+  output: release
+files:
+  - out/main/**
+  - out/preload/**
+  - out/renderer/**
+  - package.json
+# the 24/7 web panel package uploaded to a VPS by the "Server 24/7" wizard (npm run server:build)
+extraResources:
+  - from: out/server
+    to: server247
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+# Electron fuses: no "run as node", no NODE_OPTIONS / --inspect injection, app code only from the
+# integrity-checked app.asar (Windows/macOS verify its hash at startup — patched builds refuse to start).
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+# Auto-update source. Replace "owner" with your GitHub user/organization before the first release.
+publish:
+  provider: github
+  owner: YOUR_GITHUB_USERNAME
+  repo: blockpilot
+  releaseType: release
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.png
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  shortcutName: BlockPilot
+  artifactName: ${productName}-Setup-${version}.${ext}
+mac:
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+    - target: zip
+      arch: [x64, arm64]
+  category: public.app-category.utilities
+  icon: build/icon.png
+linux:
+  target: [AppImage]
+  category: Utility
+  icon: build/icon.png

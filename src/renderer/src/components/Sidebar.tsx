@@ -1,0 +1,174 @@
+import { clsx } from 'clsx'
+import { ChevronsUpDown, Cloud, Plus, Settings, SlidersHorizontal, Sparkles, Star, Users } from 'lucide-react'
+import { SERVER_TYPE_LABELS } from '@shared/minecraft'
+import { useApp } from '../store'
+import { ServerIcon } from './ServerIcon'
+import { LogoMark } from './Logo'
+import { StatusDot, statusMeta } from './Status'
+import { Button, ProgressBar } from './ui'
+import { api } from '../api'
+import { t } from '@shared/i18n'
+
+function UpdateBanner() {
+  const update = useApp((s) => s.update)
+  if (!update || (update.state !== 'ready' && update.state !== 'downloading')) return null
+  return (
+    <div className="mb-2.5 rounded-xl border border-brand/35 bg-brand/10 p-2.5 animate-fade-in">
+      <div className="flex items-center gap-2 text-[12px] font-semibold">
+        <Sparkles className="size-3.5 text-brand" />
+        {update.state === 'ready' ? t("Обновление {0} готово", update.version) : t("Загрузка обновления {0}…", update.version ?? '')}
+      </div>
+      {update.state === 'ready' ? (
+        <Button
+          size="sm"
+          variant="primary"
+          className="mt-2 w-full"
+          onClick={async () => {
+            const running = useApp.getState().servers.some((s) => s.state.status !== 'offline' && s.state.status !== 'crashed')
+            if (running && !(await useApp.getState().confirm({ title: t("Перезапустить для обновления?"), message: t("Запущенные серверы будут корректно остановлены (с сохранением миров). После обновления запустите их снова."), confirmLabel: t("Обновить@@app") })).ok)
+              return
+            void api.app.installUpdate()
+          }}
+        >
+          {t("Перезапустить и обновить")}
+        </Button>
+      ) : (
+        <ProgressBar value={update.progress ?? 0} className="mt-2" />
+      )}
+    </div>
+  )
+}
+
+function AddButton() {
+  const openDialog = useApp((s) => s.openDialog)
+  const cloud = useApp((s) => s.cloud)
+  const count = useApp((s) => s.servers.length)
+  const max = cloud?.enabled ? cloud.maxServers : null
+  const full = max !== null && max !== undefined && count >= max
+  return (
+    <>
+      <Button className="w-full" icon={full ? <Star className="size-4" /> : <Plus className="size-4" />} variant={full ? 'warn' : 'secondary'} onClick={() => openDialog(full ? { kind: 'limit' } : { kind: 'add' })}>
+        {full ? t("Увеличить лимит") : t("Добавить сервер")}
+      </Button>
+      {max !== null && max !== undefined && (
+        <div className="mt-1.5 text-center text-[10.5px] text-ink-3">
+          {t("Серверов:")} {count} {t("из")} {max}
+        </div>
+      )}
+    </>
+  )
+}
+
+export function Sidebar() {
+  const servers = useApp((s) => s.servers)
+  const selectedId = useApp((s) => s.selectedId)
+  const select = useApp((s) => s.select)
+  const openDialog = useApp((s) => s.openDialog)
+  const online = servers.filter((s) => s.state.status === 'online').length
+
+  return (
+    <aside className="flex w-[264px] shrink-0 flex-col border-r border-line-soft bg-sidebar">
+      <button
+        className="mx-3 mt-3 flex items-center gap-3 rounded-xl px-2 py-2.5 text-left transition-colors hover:bg-elevated"
+        onClick={() => openDialog({ kind: 'app-settings' })}
+        title={t("Настройки приложения")}
+      >
+        <LogoMark size={36} />
+        <div className="min-w-0 flex-1">
+          <div className="text-[15px] font-bold leading-tight tracking-tight">BlockPilot</div>
+          <div className="truncate text-[11.5px] text-ink-3">{t("Серверов онлайн:")} {online}/{servers.length}</div>
+        </div>
+        <ChevronsUpDown className="size-4 text-ink-3" />
+      </button>
+
+      <div className="mx-3 mt-3 mb-1 flex items-center justify-between px-2 text-[10.5px] font-semibold tracking-wider text-ink-3 uppercase">
+        <span>{t("Серверы")}</span>
+        <span>{servers.length}</span>
+      </div>
+      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 pb-3">
+        {servers.map((s) => {
+          const active = s.config.id === selectedId
+          const st = s.state.status
+          const meta = statusMeta(st, s.state.sleeping)
+          return (
+            <button
+              key={s.config.id}
+              onClick={() => select(s.config.id)}
+              className={clsx(
+                'group relative flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-all duration-150',
+                active ? 'bg-elevated shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]' : 'hover:bg-white/[0.035]'
+              )}
+            >
+              {active && <span className="absolute top-2.5 bottom-2.5 left-0 w-[3px] rounded-r bg-brand" />}
+              <div className="relative">
+                <ServerIcon
+                  preset={s.config.icon}
+                  dataUrl={s.iconDataUrl}
+                  size={34}
+                  className={clsx('transition-[filter,opacity]', st !== 'online' && st !== 'starting' && 'opacity-60 grayscale-[45%]')}
+                />
+                {st === 'starting' && <span className="absolute -inset-1 animate-spin rounded-[9px] border-2 border-warn/80 border-t-transparent" />}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate text-[13px] font-semibold">{s.config.name}</span>
+                  {s.config.version && <span className="shrink-0 text-[11px] text-ink-3">[{s.config.version}]</span>}
+                </div>
+                <div className={clsx('mt-0.5 flex items-center gap-1.5 text-[11.5px]', meta.text)}>
+                  <StatusDot status={st} sleeping={s.state.sleeping} />
+                  <span>{meta.label}</span>
+                  {st === 'online' && (
+                    <span className="text-ink-3">
+                      ({s.state.playersOnline}/{s.state.maxPlayers})
+                    </span>
+                  )}
+                  <span className="ml-auto truncate text-[10.5px] text-ink-3 opacity-0 transition-opacity group-hover:opacity-100">
+                    {SERVER_TYPE_LABELS[s.config.type]}
+                  </span>
+                </div>
+              </div>
+            </button>
+          )
+        })}
+        {servers.length === 0 && <div className="px-2 py-6 text-center text-[12px] text-ink-3">{t("Серверов пока нет — добавьте первый.")}</div>}
+      </nav>
+
+      <div className="border-t border-line-soft p-3">
+        <UpdateBanner />
+        <AddButton />
+        {!api.isWeb && (
+          <button
+            className="mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[12px] text-ink-3 transition-colors hover:bg-elevated hover:text-ink"
+            title={t("Бесплатный сервер в Oracle Cloud: Minecraft работает, даже когда твой компьютер выключен")}
+            onClick={() => openDialog({ kind: 'vps' })}
+          >
+            <Cloud className="size-3.5" />
+            {t("Сервер 24/7 бесплатно")}
+          </button>
+        )}
+        <div className="mt-3 flex items-center gap-2.5 px-1">
+          <div className="relative flex size-8 items-center justify-center rounded-full bg-gradient-to-br from-[#2a3140] to-[#1c2129] text-ink-2">
+            <Users className="size-4" />
+            <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-sidebar bg-brand" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[12px] font-medium">{t("Локальная панель")}</div>
+            <div className="truncate text-[11px] text-ink-3">{t("Администратор")}</div>
+          </div>
+          <button className="rounded-md p-1.5 text-ink-3 hover:bg-elevated hover:text-ink" title={t("Настройки сервера")} onClick={() => {
+            const id = useApp.getState().selectedId
+            if (id) openDialog({ kind: 'server-settings', id })
+          }}>
+            <SlidersHorizontal className="size-4" />
+          </button>
+          <button className="rounded-md p-1.5 text-ink-3 hover:bg-elevated hover:text-ink" title={t("Настройки приложения")} onClick={() => openDialog({ kind: 'app-settings' })}>
+            <Settings className="size-4" />
+          </button>
+        </div>
+        <p className="mt-2.5 px-1 text-[10px] leading-snug text-ink-3/80" title="NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.">
+          {t("Неофициальное приложение. Не одобрено Mojang/Microsoft и не связано с ними.")}
+        </p>
+      </div>
+    </aside>
+  )
+}

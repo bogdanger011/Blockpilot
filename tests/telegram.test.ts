@@ -1,0 +1,108 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { createServer, type Server } from 'node:http'
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { TelegramService } from '../src/main/core/TelegramService'
+import { configureEnv } from '../src/main/core/env'
+
+const TOKEN = '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw0'
+// fake Telegram Bot API: queues updates, records sent messages
+const sent: { chat_id: number; text: string; reply_markup?: { inline_keyboard: { callback_data: string }[][] } }[] = []
+let queue: object[] = []
+let server: Server
+let base = ''
+beforeAll(async () => {
+  configureEnv({ fetch: (u, i) => fetch(u as string, i) })
+  server = createServer((req, res) => {
+    let body = ''
+    req.on('data', (c) => (body += c))
+    req.on('end', async () => {
+      const m = /\/bot([^/]+)\/(\w+)/.exec(req.url ?? '')!
+      const json = body ? JSON.parse(body) : {}
+      res.setHeader('Content-Type', 'application/json')
+      if (m[1] !== TOKEN) return res.end(JSON.stringify({ ok: false, description: 'Unauthorized' }))
+      if (m[2] === 'getMe') return res.end(JSON.stringify({ ok: true, result: { username: 'MyServersBot' } }))
+      if (m[2] === 'sendMessage') sent.push(json)
+      if (m[2] === 'getUpdates') {
+        if (!queue.length) await new Promise((r) => setTimeout(r, 150))
+        const out = queue
+        queue = []
+        return res.end(JSON.stringify({ ok: true, result: out }))
+      }
+      res.end(JSON.stringify({ ok: true, result: true }))
+    })
+  })
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
+  base = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+})
+afterAll(() => server.close())
+
+const until = async (f: () => boolean, ms = 3000) => {
+  const end = Date.now() + ms
+  while (!f() && Date.now() < end) await new Promise((r) => setTimeout(r, 30))
+  return f()
+}
+
+describe('Telegram notifications', () => {
+  const calls: string[] = []
+  const servers = [{ id: 'aaaa-1', name: 'Survival', status: 'offline', players: 0, maxPlayers: 20 }]
+  const host = {
+    servers: () => servers,
+    start: async (id: string) => void calls.push(`start:${id}`),
+    stop: async (id: string) => void calls.push(`stop:${id}`),
+    restart: async (id: string) => void calls.push(`restart:${id}`)
+  }
+  const file = join(mkdtempSync(join(tmpdir(), 'tg-')), 'telegram.json')
+  const protect = { available: () => true, encrypt: (s: string) => Buffer.from(s).toString('base64'), decrypt: (s: string) => Buffer.from(s, 'base64').toString() }
+  let tg: TelegramService
+  let upd = 1
+  const msg = (chat: number, text: string) => queue.push({ update_id: upd++, message: { text, chat: { id: chat, first_name: 'Bogdan' } } })
+
+  it('rejects a malformed or wrong token', async () => {
+    tg = new TelegramService(file, host, protect, base)
+    await expect(tg.setToken('hello')).rejects.toThrow(/токен/)
+    await expect(tg.setToken('123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')).rejects.toThrow(/Unauthorized/)
+  })
+  it('stores the token encrypted and links a chat by the deep link code', async () => {
+    const st = await tg.setToken(TOKEN)
+    expect(st).toMatchObject({ configured: true, botUsername: 'MyServersBot', linked: false })
+    expect(readFileSync(file, 'utf8')).not.toContain(TOKEN)
+    const url = tg.linkUrl()
+    expect(url).toMatch(/^https:\/\/t\.me\/MyServersBot\?start=[a-f0-9]{12}$/)
+    msg(777, `/start ${url.split('=')[1]}`)
+    expect(await until(() => tg.status().linked)).toBe(true)
+    expect(tg.status().chatTitle).toBe('Bogdan')
+  })
+  it('ignores other chats and a reused link', async () => {
+    sent.length = 0
+    msg(999, '/status')
+    msg(999, '/start abcdefabcdef')
+    await until(() => sent.length >= 2)
+    expect(sent.every((s) => s.chat_id === 999 && !/Survival/.test(s.text))).toBe(true)
+    expect(tg.status().chatTitle).toBe('Bogdan')
+  })
+  it('answers /status with buttons and runs commands from the linked chat', async () => {
+    sent.length = 0
+    msg(777, '/status')
+    await until(() => sent.length >= 1)
+    expect(sent[0].text).toContain('Survival')
+    expect(sent[0].reply_markup!.inline_keyboard[0][0].callback_data).toBe('run:aaaa-1')
+    msg(777, '/run 1')
+    await until(() => calls.length >= 1)
+    expect(calls).toEqual(['start:aaaa-1'])
+    queue.push({ update_id: upd++, callback_query: { id: 'q1', data: 'stop:aaaa-1', from: { id: 777 }, message: { chat: { id: 777 } } } })
+    await until(() => calls.length >= 2)
+    expect(calls[1]).toBe('stop:aaaa-1')
+  })
+  it('sends notifications only for enabled events', async () => {
+    sent.length = 0
+    await tg.notify('crash!', 'crash')
+    await tg.notify('backup done', 'backups') // off by default
+    expect(sent.map((s) => s.text)).toEqual(['crash!'])
+    await tg.setEvents({ backups: true })
+    await tg.notify('backup done', 'backups')
+    expect(sent.map((s) => s.text)).toEqual(['crash!', 'backup done'])
+    tg.stopPolling()
+  })
+})

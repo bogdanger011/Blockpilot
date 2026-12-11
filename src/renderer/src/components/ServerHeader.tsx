@@ -1,0 +1,203 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ArrowLeftRight, ChevronDown, Clock, Copy, FolderOpen, Globe2, Home, Link2, Network, Play, RotateCw, Settings2, Share2, Square, Wrench, Zap } from 'lucide-react'
+import { SERVER_TYPE_LABELS, formatDuration } from '@shared/minecraft'
+import type { LocalAddress, ServerSummary } from '@shared/types'
+import { api } from '../api'
+import { run, useApp } from '../store'
+import { useNow } from '../lib/hooks'
+import { ServerIcon } from './ServerIcon'
+import { statusMeta } from './Status'
+import { Badge, Button, IconButton, cx } from './ui'
+import { copyText } from '../lib/storage'
+import { t } from '@shared/i18n'
+
+export function ServerHeader({ server }: { server: ServerSummary }) {
+  const now = useNow(1000)
+  const { config, state } = server
+  const id = config.id
+  const st = state.status
+  const running = st === 'starting' || st === 'online' || st === 'stopping'
+  const uptime = state.startedAt ? formatDuration(now - state.startedAt) : '—'
+  const openDialog = useApp((s) => s.openDialog)
+  const confirm = useApp((s) => s.confirm)
+
+  const statusTone = state.sleeping && st === 'offline' ? 'blue' : st === 'online' ? 'green' : st === 'crashed' ? 'red' : st === 'offline' ? 'gray' : 'yellow'
+
+  return (
+    <div className="flex items-center gap-4 px-6 pt-5 pb-4">
+      <ServerIcon preset={config.icon} dataUrl={server.iconDataUrl} size={46} className="shadow-lg shadow-black/30" />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2.5">
+          <h1 className="truncate text-[21px] font-bold tracking-tight">{config.name}</h1>
+          <Badge tone={statusTone}>
+            {statusMeta(st, state.sleeping).label}
+            {st === 'online' && ` · ${state.playersOnline}/${state.maxPlayers}`}
+          </Badge>
+          <Badge tone="gray">
+            {SERVER_TYPE_LABELS[config.type]} {config.version}
+          </Badge>
+          {state.rconConnected && <Badge tone="blue" title={t("RCON подключён: TPS, живые данные игроков")}>RCON</Badge>}
+        </div>
+        <div className="mt-1 flex items-center gap-4 text-[12px] text-ink-3">
+          <span className="flex items-center gap-1.5">
+            <Clock className="size-3.5" /> {t("Аптайм:")} <span className="text-ink-2 tabular-nums">{running ? uptime : '—'}</span>
+          </span>
+          <AddressMenu server={server} />
+          {state.lastError && !running && <span className="truncate text-[#f87171]">⚠ {state.lastError}</span>}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <Button icon={<Share2 className="size-4" />} onClick={() => openDialog({ kind: 'connect', id })} title={t("Как друзьям подключиться к серверу")}>
+          <span className="max-[1480px]:hidden">{t("Друзьям")}</span>
+        </Button>
+        {!api.isWeb && (
+          <IconButton title={t("Открыть папку сервера")} onClick={() => void run(() => api.servers.openFolder(id))}>
+          <FolderOpen className="size-4" />
+        </IconButton>
+        )}
+        <IconButton title={t("Перенос мира: загрузить свой мир или забрать мир сервера")} onClick={() => openDialog({ kind: 'world', id })}>
+          <ArrowLeftRight className="size-4" />
+        </IconButton>
+        <IconButton title={t("Инструменты: лаги, прогрузка мира, карта")} onClick={() => openDialog({ kind: 'tools', id })}>
+          <Wrench className="size-4" />
+        </IconButton>
+        <IconButton title={t("Настройки запуска")} onClick={() => openDialog({ kind: 'server-settings', id })}>
+          <Settings2 className="size-4" />
+        </IconButton>
+        <IconButton title={t("Перезапустить")} disabled={st !== 'online'} onClick={() => void run(() => api.servers.restart(id))}>
+          <RotateCw className="size-4" />
+        </IconButton>
+        <div className="mx-1 h-6 w-px bg-line" />
+        <Button
+          variant="success-solid"
+          size="lg"
+          icon={<Play className="size-4 fill-current" />}
+          disabled={running}
+          loading={st === 'starting'}
+          onClick={() => void run(() => api.servers.start(id))}
+        >
+          START
+        </Button>
+        <Button
+          variant="warn-solid"
+          size="lg"
+          icon={<Square className="size-3.5 fill-current" />}
+          disabled={st !== 'online' && st !== 'starting' && !state.sleeping}
+          title={state.sleeping ? t("Сервер спит. STOP — перестать ждать игроков и закрыть порт") : undefined}
+          loading={st === 'stopping'}
+          onClick={() => void run(() => api.servers.stop(id))}
+        >
+          STOP
+        </Button>
+        <Button
+          variant="danger-solid"
+          size="lg"
+          icon={<Zap className="size-4 fill-current" />}
+          disabled={!running}
+          className={cx(!running && 'opacity-45')}
+          onClick={async () => {
+            const r = await confirm({
+              title: t("Аварийная остановка"),
+              message: t("Процесс Java будет убит без сохранения мира. Несохранённые чанки могут потеряться. Продолжить?"),
+              confirmLabel: 'FORCE STOP',
+              danger: true
+            })
+            if (r.ok) void run(() => api.servers.forceStop(id))
+          }}
+        >
+          FORCE STOP
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+/** Server address in the header: a click opens every way to reach this server (home network, Radmin VPN…, internet). */
+function AddressMenu({ server }: { server: ServerSummary }) {
+  const [open, setOpen] = useState(false)
+  const [addrs, setAddrs] = useState<{ lan: string; vpn: LocalAddress[] } | null>(null)
+  const ref = useRef<HTMLDivElement>(null)
+  const toast = useApp((s) => s.toast)
+  const openDialog = useApp((s) => s.openDialog)
+  const address = server.state.address
+  const port = address.split(':').pop() || '25565'
+
+  useEffect(() => {
+    if (!open) return
+    void api.network.addresses().then(setAddrs, () => setAddrs(null))
+    const onDown = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  const copy = (value: string) => {
+    copyText(value)
+    toast('success', t("Адрес скопирован"), value)
+    setOpen(false)
+  }
+
+  return (
+    <div ref={ref} className="relative">
+      <button className="group flex items-center gap-1.5 hover:text-ink-2" title={t("Адреса сервера")} onClick={() => setOpen(!open)}>
+        <Link2 className="size-3.5" />
+        <span className="font-mono text-ink-2">{address}</span>
+        <ChevronDown className={cx('size-3 transition-transform', open && 'rotate-180')} />
+      </button>
+      {open && (
+        <div className="absolute top-full left-0 z-50 mt-1.5 w-[400px] rounded-xl border border-line bg-elevated p-1.5 shadow-2xl shadow-black/50 animate-fade-in">
+          <div className="px-2 pt-1 pb-1.5 text-[11px] text-ink-3">{t("Какой адрес дать другу? Нажмите, чтобы скопировать")}</div>
+          <AddressItem
+            icon={<Home className="size-4" />}
+            label={t("Домашняя сеть / Wi‑Fi")}
+            value={`${addrs?.lan ?? address.split(':')[0]}:${port}`}
+            note={t("Для тех, кто подключён к вашему роутеру")}
+            onCopy={copy}
+          />
+          {server.config.tunnelAddress && (
+            <AddressItem icon={<Globe2 className="size-4" />} label={t("Туннель playit.gg")} value={server.config.tunnelAddress} note={t("Для друзей из интернета, порты не нужны")} onCopy={copy} />
+          )}
+          {addrs?.vpn.map((v) => (
+            <AddressItem key={v.address} icon={<Network className="size-4" />} label={v.name} value={`${v.address}:${port}`} note={t("Для друзей в той же сети {0}", v.name)} onCopy={copy} />
+          ))}
+          <button
+            className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left hover:bg-white/5"
+            onClick={() => {
+              setOpen(false)
+              openDialog({ kind: 'connect', id: server.config.id })
+            }}
+          >
+            <Globe2 className="mt-0.5 size-4 shrink-0 text-ink-3" />
+            <span className="min-w-0">
+              <span className="block text-[12.5px] text-ink">{t("Через интернет")} →</span>
+              <span className="block text-[11px] text-ink-3">{t("Внешний IP, открытие порта и проверка — в окне «Друзьям»")}</span>
+            </span>
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function AddressItem({ icon, label, value, note, onCopy }: { icon: ReactNode; label: string; value: string; note: string; onCopy: (v: string) => void }) {
+  return (
+    <button className="group flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left hover:bg-white/5" onClick={() => onCopy(value)}>
+      <span className="mt-0.5 shrink-0 text-ink-3">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center justify-between gap-3 text-[12.5px] whitespace-nowrap text-ink">
+          {label}
+          <span className="font-mono text-[12px] text-ink-2">{value}</span>
+        </span>
+        <span className="block text-[11px] text-ink-3">{note}</span>
+      </span>
+      <Copy className="mt-0.5 size-3.5 shrink-0 text-ink-3 opacity-0 group-hover:opacity-100" />
+    </button>
+  )
+}

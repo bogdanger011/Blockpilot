@@ -1,0 +1,388 @@
+// The typed contract between renderer and main process.
+// Every method of `InvokeApi` becomes an IPC channel named `<namespace>.<method>`.
+import type {
+  AdminLists,
+  VpsInstallInput,
+  VpsResult,
+  VpsStatus,
+  LocalWorld,
+  WorldImportResult,
+  BedrockStatus,
+  CatalogCollection,
+  CatalogPage,
+  CatalogQuery,
+  CatalogSource,
+  ServerToolsStatus,
+  ToolId,
+  TelegramEvents,
+  TelegramStatus,
+  TunnelStatus,
+  ClientPackResult,
+  ModpackHit,
+  ModpackInfo,
+  ModDoctorReport,
+  ModFixResult,
+  LocalAddress,
+  AppInfo,
+  AppSettings,
+  BackupInfo,
+  BackupSettings,
+  BackupStatus,
+  CatalogType,
+  CatalogVersion,
+  CommandResult,
+  CraftEvents,
+  CloudStatus,
+  CreateServerInput,
+  ExternalCheck,
+  NetworkReport,
+  FileContent,
+  FileEntry,
+  FolderInspection,
+  GameruleValue,
+  JavaInstall,
+  LogLine,
+  ModFolder,
+  ModInfo,
+  ModInstallResult,
+  ModrinthHit,
+  NewServerInput,
+  PlayerAction,
+  PlayerInfo,
+  PlayerInventory,
+  ServerConfig,
+  ServerStats,
+  ServerSummary,
+  UpdateStatus
+} from './types'
+
+export interface InvokeApi {
+  app: {
+    getInfo(): Promise<AppInfo>
+    getSettings(): Promise<AppSettings>
+    updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>
+    selectDirectory(title?: string, defaultPath?: string): Promise<string | null>
+    selectFile(title: string, defaultPath?: string, extensions?: string[]): Promise<string | null>
+    openPath(path: string): Promise<void>
+    showItemInFolder(path: string): Promise<void>
+    openExternal(url: string): Promise<void>
+    /** Version, OS, servers and the tail of the log — for bug reports. */
+    diagnostics(): Promise<string>
+    openLogs(): Promise<void>
+    checkUpdates(): Promise<UpdateStatus>
+    updateStatus(): Promise<UpdateStatus>
+    /** Stops running servers gracefully, then restarts into the new version. */
+    installUpdate(): Promise<void>
+    minimize(): Promise<void>
+    toggleMaximize(): Promise<void>
+    close(): Promise<void>
+  }
+  java: {
+    detect(): Promise<JavaInstall[]>
+    probe(path: string): Promise<JavaInstall | null>
+    /** Java major a Minecraft version needs. */
+    requirement(mcVersion: string): Promise<number>
+    /** Finds a matching installed Java or downloads Temurin (progress via `progress` events). */
+    ensure(major: number, taskId: string): Promise<JavaInstall>
+  }
+  servers: {
+    list(): Promise<ServerSummary[]>
+    inspectFolder(directory: string): Promise<FolderInspection>
+    add(input: NewServerInput): Promise<ServerSummary>
+    update(id: string, patch: Partial<Omit<ServerConfig, 'id' | 'createdAt'>>): Promise<ServerSummary>
+    remove(id: string, deleteFiles: boolean): Promise<void>
+    /** skipModCheck: start even if the mod doctor found errors. */
+    start(id: string, opts?: { skipModCheck?: boolean }): Promise<void>
+    stop(id: string): Promise<void>
+    forceStop(id: string): Promise<void>
+    restart(id: string): Promise<void>
+    /** Hides the crash explanation banner. */
+    dismissDiagnosis(id: string): Promise<void>
+    acceptEula(id: string): Promise<void>
+    sendCommand(id: string, command: string): Promise<CommandResult>
+    getLogs(id: string): Promise<LogLine[]>
+    clearLogs(id: string): Promise<void>
+    getStats(id: string): Promise<ServerStats>
+    openFolder(id: string): Promise<void>
+    catalogVersions(type: CatalogType, includeUnstable?: boolean): Promise<CatalogVersion[]>
+    create(input: CreateServerInput, taskId: string): Promise<ServerSummary>
+    /** Reads a .mrpack: core, versions, how many files go to the server. */
+    inspectModpack(path: string): Promise<ModpackInfo>
+    /** «Сборка для друга»: asks where to save and writes a client .mrpack from the server's mods (null = cancelled). */
+    exportClientPack(id: string, address?: string): Promise<ClientPackResult | null>
+    /** Modrinth modpack catalog (Fabric/Forge/NeoForge). */
+    searchModpacks(query: string): Promise<ModpackHit[]>
+  }
+  players: {
+    list(id: string): Promise<PlayerInfo[]>
+    inventory(id: string, player: string): Promise<PlayerInventory>
+    action(id: string, action: PlayerAction): Promise<CommandResult>
+    /** Item textures as data: URLs (vanilla from the official client jar, modded from mod jars); null = none. */
+    itemIcons(id: string, ids: string[]): Promise<Record<string, string | null>>
+  }
+  cloud: {
+    status(): Promise<CloudStatus>
+    /** First-run data notice accepted. */
+    acceptConsent(): Promise<CloudStatus>
+    /** Declined: close the app. */
+    decline(): Promise<void>
+    refresh(): Promise<CloudStatus>
+    /** Opens the Telegram bot with a one-time link code. */
+    linkTelegram(): Promise<void>
+    /** Opens the bot's purchase menu. */
+    openBot(): Promise<void>
+  }
+  tools: {
+    status(id: string): Promise<ServerToolsStatus>
+    /** Installs spark / Chunky / BlueMap from Modrinth for this server's loader and version. */
+    install(id: string, tool: ToolId): Promise<string[]>
+    /** 30 s profile → link to the spark report. */
+    sparkProfile(id: string): Promise<string>
+    chunky(id: string, action: 'start' | 'pause' | 'continue' | 'cancel', radius?: number): Promise<void>
+    acceptBluemap(id: string): Promise<void>
+    resetDimension(id: string, dim: 'nether' | 'end'): Promise<void>
+  }
+  telegram: {
+    status(): Promise<TelegramStatus>
+    /** Checks the token from @BotFather and starts listening for commands. */
+    setToken(token: string): Promise<TelegramStatus>
+    clear(): Promise<TelegramStatus>
+    /** Opens t.me/<bot>?start=<code> — pressing Start links that chat. */
+    link(): Promise<void>
+    setEvents(patch: Partial<TelegramEvents>): Promise<TelegramStatus>
+    test(): Promise<void>
+  }
+  network: {
+    /** playit.gg tunnel (for CGNAT): status, start (downloads the agent on first use), stop. */
+    tunnelStatus(): Promise<TunnelStatus>
+    /** First time: opens playit.gg to link this computer; then runs the agent and creates the tunnel for this server. */
+    tunnelStart(id: string): Promise<TunnelStatus>
+    /** Forget the playit.gg link. */
+    tunnelUnlink(): Promise<TunnelStatus>
+    tunnelStop(): Promise<TunnelStatus>
+    /** Saves the tunnel address shown to friends ('' clears it). */
+    setTunnelAddress(id: string, address: string): Promise<void>
+    /** This computer's addresses: home network + virtual LANs (instant, nothing is sent anywhere). */
+    addresses(): Promise<{ lan: string; vpn: LocalAddress[] }>
+    /** Addresses, router (UPnP), NAT type, firewall. Local only, plus a public-IP lookup. */
+    diagnose(id: string): Promise<NetworkReport>
+    /** Opens the port on the router via UPnP (TCP + UDP for Geyser). */
+    openPort(id: string): Promise<NetworkReport>
+    closePort(id: string): Promise<NetworkReport>
+    /** Asks an external service to connect to the server from the internet. */
+    checkExternal(id: string): Promise<ExternalCheck>
+    /** Windows: adds an inbound firewall rule (UAC prompt). */
+    allowFirewall(id: string): Promise<NetworkReport>
+    setAutoOpen(id: string, enabled: boolean): Promise<NetworkReport>
+    /** Geyser + Floodgate: can Bedrock players (phones, consoles) join? */
+    bedrockStatus(id: string): Promise<BedrockStatus>
+    /** Installs Geyser + Floodgate (+ ViaVersion when needed) in one click. */
+    installBedrock(id: string): Promise<BedrockStatus>
+  }
+  admin: {
+    lists(id: string): Promise<AdminLists>
+    gamerules(id: string, names: string[]): Promise<GameruleValue[]>
+    setGamerule(id: string, name: string, value: string): Promise<CommandResult>
+  }
+  mods: {
+    list(id: string): Promise<ModInfo[]>
+    setEnabled(id: string, folder: ModFolder, fileName: string, enabled: boolean): Promise<void>
+    remove(id: string, folder: ModFolder, fileName: string): Promise<void>
+    install(id: string, paths: string[]): Promise<ModInstallResult[]>
+    openFolder(id: string, folder?: ModFolder): Promise<void>
+    reveal(id: string, folder: ModFolder, fileName: string): Promise<void>
+    checkUpdates(id: string): Promise<ModInfo[]>
+    update(id: string, folder: ModFolder, fileName: string): Promise<void>
+    updateAll(id: string, taskId: string): Promise<number>
+    searchModrinth(id: string, query: string): Promise<ModrinthHit[]>
+    installModrinth(id: string, projectId: string): Promise<string[]>
+    /** Catalog sources for this server (Modrinth; Hangar and SpigotMC for plugin servers) and their categories. */
+    catalogInfo(id: string): Promise<{ sources: CatalogSource[]; categories: Record<CatalogSource, string[]> }>
+    searchCatalog(id: string, query: CatalogQuery): Promise<CatalogPage>
+    /** CurseForge needs the user's own API key (console.curseforge.com). */
+    curseforgeStatus(): Promise<{ configured: boolean }>
+    /** Checks and saves the key ('' removes it). */
+    setCurseforgeKey(key: string): Promise<{ configured: boolean }>
+    /** Curated collections that fit this server. */
+    featured(id: string): Promise<CatalogCollection[]>
+    installCatalog(id: string, source: CatalogSource, projectId: string): Promise<string[]>
+    /** Mod doctor: missing dependencies, wrong versions, duplicates, conflicts. */
+    doctor(id: string): Promise<ModDoctorReport>
+    /** Fixes what can be fixed automatically (all errors, or only the given mod ids). */
+    fixIssues(id: string, modIds?: string[]): Promise<ModFixResult>
+  }
+  files: {
+    list(id: string, rel: string): Promise<FileEntry[]>
+    read(id: string, rel: string): Promise<FileContent>
+    write(id: string, rel: string, content: string): Promise<void>
+    mkdir(id: string, rel: string): Promise<void>
+    createFile(id: string, rel: string): Promise<void>
+    remove(id: string, rel: string): Promise<void>
+    rename(id: string, rel: string, newName: string): Promise<string>
+    reveal(id: string, rel: string): Promise<void>
+    openExternal(id: string, rel: string): Promise<void>
+    importFiles(id: string, relDir: string, paths: string[]): Promise<number>
+  }
+  properties: {
+    get(id: string): Promise<Record<string, string>>
+    save(id: string, values: Record<string, string>): Promise<void>
+  }
+  backups: {
+    list(id: string): Promise<BackupInfo[]>
+    status(id: string): Promise<BackupStatus>
+    createManual(id: string, comment?: string): Promise<BackupInfo>
+    runAutoNow(id: string): Promise<BackupInfo | null>
+    restore(id: string, backupId: string, safetySnapshot: boolean): Promise<void>
+    remove(id: string, backupId: string): Promise<void>
+    reveal(id: string, backupId: string): Promise<void>
+    updateSettings(id: string, patch: Partial<BackupSettings>): Promise<BackupSettings>
+  }
+  vps: {
+    /** "Server 24/7" wizard: saved VPS (Oracle Cloud…) and whether this app can install. */
+    status(): Promise<VpsStatus>
+    /** Installs/updates BlockPilot 24/7 over SSH; progress comes as `vps:log` events. */
+    install(input: VpsInstallInput): Promise<VpsResult>
+    /** The panel password saved on this computer. */
+    password(): Promise<string | null>
+    /** Sets a new random panel password on the server (password auth: pass it again). */
+    resetPassword(sshPassword?: string): Promise<string>
+    openPanel(): Promise<void>
+    /** Checks from here that the panel answers. */
+    check(): Promise<boolean>
+    forget(): Promise<void>
+  }
+  world: {
+    /** Singleplayer worlds found in the launchers on this computer (official, Prism, Modrinth App, CurseForge). */
+    localWorlds(): Promise<LocalWorld[]>
+    /** Replaces the server world with a singleplayer world from localWorlds() (backup first). */
+    importLocal(id: string, path: string, force?: boolean): Promise<WorldImportResult>
+    /** Same, from a folder or .zip picked in a dialog; null if cancelled. */
+    importPick(id: string, kind: 'folder' | 'zip', force?: boolean): Promise<WorldImportResult | null>
+    /** Saves the server world as a .zip that opens in singleplayer; null if cancelled. */
+    exportZip(id: string): Promise<{ path: string; sizeMB: number } | null>
+    /** Copies the server world straight into the official launcher's saves. */
+    exportToGame(id: string): Promise<{ path: string }>
+  }
+}
+
+export type Namespace = keyof InvokeApi
+
+/** Server-side implementation shape: same methods, may return plain values. */
+export type ApiImpl = {
+  [NS in keyof InvokeApi]: {
+    [M in keyof InvokeApi[NS]]: InvokeApi[NS][M] extends (...args: infer A) => Promise<infer R>
+      ? (...args: A) => R | Promise<R>
+      : never
+  }
+}
+
+export interface CraftApi extends InvokeApi {
+  on<E extends keyof CraftEvents>(event: E, cb: (payload: CraftEvents[E]) => void): () => void
+  /** Absolute path of a dropped File (Electron `webUtils.getPathForFile`). */
+  getPathForFile(file: File): string
+  /** Paths the backend can read for dropped/picked files: their own paths on the desktop,
+   *  uploaded copies in the 24/7 web panel. */
+  uploadFiles(files: File[]): Promise<string[]>
+  isDemo: boolean
+  /** The 24/7 web panel (browser talking to a headless BlockPilot over HTTP). */
+  isWeb?: boolean
+  /** Web panel: sign out of this browser. */
+  logout?(): Promise<void>
+  /** UI language chosen by the main process (settings or system locale). */
+  lang?: 'ru' | 'en'
+}
+
+/** Method names per namespace — used by preload to generate the bridge. */
+export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
+  app: [
+    'getInfo',
+    'getSettings',
+    'updateSettings',
+    'selectDirectory',
+    'selectFile',
+    'openPath',
+    'showItemInFolder',
+    'openExternal',
+    'diagnostics',
+    'openLogs',
+    'checkUpdates',
+    'updateStatus',
+    'installUpdate',
+    'minimize',
+    'toggleMaximize',
+    'close'
+  ],
+  java: ['detect', 'probe', 'requirement', 'ensure'],
+  servers: [
+    'list',
+    'inspectFolder',
+    'add',
+    'update',
+    'remove',
+    'start',
+    'stop',
+    'forceStop',
+    'restart',
+    'dismissDiagnosis',
+    'acceptEula',
+    'sendCommand',
+    'getLogs',
+    'clearLogs',
+    'getStats',
+    'openFolder',
+    'catalogVersions',
+    'create',
+    'inspectModpack',
+    'searchModpacks',
+    'exportClientPack'
+  ],
+  players: ['list', 'inventory', 'action', 'itemIcons'],
+  cloud: ['status', 'acceptConsent', 'decline', 'refresh', 'linkTelegram', 'openBot'],
+  tools: ['status', 'install', 'sparkProfile', 'chunky', 'acceptBluemap', 'resetDimension'],
+  telegram: ['status', 'setToken', 'clear', 'link', 'setEvents', 'test'],
+  network: ['tunnelStatus', 'tunnelStart', 'tunnelUnlink', 'tunnelStop', 'setTunnelAddress', 'addresses', 'diagnose', 'openPort', 'closePort', 'checkExternal', 'allowFirewall', 'setAutoOpen', 'bedrockStatus', 'installBedrock'],
+  admin: ['lists', 'gamerules', 'setGamerule'],
+  mods: [
+    'list',
+    'setEnabled',
+    'remove',
+    'install',
+    'openFolder',
+    'reveal',
+    'checkUpdates',
+    'update',
+    'updateAll',
+    'searchModrinth',
+    'installModrinth',
+    'doctor',
+    'fixIssues',
+    'catalogInfo',
+    'curseforgeStatus',
+    'setCurseforgeKey',
+    'searchCatalog',
+    'featured',
+    'installCatalog'
+  ],
+  files: ['list', 'read', 'write', 'mkdir', 'createFile', 'remove', 'rename', 'reveal', 'openExternal', 'importFiles'],
+  properties: ['get', 'save'],
+  backups: ['list', 'status', 'createManual', 'runAutoNow', 'restore', 'remove', 'reveal', 'updateSettings'],
+  world: ['localWorlds', 'importLocal', 'importPick', 'exportZip', 'exportToGame'],
+  vps: ['status', 'install', 'password', 'resetPassword', 'openPanel', 'check', 'forget']
+}
+
+export const EVENT_NAMES: (keyof CraftEvents)[] = [
+  'servers:changed',
+  'server:state',
+  'server:log',
+  'server:stats',
+  'players:changed',
+  'mods:changed',
+  'backup:status',
+  'backups:changed',
+  'progress',
+  'toast',
+  'update',
+  'cloud',
+  'tunnel',
+  'vps:log'
+]

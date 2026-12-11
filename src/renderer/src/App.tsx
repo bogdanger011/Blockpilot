@@ -1,0 +1,144 @@
+import { useEffect } from 'react'
+import { supportsAddons } from '@shared/minecraft'
+import { Plus, Server } from 'lucide-react'
+import { useApp, useSelected } from './store'
+import { TitleBar } from './components/TitleBar'
+import { Sidebar } from './components/Sidebar'
+import { ServerHeader } from './components/ServerHeader'
+import { JavaFixBanner } from './components/JavaFixBanner'
+import { TabsBar } from './components/TabsBar'
+import { Toasts } from './components/Toasts'
+import { GlobalDrop } from './components/GlobalDrop'
+import { Button, EmptyState, Spinner } from './components/ui'
+import { DashboardTab } from './tabs/DashboardTab'
+import { ConsoleTab } from './tabs/ConsoleTab'
+import { PlayersTab } from './tabs/PlayersTab'
+import { ModsTab } from './tabs/ModsTab'
+import { FilesTab } from './tabs/FilesTab'
+import { PropertiesTab } from './tabs/PropertiesTab'
+import { AdminTab } from './tabs/AdminTab'
+import { BackupsTab } from './tabs/BackupsTab'
+import { AddServerDialog } from './dialogs/AddServerDialog'
+import { ServerSettingsDialog } from './dialogs/ServerSettingsDialog'
+import { AppSettingsDialog } from './dialogs/AppSettingsDialog'
+import { EulaDialog } from './dialogs/EulaDialog'
+import { ConnectDialog } from './dialogs/ConnectDialog'
+import { LimitDialog } from './dialogs/LimitDialog'
+import { ModDoctorDialog } from './dialogs/ModDoctorDialog'
+import { ToolsDialog } from './dialogs/ToolsDialog'
+import { WorldDialog } from './dialogs/WorldDialog'
+import { VpsDialog } from './dialogs/VpsDialog'
+import { DiagnosisBanner } from './components/DiagnosisBanner'
+import { BanScreen, ConsentScreen } from './components/CloudGate'
+import { ConfirmDialog } from './dialogs/ConfirmDialog'
+import { PlayerDrawer } from './players/PlayerDrawer'
+import { PlayerActionDialog } from './players/PlayerActionDialog'
+import { t } from '@shared/i18n'
+
+function Content() {
+  const server = useSelected()
+  const tab = useApp((s) => s.tab)
+  const openDialog = useApp((s) => s.openDialog)
+  if (!server) {
+    return (
+      <EmptyState
+        icon={<Server className="size-5" />}
+        title={t("Добавьте первый сервер")}
+        text={t("Импортируйте папку существующего сервера Minecraft или создайте новый: BlockPilot скачает Paper, Fabric, Vanilla, Purpur или NeoForge.")}
+        action={
+          <Button variant="primary" size="lg" icon={<Plus className="size-4" />} onClick={() => openDialog({ kind: 'add' })}>
+            {t("Добавить сервер")}
+          </Button>
+        }
+      />
+    )
+  }
+  const id = server.config.id
+  const addons = supportsAddons(server.config.type)
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <ServerHeader server={server} />
+      <JavaFixBanner server={server} />
+      <DiagnosisBanner server={server} />
+      <TabsBar playersOnline={server.state.playersOnline} mods={addons} />
+      <div key={`${id}:${tab}`} className="min-h-0 flex-1 p-5 animate-fade-in">
+        {(tab === 'dashboard' || (tab === 'mods' && !addons)) && <DashboardTab serverId={id} />}
+        {tab === 'console' && <ConsoleTab serverId={id} />}
+        {tab === 'players' && <PlayersTab serverId={id} />}
+        {tab === 'mods' && addons && <ModsTab serverId={id} />}
+        {tab === 'files' && <FilesTab serverId={id} />}
+        {tab === 'properties' && <PropertiesTab serverId={id} />}
+        {tab === 'admin' && <AdminTab serverId={id} />}
+        {tab === 'backups' && <BackupsTab serverId={id} />}
+      </div>
+      <PlayerDrawer serverId={id} />
+      <PlayerActionDialog serverId={id} />
+    </div>
+  )
+}
+
+function Dialogs() {
+  const dialog = useApp((s) => s.dialog)
+  if (!dialog) return null
+  switch (dialog.kind) {
+    case 'add':
+      return <AddServerDialog />
+    case 'server-settings':
+      return <ServerSettingsDialog id={dialog.id} />
+    case 'app-settings':
+      return <AppSettingsDialog />
+    case 'eula':
+      return <EulaDialog id={dialog.id} />
+    case 'connect':
+      return <ConnectDialog id={dialog.id} />
+    case 'limit':
+      return <LimitDialog />
+    case 'tools':
+      return <ToolsDialog id={dialog.id} />
+    case 'world':
+      return <WorldDialog id={dialog.id} />
+    case 'vps':
+      return <VpsDialog />
+    case 'mods-doctor':
+      return <ModDoctorDialog id={dialog.id} fromStart={dialog.fromStart} />
+  }
+}
+
+function CloudGates() {
+  const cloud = useApp((s) => s.cloud)
+  if (!cloud?.enabled) return null
+  if (!cloud.consent) return <ConsentScreen />
+  if (cloud.banned) return <BanScreen reason={cloud.banReason} />
+  return null
+}
+
+export function App() {
+  const ready = useApp((s) => s.ready)
+  const init = useApp((s) => s.init)
+  useEffect(() => {
+    void init()
+  }, [init])
+
+  return (
+    <div className="flex h-full flex-col">
+      <TitleBar />
+      {!ready ? (
+        <div className="flex flex-1 items-center justify-center">
+          <Spinner className="size-6" />
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1">
+          <Sidebar />
+          <main className="min-w-0 flex-1 bg-app">
+            <Content />
+          </main>
+        </div>
+      )}
+      <Dialogs />
+      <CloudGates />
+      <ConfirmDialog />
+      <Toasts />
+      <GlobalDrop />
+    </div>
+  )
+}

@@ -1,0 +1,45 @@
+import type { ReactElement } from 'react'
+import { Archive, FolderOpen, LayoutDashboard, Puzzle, ShieldCheck, SlidersHorizontal, Terminal, Users } from 'lucide-react'
+import { clsx } from 'clsx'
+import type { TabId } from '../store'
+import { useApp } from '../store'
+import { t } from '@shared/i18n'
+
+export function TabsBar({ playersOnline, mods = true }: { playersOnline: number; mods?: boolean }) {
+  const tab = useApp((s) => s.tab)
+  const setTab = useApp((s) => s.setTab)
+  const all: { id: TabId; label: string; icon: ReactElement }[] = [
+    { id: 'dashboard', label: t("Обзор"), icon: <LayoutDashboard className="size-4" /> },
+    { id: 'console', label: t("Консоль"), icon: <Terminal className="size-4" /> },
+    { id: 'players', label: t("Игроки ({0})", playersOnline), icon: <Users className="size-4" /> },
+    { id: 'mods', label: t("Моды и плагины"), icon: <Puzzle className="size-4" /> },
+    { id: 'files', label: t("Файлы"), icon: <FolderOpen className="size-4" /> },
+    { id: 'properties', label: t("Свойства сервера"), icon: <SlidersHorizontal className="size-4" /> },
+    { id: 'admin', label: t("Админ-панель"), icon: <ShieldCheck className="size-4" /> },
+    { id: 'backups', label: t("Бэкапы"), icon: <Archive className="size-4" /> }
+  ]
+  const tabs = all.filter((x) => mods || x.id !== 'mods')
+  return (
+    <div className="flex gap-1 overflow-x-auto border-b border-line px-6">
+      {tabs.map((t) => (
+        <button
+          key={t.id}
+          onClick={() => setTab(t.id)}
+          className={clsx(
+            'relative flex h-10 shrink-0 items-center gap-2 rounded-t-lg px-3 text-[12.5px] font-medium transition-colors',
+            tab === t.id ? 'text-ink' : 'text-ink-3 hover:text-ink-2'
+          )}
+        >
+          <span className={tab === t.id ? 'text-brand' : ''}>{t.icon}</span>
+          {t.label}
+          <span
+            className={clsx(
+              'absolute right-2 bottom-[-1px] left-2 h-[2px] rounded-full bg-brand transition-all duration-200',
+              tab === t.id ? 'opacity-100' : 'scale-x-50 opacity-0'
+            )}
+          />
+        </button>
+      ))}
+    </div>
+  )
+}

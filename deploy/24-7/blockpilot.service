@@ -1,0 +1,30 @@
+# BlockPilot 24/7 (web panel) as a system service. Installed by install-linux.sh.
+[Unit]
+Description=BlockPilot 24/7 — Minecraft servers with a web panel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=blockpilot
+Group=blockpilot
+WorkingDirectory=/opt/blockpilot
+Environment=BLOCKPILOT_DATA=/var/lib/blockpilot
+Environment=BLOCKPILOT_SERVERS=/var/lib/blockpilot/servers
+Environment=BLOCKPILOT_PORT=8080
+Environment=LANG=ru_RU.UTF-8
+ExecStart=/usr/bin/env node /opt/blockpilot/blockpilot-server.cjs
+# servers get up to 2 minutes to save their worlds on stop/reboot
+KillSignal=SIGTERM
+TimeoutStopSec=150
+Restart=on-failure
+RestartSec=10
+# hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/var/lib/blockpilot
+
+[Install]
+WantedBy=multi-user.target

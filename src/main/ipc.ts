@@ -1,0 +1,486 @@
+// Implements the typed API (shared/api.ts) on top of CraftCore + Electron dialogs/shell
+// and registers every method as an ipcMain handler named `<namespace>.<method>`.
+import { listLocalWorlds } from './core/WorldTransfer'
+import { bedrockStatus, installBedrock } from './core/Bedrock'
+import type { Host, UpdaterLike } from './host'
+import { cpus, homedir, release } from 'node:os'
+import { join } from 'node:path'
+import type { ApiImpl } from '@shared/api'
+import type { ModFolder, VpsSaved } from '@shared/types'
+import { JsonStore } from './core/Store'
+import type { CraftCore } from './CraftCore'
+import { probeJava } from './core/JavaDetector'
+import { detectAllJava, javaRequirement } from './core/JavaInstaller'
+import { inspectServerFolder } from './core/ServerDetector'
+import { catalogVersions } from './core/ServerCatalog'
+import { isExecutableFile, safeResolve } from './core/FileManager'
+import { inspectMrpack, searchModpacks } from './core/Modpack'
+import { buildClientPack } from './core/ClientPack'
+import { curseForgeCategories, validateCurseForgeKey } from './core/CurseForge'
+import { CATEGORIES, catalogSources, featuredCollections, installFromCatalog, installedNames, isInstalled, searchCatalog } from './core/Catalog'
+import type { CatalogHit, CatalogQuery } from '@shared/types'
+import { lanIpFor, vpnAddresses } from './core/NetworkHelper'
+import { readPropertiesFile, writePropertiesFile } from './core/ConfigParser'
+import type { Logger } from './core/Logger'
+import type { CloudClient } from './core/CloudClient'
+import { t } from '@shared/i18n'
+import { applyLanguage } from './lang'
+
+export interface AppServices {
+  logger: Logger
+  updater: UpdaterLike
+  installUpdate: () => Promise<void>
+  cloud: CloudClient
+  botUsername: string
+  /** Folder with the 24/7 package (blockpilot-server.cjs, renderer/, install-linux.sh…) for the VPS wizard. */
+  server247Dir?: string
+}
+
+export function buildApi(core: CraftCore, host: Host, services: AppServices): ApiImpl {
+  // keep the server count in the admin panel current
+  const syncCloud = () => void services.cloud.sync(core.processes.all().length)
+  const dirOf = (id: string) => core.server(id).dir
+  /** Marks catalog hits already on the server: Modrinth by file hashes, Hangar/Spigot by plugin name. */
+  const markInstalled = async (id: string, hits: CatalogHit[]): Promise<CatalogHit[]> => {
+    const ref = core.modRef(id)
+    const projects = hits.some((h) => h.source === 'modrinth') ? await core.mods.installedProjects(ref) : new Set<string>()
+    const names = hits.some((h) => h.source !== 'modrinth') ? installedNames((await core.mods.list(id, ref)).flatMap((m) => [m.name, m.id ?? ''])) : new Set<string>()
+    return hits.map((h) => ({ ...h, installed: h.source === 'modrinth' ? projects.has(h.id) : isInstalled(h, names) }))
+  }
+  let vpsFile: JsonStore<{ saved?: VpsSaved }> | null = null
+  const vpsStore = () => (vpsFile ??= new JsonStore<{ saved?: VpsSaved }>(join(host.userDataDir, 'vps.json'), {}))
+  const modPath = (id: string, folder: ModFolder, fileName: string) => {
+    if (folder !== 'mods' && folder !== 'plugins') throw new Error(t("Неверная папка"))
+    return safeResolve(dirOf(id), `${folder}/${fileName}`)
+  }
+
+  return {
+    app: {
+      getInfo: () => ({
+        version: host.version,
+        platform: process.platform,
+        userDataDir: host.userDataDir,
+        defaultBackupRoot: join(host.userDataDir, 'backups'),
+        totalMemGB: core.totalMemGB(),
+        cpuCount: cpus().length,
+        defaultServersDir: core.defaultServersDir()
+      }),
+      getSettings: () => core.settings.get(),
+      updateSettings: async (patch) => {
+        const next = { ...core.settings.get(), ...patch }
+        next.stopTimeoutSec = Math.max(10, Math.min(600, Number(next.stopTimeoutSec) || 90))
+        next.afkMinutes = Math.max(0, Math.min(120, Number(next.afkMinutes) || 0))
+        if (!['auto', 'ru', 'en'].includes(next.language)) next.language = 'auto'
+        next.backupMirror = typeof next.backupMirror === 'string' && next.backupMirror.trim() ? next.backupMirror.trim() : undefined
+        await core.settings.set(next)
+        core.geo.enabled = next.geoIpEnabled
+        applyLanguage(next.language)
+        return next
+      },
+      selectDirectory: (title, defaultPath) => host.selectDirectory(title ?? t("Выберите папку"), defaultPath),
+      selectFile: (title, defaultPath, extensions) =>
+        host.selectFile(title, defaultPath, extensions?.length ? [{ name: extensions.join(', '), extensions }] : undefined),
+      openPath: async (p) => {
+        // only folders — opening an arbitrary file could start an executable
+        const { stat } = await import('node:fs/promises')
+        if (!(await stat(p).catch(() => null))?.isDirectory()) throw new Error(t("Можно открывать только папки"))
+        await host.openPath(p)
+      },
+      showItemInFolder: async (p) => {
+        await host.showItemInFolder(p)
+      },
+      openExternal: async (url) => {
+        if (!/^https?:\/\//.test(url)) throw new Error(t("Разрешены только http(s) ссылки"))
+        await host.openExternal(url)
+      },
+      diagnostics: async () => {
+        const servers = await core.summaries()
+        const lines = [
+          `BlockPilot ${host.version} · ${process.platform} ${process.arch} (${release()}) · ${host.runtime}`,
+          `RAM ${core.totalMemGB()} GB · CPU ${cpus().length}`,
+          '',
+          'Servers:',
+          ...servers.map(
+            (s) =>
+              `- ${s.config.type} ${s.config.version} | ${s.state.status} | java: ${s.config.javaPath} | ram ${s.config.memoryMaxGB}G${s.state.lastError ? ` | error: ${s.state.lastError}` : ''}`
+          ),
+          '',
+          'Recent log:',
+          services.logger.tail(120)
+        ]
+        // don't leak the user's name through home-folder paths
+        return lines.join('\n').split(homedir()).join('~')
+      },
+      openLogs: async () => {
+        await host.openPath(services.logger.dir)
+      },
+      checkUpdates: () => services.updater.check(),
+      updateStatus: () => services.updater.status,
+      installUpdate: () => services.installUpdate(),
+      minimize: () => host.minimize(),
+      toggleMaximize: () => host.toggleMaximize(),
+      close: () => host.close()
+    },
+    java: {
+      detect: () => detectAllJava(core.runtimesDir()),
+      probe: (p) => probeJava(p),
+      requirement: (v) => javaRequirement(v),
+      ensure: async (major, taskId) => {
+        try {
+          const j = await core.ensureJava(major, taskId)
+          host.send('progress', { taskId, phase: t("Java {0} готова", j.version), progress: 1, done: true })
+          return j
+        } catch (err) {
+          host.send('progress', { taskId, phase: t("Ошибка"), done: true, error: (err as Error).message })
+          throw err
+        }
+      }
+    },
+    servers: {
+      list: () => core.summaries(),
+      inspectFolder: (d) => inspectServerFolder(d),
+      add: (input) => core.addServer(input).finally(syncCloud),
+      update: (id, patch) => core.updateServer(id, patch),
+      remove: (id, deleteFiles) => core.removeServer(id, deleteFiles).finally(syncCloud),
+      dismissDiagnosis: async (id) => {
+        const s = core.server(id)
+        if (s.state.diagnosis) s.setState({ diagnosis: undefined })
+      },
+      start: (id, opts) => core.startServer(id, { skipModCheck: !!opts?.skipModCheck }),
+      stop: (id) => core.stopServer(id),
+      forceStop: (id) => core.server(id).forceStop(),
+      restart: async (id) => {
+        core.checkLicense(false)
+        await core.sleep.beforeStart(id)
+        await core.server(id).restart()
+      },
+      acceptEula: (id) => core.server(id).acceptEula(),
+      sendCommand: (id, command) => core.server(id).exec(command, 'stdin'),
+      getLogs: (id) => core.server(id).getLogs(),
+      clearLogs: (id) => core.server(id).clearLogs(),
+      getStats: (id) => ({
+        serverId: id,
+        memMaxMB: core.server(id).config.memoryMaxGB * 1024,
+        history: core.monitor.history(id)
+      }),
+      openFolder: async (id) => {
+        await host.openPath(dirOf(id))
+      },
+      catalogVersions: (type, unstable) => catalogVersions(type, unstable),
+      create: (input, taskId) => core.createServer(input, taskId).finally(syncCloud),
+      inspectModpack: (path) => inspectMrpack(String(path)),
+      searchModpacks: (query) => searchModpacks(String(query ?? '')),
+      exportClientPack: async (id, address) => {
+        const s = core.server(id)
+        const safe = s.config.name.replace(/[<>:"/\\|?*]+/g, '').trim() || 'server'
+        const picked = await host.saveFile(t("Сохранить сборку для друга"), `${safe}.mrpack`, [{ name: 'Modrinth modpack', extensions: ['mrpack'] }])
+        if (!picked) return null
+        const out = picked.endsWith('.mrpack') ? picked : `${picked}.mrpack`
+        return buildClientPack({ dir: s.dir, type: s.config.type, version: s.config.version, jarFile: s.config.jarFile, name: s.config.name, address: typeof address === 'string' ? address : undefined }, out, core.doctor.scanner)
+      }
+    },
+    vps: {
+      status: () => ({
+        available: host.kind === 'desktop' && !!services.server247Dir,
+        saved: vpsStore().get().saved,
+        hasPassword: core.secrets.has('vps-panel')
+      }),
+      install: async (input) => {
+        if (host.kind !== 'desktop' || !services.server247Dir) throw new Error(t("Установка на VPS доступна только в программе на компьютере"))
+        const { installOnVps } = await import('./core/VpsInstaller')
+        const target = {
+          host: String(input?.host ?? '').trim(),
+          port: Number(input?.port) || 22,
+          user: String(input?.user ?? '').trim() || 'ubuntu',
+          keyPath: input?.keyPath ? String(input.keyPath) : undefined,
+          password: input?.password ? String(input.password) : undefined,
+          keyPassphrase: input?.keyPassphrase ? String(input.keyPassphrase) : undefined
+        }
+        const prev = vpsStore().get().saved
+        const pinned = prev && prev.host === target.host && prev.port === target.port ? prev.fingerprint : undefined
+        let fp: string | undefined
+        const r = await installOnVps(target, {
+          packageDir: services.server247Dir,
+          pinned,
+          onFingerprint: (f) => (fp = f),
+          log: (line, step) => host.send('vps:log', { line, step })
+        })
+        if (r.password) await core.secrets.set('vps-panel', r.password)
+        await vpsStore().set({
+          saved: {
+            host: target.host,
+            port: target.port,
+            user: target.user,
+            keyPath: target.keyPath,
+            fingerprint: fp ?? pinned,
+            panelUrl: r.panelUrl,
+            installedAt: Date.now(),
+            version: host.version,
+            reachable: r.reachable,
+            os: r.os,
+            arch: r.arch,
+            memMB: r.memMB
+          }
+        })
+        return r
+      },
+      password: () => core.secrets.get('vps-panel') ?? null,
+      resetPassword: async (sshPassword) => {
+        const saved = vpsStore().get().saved
+        if (!saved) throw new Error(t("Сначала установите BlockPilot на сервер"))
+        const { resetPanelPassword } = await import('./core/VpsInstaller')
+        const pw = await resetPanelPassword({ ...saved, password: sshPassword ? String(sshPassword) : undefined, keyPath: sshPassword ? undefined : saved.keyPath }, saved.fingerprint)
+        await core.secrets.set('vps-panel', pw)
+        return pw
+      },
+      openPanel: async () => {
+        const url = vpsStore().get().saved?.panelUrl
+        if (!url) throw new Error(t("Сначала установите BlockPilot на сервер"))
+        await host.openExternal(url)
+      },
+      check: async () => {
+        const saved = vpsStore().get().saved
+        if (!saved?.panelUrl) return false
+        const ok = await fetch(saved.panelUrl + '/login', { signal: AbortSignal.timeout(8000) }).then((x) => x.ok, () => false)
+        await vpsStore().set({ saved: { ...saved, reachable: ok } })
+        return ok
+      },
+      forget: async () => {
+        await vpsStore().set({})
+        await core.secrets.set('vps-panel', undefined)
+      }
+    },
+    world: {
+      localWorlds: () => listLocalWorlds(),
+      importLocal: async (id, path, force) => {
+        // only a save the scan itself found — the renderer cannot point the import at an arbitrary folder
+        const known = (await listLocalWorlds()).find((w) => w.path === path)
+        if (!known) throw new Error(t("Мир не найден — обновите список"))
+        return core.importWorld(id, known.path, !!force)
+      },
+      importPick: async (id, kind, force) => {
+        const p =
+          kind === 'zip'
+            ? await host.selectFile(t("Архив с миром (.zip)"), undefined, [{ name: 'ZIP', extensions: ['zip'] }])
+            : await host.selectDirectory(t("Папка мира (в ней лежит level.dat)"))
+        return p ? core.importWorld(id, p, !!force) : null
+      },
+      exportZip: async (id) => {
+        const s = core.server(id)
+        const safe = s.config.name.replace(/[<>:"/\\|?*]+/g, '').trim() || 'world'
+        const picked = await host.saveFile(t("Сохранить мир"), `${safe}.zip`, [{ name: 'ZIP', extensions: ['zip'] }])
+        if (!picked) return null
+        const out = /\.zip$/i.test(picked) ? picked : `${picked}.zip`
+        const bytes = await core.exportWorldZip(id, out)
+        await host.showItemInFolder(out)
+        return { path: out, sizeMB: Math.round(bytes / 1024 / 1024) }
+      },
+      exportToGame: async (id) => ({ path: await core.exportWorldToGame(id) })
+    },
+    players: {
+      itemIcons: (id, ids) => {
+        const s = core.server(id)
+        return core.itemIcons.icons(s.dir, s.config.version, Array.isArray(ids) ? ids.map(String) : [])
+      },
+      list: (id) => core.tracker(id).list(),
+      inventory: (id, player) => core.tracker(id).inventory(player),
+      action: (id, action) => core.playerAction(id, action)
+    },
+    cloud: {
+      status: () => services.cloud.status(),
+      acceptConsent: async () => {
+        await services.cloud.acceptConsent()
+        return services.cloud.sync(core.processes.all().length)
+      },
+      decline: () => host.quit(),
+      refresh: () => services.cloud.sync(core.processes.all().length),
+      linkTelegram: async () => {
+        const link = await services.cloud.linkCode()
+        if (!/^https:\/\/t\.me\//.test(link.url)) throw new Error(t("Telegram-бот не настроен на сервере"))
+        await host.openExternal(link.url)
+      },
+      openBot: async () => {
+        if (!services.botUsername) throw new Error(t("Telegram-бот не настроен в этой сборке"))
+        await host.openExternal(`https://t.me/${encodeURIComponent(services.botUsername)}?start=buy`)
+      }
+    },
+    tools: {
+      status: (id) => core.toolsStatus(id),
+      install: (id, tool) => core.installTool(id, tool),
+      sparkProfile: (id) => core.sparkProfile(id),
+      chunky: (id, action, radius) => {
+        if (!['start', 'pause', 'continue', 'cancel'].includes(action)) throw new Error('bad action')
+        return core.chunky(id, action, Number(radius) || undefined)
+      },
+      acceptBluemap: (id) => core.acceptBluemap(id),
+      resetDimension: (id, dim) => {
+        if (dim !== 'nether' && dim !== 'end') throw new Error('bad dimension')
+        return core.resetDimension(id, dim)
+      }
+    },
+    telegram: {
+      status: async () => core.telegram.status(),
+      setToken: (token) => core.telegram.setToken(String(token ?? '')),
+      clear: () => core.telegram.clear(),
+      link: async () => {
+        await host.openExternal(core.telegram.linkUrl())
+      },
+      setEvents: (patch) => {
+        const clean: Record<string, boolean> = {}
+        for (const k of ['crash', 'startStop', 'players', 'backups'] as const) if (patch && typeof patch[k] === 'boolean') clean[k] = patch[k] as boolean
+        return core.telegram.setEvents(clean)
+      },
+      test: () => core.telegram.test()
+    },
+    network: {
+      tunnelStatus: async () => core.tunnel.get(),
+      tunnelStart: (id) => core.startTunnel(id),
+      tunnelUnlink: () => core.tunnel.unlink(),
+      tunnelStop: async () => core.tunnel.stop(),
+      setTunnelAddress: async (id, address) => {
+        const a = String(address ?? '').trim().replace(/^https?:\/\//, '').slice(0, 120)
+        if (a && !/^[a-z0-9.-]+(:\d{2,5})?$/i.test(a)) throw new Error(t("Неверный адрес"))
+        await core.updateServer(id, { tunnelAddress: a || undefined })
+      },
+      addresses: async () => ({ lan: lanIpFor(), vpn: vpnAddresses() }),
+      diagnose: (id) => core.network.diagnose(core.server(id), true),
+      openPort: async (id) => {
+        await core.network.openPort(core.server(id))
+        return core.network.diagnose(core.server(id))
+      },
+      closePort: async (id) => {
+        await core.network.closePort(core.server(id))
+        return core.network.diagnose(core.server(id))
+      },
+      checkExternal: (id) => core.network.checkExternal(core.server(id)),
+      allowFirewall: async (id) => {
+        await core.network.allowFirewall(core.server(id))
+        return core.network.diagnose(core.server(id))
+      },
+      setAutoOpen: async (id, enabled) => {
+        await core.updateServer(id, { openPortOnStart: enabled })
+        const s = core.server(id)
+        if (enabled && s.isRunning()) await core.network.openPort(s)
+        return core.network.diagnose(s)
+      },
+      bedrockStatus: (id) => bedrockStatus(core.modRef(id)),
+      installBedrock: async (id) => {
+        await installBedrock(core.modRef(id), core.mods)
+        return bedrockStatus(core.modRef(id))
+      }
+    },
+    admin: {
+      lists: (id) => core.adminLists(id),
+      gamerules: (id, names) => core.gamerules(id, names),
+      setGamerule: (id, name, value) => core.setGamerule(id, name, value)
+    },
+    mods: {
+      list: (id) => core.mods.list(id, core.modRef(id)),
+      setEnabled: async (id, folder, fileName, enabled) => {
+        await core.mods.setEnabled(core.modRef(id), folder, fileName, enabled)
+      },
+      remove: (id, folder, fileName) => core.mods.remove(core.modRef(id), folder, fileName),
+      install: (id, paths) => core.mods.install(core.modRef(id), paths),
+      openFolder: async (id, folder) => {
+        const ref = core.modRef(id)
+        const f = folder ?? core.mods.defaultFolder(ref)
+        const { mkdir } = await import('node:fs/promises')
+        await mkdir(join(ref.dir, f), { recursive: true })
+        await host.openPath(join(ref.dir, f))
+      },
+      reveal: async (id, folder, fileName) => host.showItemInFolder(modPath(id, folder, fileName)),
+      checkUpdates: async (id) => {
+        await core.mods.checkUpdates(id, core.modRef(id))
+        return core.mods.list(id, core.modRef(id))
+      },
+      update: (id, folder, fileName) => core.mods.update(id, core.modRef(id), folder, fileName),
+      updateAll: (id, taskId) =>
+        core.mods.updateAll(id, core.modRef(id), (done, total, name) =>
+          host.send('progress', {
+            taskId,
+            phase: name ? t("Обновление {0}", name) : t("Готово"),
+            progress: total ? done / total : 1,
+            done: done === total
+          })
+        ),
+      searchModrinth: (id, q) => core.mods.searchModrinth(core.modRef(id), q),
+      catalogInfo: async (id) => {
+        const type = core.server(id).config.type
+        const key = core.secrets.get('curseforge')
+        const cf = key ? await curseForgeCategories(key, type).then((c) => c.map((x) => x.slug), () => [] as string[]) : []
+        return { sources: catalogSources(type, !!key), categories: { ...CATEGORIES, curseforge: cf } }
+      },
+      curseforgeStatus: async () => ({ configured: core.secrets.has('curseforge') }),
+      setCurseforgeKey: async (key) => {
+        const k = String(key ?? '').trim()
+        if (k) await validateCurseForgeKey(k)
+        await core.secrets.set('curseforge', k || undefined)
+        return { configured: !!k }
+      },
+      searchCatalog: async (id, query) => {
+        const ref = core.modRef(id)
+        const q: CatalogQuery = {
+          source: (['modrinth', 'curseforge', 'hangar', 'spigot'] as const).find((s) => s === query?.source) ?? 'modrinth',
+          query: String(query?.query ?? ''),
+          category: typeof query?.category === 'string' && /^[a-z_-]{2,40}$/.test(query.category) ? query.category : undefined,
+          sort: (['relevance', 'downloads', 'newest', 'updated'] as const).find((s) => s === query?.sort) ?? 'relevance',
+          offset: Number(query?.offset) || 0
+        }
+        const page = await searchCatalog(ref, q, core.secrets.get('curseforge'))
+        return { ...page, hits: await markInstalled(id, page.hits) }
+      },
+      featured: async (id) => {
+        const cols = await featuredCollections(core.modRef(id))
+        const all = await markInstalled(id, cols.flatMap((c) => c.hits))
+        const done = new Set(all.filter((h) => h.installed).map((h) => h.id))
+        return cols.map((c) => ({ ...c, hits: c.hits.map((h) => ({ ...h, installed: done.has(h.id) })) }))
+      },
+      installCatalog: async (id, source, projectId) => {
+        if (!['modrinth', 'curseforge', 'hangar', 'spigot'].includes(source)) throw new Error('bad source')
+        return installFromCatalog(core.mods, core.modRef(id), source, String(projectId), core.secrets.get('curseforge'))
+      },
+      doctor: (id) => core.doctor.report(core.modRef(id)),
+      fixIssues: async (id, modIds) => {
+        const res = await core.doctor.fix(core.modRef(id), Array.isArray(modIds) ? modIds.map(String) : undefined)
+        const s = core.server(id)
+        if (s.state.diagnosis) s.setState({ diagnosis: undefined })
+        return res
+      },
+      installModrinth: (id, projectId) => core.mods.installModrinth(core.modRef(id), projectId)
+    },
+    files: {
+      list: (id, rel) => core.files.list(dirOf(id), rel),
+      read: (id, rel) => core.files.read(dirOf(id), rel),
+      write: (id, rel, content) => core.files.write(dirOf(id), rel, content),
+      mkdir: (id, rel) => core.files.mkdir(dirOf(id), rel),
+      createFile: (id, rel) => core.files.createFile(dirOf(id), rel),
+      remove: (id, rel) => core.files.remove(dirOf(id), rel),
+      rename: (id, rel, newName) => core.files.rename(dirOf(id), rel, newName),
+      reveal: async (id, rel) => host.showItemInFolder(safeResolve(dirOf(id), rel)),
+      openExternal: async (id, rel) => {
+        const full = await core.files.resolveReal(dirOf(id), rel)
+        if (isExecutableFile(full)) throw new Error(t("Исполняемые файлы не открываются из BlockPilot (защита от запуска вредоносного кода)"))
+        await host.openPath(full)
+      },
+      importFiles: (id, relDir, paths) => core.files.importFiles(dirOf(id), relDir, paths)
+    },
+    properties: {
+      get: (id) => readPropertiesFile(join(dirOf(id), 'server.properties')),
+      save: async (id, values) => {
+        await writePropertiesFile(join(dirOf(id), 'server.properties'), values)
+        await core.server(id).refreshStaticInfo()
+        core.emitServers()
+      }
+    },
+    backups: {
+      list: (id) => core.backups.list(id),
+      status: (id) => core.backups.status(id),
+      createManual: (id, comment) => core.backups.createBackup(id, 'manual', comment),
+      runAutoNow: (id) => core.backups.createBackup(id, 'auto'),
+      restore: (id, backupId, safety) => core.backups.restore(id, backupId, safety),
+      remove: (id, backupId) => core.backups.remove(id, backupId),
+      reveal: async (id, backupId) => host.showItemInFolder(core.backups.resolve(id, backupId)),
+      updateSettings: (id, patch) => core.updateBackupSettings(id, patch)
+    }
+  }
+}

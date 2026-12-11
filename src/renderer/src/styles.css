@@ -1,0 +1,152 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-app: #16181d;
+  --color-panel: #1b1e24;
+  --color-sidebar: #121418;
+  --color-elevated: #22262e;
+  --color-hover: #262b34;
+  --color-line: #2a2f38;
+  --color-line-soft: #22262d;
+  --color-ink: #e6e8ec;
+  --color-ink-2: #a3a9b4;
+  --color-ink-3: #6b7280;
+  --color-brand: #22c55e;
+  --color-brand-strong: #16a34a;
+  --color-warn: #eab308;
+  --color-danger: #ef4444;
+  --color-info: #3b82f6;
+  --color-violet: #8b5cf6;
+  /* chart series (dark-mode steps, see dataviz palette) */
+  --color-series-cpu: #00a888;
+  --color-series-ram: #9887ef;
+  --color-series-tps: #0aac23;
+
+  --font-sans: 'Inter', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Fira Code', Consolas, 'SF Mono', monospace;
+
+  --animate-fade-in: fade-in 180ms ease-out;
+  --animate-pop-in: pop-in 180ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  --animate-slide-in: slide-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-toast-in: toast-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: scale(0.96) translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes slide-in {
+    from {
+      transform: translateX(24px);
+      opacity: 0;
+    }
+    to {
+      transform: none;
+      opacity: 1;
+    }
+  }
+  @keyframes toast-in {
+    from {
+      transform: translateY(12px) scale(0.98);
+      opacity: 0;
+    }
+    to {
+      transform: none;
+      opacity: 1;
+    }
+  }
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    margin: 0;
+    background: var(--color-app);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    overflow: hidden;
+  }
+  input,
+  textarea,
+  select {
+    user-select: text;
+  }
+  ::selection {
+    background: rgb(34 197 94 / 0.35);
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #343a45 transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: #2f3540;
+    border-radius: 8px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: #3d4451;
+    background-clip: padding-box;
+  }
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  :focus-visible {
+    outline: 2px solid rgb(34 197 94 / 0.6);
+    outline-offset: 1px;
+  }
+}
+
+.drag {
+  -webkit-app-region: drag;
+}
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+.pixelated {
+  image-rendering: pixelated;
+}
+
+.console-text {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  user-select: text;
+}
+
+/* striped placeholder used for empty inventory slots */
+.slot-bg {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.025), transparent),
+    #1e222a;
+}

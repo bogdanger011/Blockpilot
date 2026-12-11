@@ -1,0 +1,67 @@
+name: Release
+
+# Push a tag like v1.0.0 → installers for Windows, macOS and Linux are built and attached
+# to a GitHub Release. Installed apps pick the release up through auto-update.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npx electron-vite build
+        env:
+          # Official builds talk to your BlockPilot Cloud (limits, bans, Telegram Stars).
+          # Repository → Settings → Secrets and variables → Actions → Variables. Empty = cloud disabled.
+          MAIN_VITE_CLOUD_URL: ${{ vars.BLOCKPILOT_CLOUD_URL }}
+          MAIN_VITE_CLOUD_PUBLIC_KEY: ${{ vars.BLOCKPILOT_CLOUD_PUBLIC_KEY }}
+          MAIN_VITE_TELEGRAM_BOT: ${{ vars.BLOCKPILOT_TELEGRAM_BOT }}
+      - run: npm run server:build
+        env:
+          MAIN_VITE_CLOUD_URL: ${{ vars.BLOCKPILOT_CLOUD_URL }}
+          MAIN_VITE_CLOUD_PUBLIC_KEY: ${{ vars.BLOCKPILOT_CLOUD_PUBLIC_KEY }}
+          MAIN_VITE_TELEGRAM_BOT: ${{ vars.BLOCKPILOT_TELEGRAM_BOT }}
+      - name: Build installers and publish to the GitHub Release
+        run: npx electron-builder --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # unsigned builds (no certificates configured)
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+  server:
+    # 24/7 mode: the web-panel build for a VPS / old laptop, attached to the same release
+    name: BlockPilot Server (24/7 web panel)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run server:pack
+        env:
+          MAIN_VITE_CLOUD_URL: ${{ vars.BLOCKPILOT_CLOUD_URL }}
+          MAIN_VITE_CLOUD_PUBLIC_KEY: ${{ vars.BLOCKPILOT_CLOUD_PUBLIC_KEY }}
+          MAIN_VITE_TELEGRAM_BOT: ${{ vars.BLOCKPILOT_TELEGRAM_BOT }}
+      - name: Attach to the GitHub Release
+        run: gh release upload "${{ github.ref_name }}" release/BlockPilot-Server-*.zip --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

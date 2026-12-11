@@ -1,0 +1,32 @@
+import { Send, Star } from 'lucide-react'
+import { api } from '../api'
+import { run, useApp } from '../store'
+import { Button, Modal } from '../components/ui'
+import { t } from '@shared/i18n'
+
+export function LimitDialog() {
+  const close = () => useApp.getState().openDialog(null)
+  const cloud = useApp((s) => s.cloud)
+  const count = useApp((s) => s.servers.length)
+  return (
+    <Modal open onClose={close} width={460} icon={<Star className="size-4" />} title={t("Лимит серверов")} subtitle={t("Используется {0} из {1}", count, cloud?.maxServers ?? '∞')}>
+      <div className="space-y-3 text-[12.5px] leading-relaxed text-ink-2">
+        <p>
+          {t("Бесплатно доступно")} {cloud?.free ?? 2} {t("сервера. Больше слотов можно получить за ⭐ Telegram Stars в нашем боте — они действуют для всех ваших установок, привязанных к Telegram.")}
+        </p>
+        {!cloud?.telegram && <p className="text-ink-3">{t("Сначала привяжите Telegram, чтобы покупка применилась к этой установке.")}</p>}
+        <div className="flex gap-2 pt-1">
+          {!cloud?.telegram && (
+            <Button icon={<Send className="size-4" />} onClick={() => void run(() => api.cloud.linkTelegram())}>
+              {t("Привязать Telegram")}
+            </Button>
+          )}
+          <Button variant="primary" icon={<Star className="size-4" />} onClick={() => void run(() => api.cloud.openBot())}>
+            {t("Купить слоты в боте")}
+          </Button>
+        </div>
+        <p className="text-[11.5px] text-ink-3">{t("После оплаты нажмите «Обновить» в Настройки → Аккаунт или подождите пару минут.")}</p>
+      </div>
+    </Modal>
+  )
+}

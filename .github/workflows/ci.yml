@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Typecheck, tests, build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      # every t("…") string must have an English translation
+      - run: npm run i18n:check
+      - run: npm test
+      - run: npm run build
+      # 24/7 web panel bundle
+      - run: npm run server:build
+
+  real-servers-windows:
+    # Starts REAL Minecraft servers on Windows: process control, RCON, backups, one-click installs
+    # with automatic Java download (Java 25 / Java 8) and the Forge installer.
+    name: Real Minecraft servers on Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Server lifecycle, RCON, hot backups, rotation, restore
+        env:
+          CC_REAL_SERVER: '1'
+          CC_TEST_DIR: ${{ runner.temp }}\bp-server
+        run: npx vitest run tests/realserver.test.ts
+      - name: One-click installs (auto Java)
+        env:
+          CC_REAL_INSTALLS: '1'
+          CC_INSTALLS: 'vanilla:26.4,paper:1.21.4,forge:1.12.2,fabric:1.21.1'
+          CC_TEST_DIR: ${{ runner.temp }}\bp-installs
+        run: npx vitest run tests/installs.test.ts
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: install-results
+          path: ${{ runner.temp }}\bp-installs\results.json
+          if-no-files-found: ignore
+
+  cloud:
+    # BlockPilot Cloud (licensing API, Telegram Stars bot, admin panel); its tests run in `npm test` above
+    name: Cloud server build + Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+        working-directory: server
+      - run: npm run build
+        working-directory: server
+      - run: docker build -t blockpilot-cloud server
+
+  security:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # fails the build on known high/critical vulnerabilities in shipped dependencies
+      - run: npm audit --omit=dev --audit-level=high

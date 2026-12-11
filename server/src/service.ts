@@ -1,0 +1,214 @@
+// Business logic shared by the app API, the Telegram bot and the admin panel.
+import { randomBytes } from 'node:crypto'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { KeyObject } from 'node:crypto'
+import type { Config, Pack } from './config'
+import type { Db, InstallRow, PaymentRow, TgUserRow } from './db'
+import { generateKeyPair, privateKeyFrom, publicKeyFrom, PROTOCOL_VERSION, signToken, TOKEN_TTL_MS, type Entitlements } from './protocol'
+
+export interface ServerKeys {
+  publicKey: string
+  privateKey: KeyObject
+  publicKeyObject: KeyObject
+}
+
+/** Server signing key (data/server-key.json, generated once). Its public half is embedded into the app. */
+export function loadServerKeys(dataDir: string): ServerKeys {
+  const f = join(dataDir, 'server-key.json')
+  let pair: { publicKey: string; privateKey: string }
+  if (existsSync(f)) pair = JSON.parse(readFileSync(f, 'utf8'))
+  else {
+    pair = generateKeyPair()
+    writeFileSync(f, JSON.stringify(pair, null, 2), { mode: 0o600 })
+  }
+  return { publicKey: pair.publicKey, privateKey: privateKeyFrom(pair.privateKey), publicKeyObject: publicKeyFrom(pair.publicKey) }
+}
+
+const clip = (s: unknown, n: number) => (typeof s === 'string' ? s.slice(0, n) : null)
+
+export class Service {
+  constructor(
+    readonly db: Db,
+    readonly cfg: Config,
+    readonly keys: ServerKeys
+  ) {}
+
+  // ---------------- entitlements
+
+  limitFor(install: InstallRow, tg?: TgUserRow): number {
+    return this.cfg.freeServers + install.bonus_servers + (tg?.extra_servers ?? 0)
+  }
+
+  tokenFor(install: InstallRow): string {
+    const tg = install.tg_user_id ? this.db.tgUser(install.tg_user_id) : undefined
+    const banned = !!install.banned || !!tg?.banned
+    const now = Date.now()
+    const payload: Entitlements = {
+      v: PROTOCOL_VERSION,
+      installId: install.id,
+      maxServers: this.limitFor(install, tg),
+      free: this.cfg.freeServers,
+      banned,
+      banReason: banned ? (install.ban_reason ?? tg?.ban_reason ?? undefined) : undefined,
+      telegram: tg ? { id: tg.id, username: tg.username ?? undefined } : undefined,
+      iat: now,
+      exp: now + TOKEN_TTL_MS
+    }
+    return signToken(payload, this.keys.privateKey)
+  }
+
+  // ---------------- app API
+
+  register(id: string, publicKey: string, meta: Record<string, unknown>): { ok: true; token: string } | { ok: false; status: number; error: string } {
+    const existing = this.db.install(id)
+    if (existing && existing.public_key !== publicKey) return { ok: false, status: 409, error: 'install id already registered with another key' }
+    const now = Date.now()
+    if (!existing) {
+      this.db.sql
+        .prepare('INSERT INTO installs (id, public_key, created_at, last_seen, app_version, os, arch, locale) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(id, publicKey, now, now, clip(meta.appVersion, 32), clip(meta.os, 16), clip(meta.arch, 16), clip(meta.locale, 16))
+    }
+    return { ok: true, token: this.tokenFor(this.db.install(id)!) }
+  }
+
+  checkin(install: InstallRow, meta: Record<string, unknown>): string {
+    const servers = Number.isInteger(meta.serversCount) ? Math.max(0, Math.min(10_000, meta.serversCount as number)) : install.servers_count
+    this.db.sql
+      .prepare('UPDATE installs SET last_seen = ?, app_version = ?, os = ?, arch = ?, servers_count = ?, checkins = checkins + 1 WHERE id = ?')
+      .run(Date.now(), clip(meta.appVersion, 32) ?? install.app_version, clip(meta.os, 16) ?? install.os, clip(meta.arch, 16) ?? install.arch, servers, install.id)
+    return this.tokenFor(this.db.install(install.id)!)
+  }
+
+  createLinkCode(install: InstallRow): { code: string; url: string; expiresAt: number } {
+    this.db.sql.prepare('DELETE FROM link_codes WHERE install_id = ? OR expires_at < ?').run(install.id, Date.now())
+    const code = randomBytes(12).toString('base64url')
+    const expiresAt = Date.now() + 15 * 60_000
+    this.db.sql.prepare('INSERT INTO link_codes (code, install_id, expires_at) VALUES (?, ?, ?)').run(code, install.id, expiresAt)
+    return { code, url: this.cfg.botUsername ? `https://t.me/${this.cfg.botUsername}?start=${code}` : '', expiresAt }
+  }
+
+  /** Called by the bot for /start <code>. */
+  linkTelegram(code: string, tg: TgUserRow): InstallRow | null {
+    const row = this.db.sql.prepare('SELECT * FROM link_codes WHERE code = ?').get(code) as { install_id: string; expires_at: number } | undefined
+    if (!row || row.expires_at < Date.now()) return null
+    this.db.sql.prepare('DELETE FROM link_codes WHERE code = ?').run(code)
+    this.db.sql.prepare('UPDATE installs SET tg_user_id = ? WHERE id = ?').run(tg.id, row.install_id)
+    this.db.audit(`tg:${tg.id}`, 'link', row.install_id)
+    return this.db.install(row.install_id) ?? null
+  }
+
+  installsOf(tgId: number): InstallRow[] {
+    return this.db.sql.prepare('SELECT * FROM installs WHERE tg_user_id = ? ORDER BY last_seen DESC').all(tgId) as unknown as InstallRow[]
+  }
+
+  // ---------------- payments
+
+  pack(id: string): Pack | undefined {
+    return this.cfg.packs.find((p) => p.id === id)
+  }
+
+  /** Idempotent: a repeated update with the same charge id changes nothing. */
+  recordPayment(chargeId: string, tgId: number, pack: Pack, stars: number): boolean {
+    const res = this.db.sql
+      .prepare('INSERT OR IGNORE INTO payments (charge_id, tg_user_id, pack_id, stars, servers, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(chargeId, tgId, pack.id, stars, pack.servers, Date.now())
+    if (Number(res.changes) === 0) return false
+    this.db.sql.prepare('UPDATE tg_users SET extra_servers = extra_servers + ? WHERE id = ?').run(pack.servers, tgId)
+    this.db.audit(`tg:${tgId}`, 'payment', String(tgId), { chargeId, pack: pack.id, stars })
+    return true
+  }
+
+  markRefunded(chargeId: string, actor: string): PaymentRow {
+    const p = this.db.sql.prepare('SELECT * FROM payments WHERE charge_id = ?').get(chargeId) as PaymentRow | undefined
+    if (!p) throw new Error('payment not found')
+    if (p.refunded_at) throw new Error('already refunded')
+    this.db.sql.prepare('UPDATE payments SET refunded_at = ? WHERE charge_id = ?').run(Date.now(), chargeId)
+    this.db.sql.prepare('UPDATE tg_users SET extra_servers = MAX(0, extra_servers - ?) WHERE id = ?').run(p.servers, p.tg_user_id)
+    this.db.audit(actor, 'refund', chargeId, { stars: p.stars, servers: p.servers })
+    return p
+  }
+
+  // ---------------- admin actions
+
+  setInstallBan(id: string, banned: boolean, reason: string | null, actor: string): void {
+    const res = this.db.sql.prepare('UPDATE installs SET banned = ?, ban_reason = ? WHERE id = ?').run(banned ? 1 : 0, banned ? (reason || 'Нарушение правил').slice(0, 300) : null, id)
+    if (Number(res.changes) === 0) throw new Error('install not found')
+    this.db.audit(actor, banned ? 'ban-install' : 'unban-install', id, { reason })
+  }
+
+  setTgBan(tgId: number, banned: boolean, reason: string | null, actor: string): void {
+    const res = this.db.sql.prepare('UPDATE tg_users SET banned = ?, ban_reason = ? WHERE id = ?').run(banned ? 1 : 0, banned ? (reason || 'Нарушение правил').slice(0, 300) : null, tgId)
+    if (Number(res.changes) === 0) throw new Error('telegram user not found')
+    this.db.audit(actor, banned ? 'ban-telegram' : 'unban-telegram', String(tgId), { reason })
+  }
+
+  setInstallBonus(id: string, bonus: number, actor: string): void {
+    const v = Math.max(0, Math.min(1000, Math.floor(bonus)))
+    const res = this.db.sql.prepare('UPDATE installs SET bonus_servers = ? WHERE id = ?').run(v, id)
+    if (Number(res.changes) === 0) throw new Error('install not found')
+    this.db.audit(actor, 'set-bonus', id, { bonus: v })
+  }
+
+  setTgSlots(tgId: number, extra: number, actor: string): void {
+    const v = Math.max(0, Math.min(10_000, Math.floor(extra)))
+    const res = this.db.sql.prepare('UPDATE tg_users SET extra_servers = ? WHERE id = ?').run(v, tgId)
+    if (Number(res.changes) === 0) throw new Error('telegram user not found')
+    this.db.audit(actor, 'set-slots', String(tgId), { extra: v })
+  }
+
+  stats(): Record<string, number> {
+    const one = (q: string, ...a: (number | string)[]) => Number((this.db.sql.prepare(q).get(...a) as { n: number }).n ?? 0)
+    const now = Date.now()
+    return {
+      installs: one('SELECT COUNT(*) n FROM installs'),
+      active24h: one('SELECT COUNT(*) n FROM installs WHERE last_seen > ?', now - 86400_000),
+      active7d: one('SELECT COUNT(*) n FROM installs WHERE last_seen > ?', now - 7 * 86400_000),
+      linked: one('SELECT COUNT(*) n FROM installs WHERE tg_user_id IS NOT NULL'),
+      banned: one('SELECT COUNT(*) n FROM installs WHERE banned = 1'),
+      tgUsers: one('SELECT COUNT(*) n FROM tg_users'),
+      payments: one('SELECT COUNT(*) n FROM payments WHERE refunded_at IS NULL'),
+      stars: one('SELECT COALESCE(SUM(stars), 0) n FROM payments WHERE refunded_at IS NULL'),
+      servers: one('SELECT COALESCE(SUM(servers_count), 0) n FROM installs')
+    }
+  }
+
+  listInstalls(opts: { q?: string; filter?: string; limit?: number; offset?: number }): { total: number; rows: Record<string, unknown>[] } {
+    const where: string[] = []
+    const args: (string | number)[] = []
+    if (opts.q) {
+      where.push('(i.id LIKE ? OR t.username LIKE ? OR CAST(t.id AS TEXT) LIKE ? OR i.os LIKE ?)')
+      const like = `%${opts.q.replace(/[%_]/g, '')}%`
+      args.push(like, like, like, like)
+    }
+    if (opts.filter === 'banned') where.push('(i.banned = 1 OR t.banned = 1)')
+    if (opts.filter === 'linked') where.push('i.tg_user_id IS NOT NULL')
+    if (opts.filter === 'paid') where.push('t.extra_servers > 0')
+    if (opts.filter === 'active') {
+      where.push('i.last_seen > ?')
+      args.push(Date.now() - 86400_000)
+    }
+    const w = where.length ? `WHERE ${where.join(' AND ')}` : ''
+    const total = Number((this.db.sql.prepare(`SELECT COUNT(*) n FROM installs i LEFT JOIN tg_users t ON t.id = i.tg_user_id ${w}`).get(...args) as { n: number }).n)
+    const rows = this.db.sql
+      .prepare(
+        `SELECT i.id, i.created_at, i.last_seen, i.app_version, i.os, i.arch, i.locale, i.servers_count, i.bonus_servers, i.banned, i.ban_reason, i.checkins,
+                t.id AS tg_id, t.username AS tg_username, t.first_name AS tg_first_name, t.extra_servers AS tg_extra, t.banned AS tg_banned, t.ban_reason AS tg_ban_reason
+         FROM installs i LEFT JOIN tg_users t ON t.id = i.tg_user_id ${w}
+         ORDER BY i.last_seen DESC LIMIT ? OFFSET ?`
+      )
+      .all(...args, Math.min(200, opts.limit ?? 50), Math.max(0, opts.offset ?? 0)) as Record<string, unknown>[]
+    for (const r of rows) r.max_servers = this.cfg.freeServers + Number(r.bonus_servers) + Number(r.tg_extra ?? 0)
+    return { total, rows }
+  }
+
+  listPayments(limit = 100): Record<string, unknown>[] {
+    return this.db.sql
+      .prepare('SELECT p.*, t.username AS tg_username FROM payments p LEFT JOIN tg_users t ON t.id = p.tg_user_id ORDER BY p.created_at DESC LIMIT ?')
+      .all(Math.min(500, limit)) as Record<string, unknown>[]
+  }
+
+  listAudit(limit = 100): Record<string, unknown>[] {
+    return this.db.sql.prepare('SELECT * FROM audit ORDER BY id DESC LIMIT ?').all(Math.min(500, limit)) as Record<string, unknown>[]
+  }
+}
