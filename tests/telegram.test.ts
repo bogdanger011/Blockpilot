@@ -73,13 +73,17 @@ describe('Telegram notifications', () => {
     msg(777, `/start ${url.split('=')[1]}`)
     expect(await until(() => tg.status().linked)).toBe(true)
     expect(tg.status().chatTitle).toBe('Bogdan')
+    // the bot confirms in the chat a moment later: wait for it, or it leaks into the next test on slow machines
+    expect(await until(() => sent.some((s) => s.chat_id === 777))).toBe(true)
   })
   it('ignores other chats and a reused link', async () => {
     sent.length = 0
     msg(999, '/status')
     msg(999, '/start abcdefabcdef')
-    await until(() => sent.length >= 2)
-    expect(sent.every((s) => s.chat_id === 999 && !/Survival/.test(s.text))).toBe(true)
+    await until(() => sent.filter((s) => s.chat_id === 999).length >= 2)
+    // the stranger gets only "not linked" answers: no server list, and nothing else goes anywhere
+    expect(sent.filter((s) => s.chat_id === 999).every((s) => !/Survival/.test(s.text))).toBe(true)
+    expect(sent.filter((s) => s.chat_id !== 999)).toEqual([])
     expect(tg.status().chatTitle).toBe('Bogdan')
   })
   it('answers /status with buttons and runs commands from the linked chat', async () => {
