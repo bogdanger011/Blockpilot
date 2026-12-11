@@ -89,9 +89,11 @@ describe('Telegram notifications', () => {
   it('answers /status with buttons and runs commands from the linked chat', async () => {
     sent.length = 0
     msg(777, '/status')
-    await until(() => sent.length >= 1)
-    expect(sent[0].text).toContain('Survival')
-    expect(sent[0].reply_markup!.inline_keyboard[0][0].callback_data).toBe('run:aaaa-1')
+    // only the linked chat's answers: a late reply to another chat from the previous test must not count
+    const mine = () => sent.filter((s) => s.chat_id === 777)
+    await until(() => mine().length >= 1)
+    expect(mine()[0].text).toContain('Survival')
+    expect(mine()[0].reply_markup!.inline_keyboard[0][0].callback_data).toBe('run:aaaa-1')
     msg(777, '/run 1')
     await until(() => calls.length >= 1)
     expect(calls).toEqual(['start:aaaa-1'])
@@ -101,12 +103,14 @@ describe('Telegram notifications', () => {
   })
   it('sends notifications only for enabled events', async () => {
     sent.length = 0
+    // only notification texts: a late reply to a command from the previous test must not count
+    const notes = () => sent.map((s) => s.text).filter((t) => t === 'crash!' || t === 'backup done')
     await tg.notify('crash!', 'crash')
     await tg.notify('backup done', 'backups') // off by default
-    expect(sent.map((s) => s.text)).toEqual(['crash!'])
+    expect(notes()).toEqual(['crash!'])
     await tg.setEvents({ backups: true })
     await tg.notify('backup done', 'backups')
-    expect(sent.map((s) => s.text)).toEqual(['crash!', 'backup done'])
+    expect(notes()).toEqual(['crash!', 'backup done'])
     tg.stopPolling()
   })
 })
