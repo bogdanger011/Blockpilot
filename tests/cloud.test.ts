@@ -258,6 +258,61 @@ describe('BlockPilot Cloud', () => {
     expect(row).toMatchObject({ tg_referrals: 2, tg_ref_servers: 1, max_servers: base + 1 })
   })
 
+  it('admin panel in the bot: only for admins; user card, slots, ban, refund, broadcast', async () => {
+    const boss = { id: 999, username: 'boss', language_code: 'ru' }
+    const lastTo = (chat: number) => [...calls].reverse().find((c) => (c.method === 'sendMessage' || c.method === 'editMessageText') && c.params.chat_id === chat)!.params
+    const buttons = (p: any) => (p.reply_markup?.inline_keyboard ?? []).flat().map((b: any) => b.callback_data as string)
+
+    // a normal user gets the usual menu, and admin buttons do nothing for them
+    await cloud.bot.handle(msg('/admin') as any)
+    expect(lastTo(555).text).not.toMatch(/Админ-панель/)
+    const n = calls.length
+    await cloud.bot.handle(cb('adm:slots:555:5') as any)
+    expect(calls.slice(n).filter((c) => c.method !== 'answerCallbackQuery')).toEqual([])
+
+    await cloud.bot.handle(msg('/admin', boss) as any)
+    expect(lastTo(999).text).toMatch(/Админ-панель BlockPilot/)
+    expect(buttons(lastTo(999))).toEqual(expect.arrayContaining(['adm:stats', 'adm:users:0', 'adm:pays', 'adm:audit']))
+    await cloud.bot.handle(cb('adm:stats', boss) as any)
+    expect(lastCall('editMessageText')!.params.text).toMatch(/Статистика[\s\S]*Установок/)
+
+    await cloud.bot.handle(msg('/user @PLAYER', boss) as any)
+    expect(lastTo(999).text).toMatch(/@player[\s\S]*ID <code>555<\/code>/)
+    const slotsBefore = cloud.svc.db.tgUser(555)!.extra_servers
+    await cloud.bot.handle(cb('adm:slots:555:5', boss) as any)
+    expect(cloud.svc.db.tgUser(555)!.extra_servers).toBe(slotsBefore + 5)
+    await cloud.bot.handle(msg('/slots 555 1', boss) as any)
+    expect(cloud.svc.db.tgUser(555)!.extra_servers).toBe(1)
+
+    await cloud.bot.handle(cb('adm:ban:555', boss) as any)
+    expect(cloud.svc.db.tgUser(555)!.banned).toBe(0) // asks first
+    await cloud.bot.handle(cb('adm:banok:555', boss) as any)
+    expect((await client.sync(1)).banned).toBe(true)
+    await cloud.bot.handle(msg('/unban player', boss) as any)
+    expect((await client.sync(1)).banned).toBe(false)
+
+    // refund from the bot, with confirmation
+    const from = { id: 555, username: 'player', language_code: 'ru' }
+    await cloud.bot.handle({ update_id: 8, message: { message_id: 4, from, chat: { id: 555, type: 'private' }, successful_payment: { currency: 'XTR', total_amount: 50, invoice_payload: `s1:555:x`, telegram_payment_charge_id: 'charge-2' } } } as any)
+    await cloud.bot.handle(cb('adm:pays:555', boss) as any)
+    const rf = buttons(lastTo(999)).find((d: string) => d.startsWith('adm:rf:'))!
+    await cloud.bot.handle(cb(rf, boss) as any)
+    expect(lastTo(999).text).toMatch(/Вернуть <b>50 ⭐<\/b>/)
+    await cloud.bot.handle(cb(rf.replace('adm:rf:', 'adm:rfok:'), boss) as any)
+    expect(lastCall('refundStarPayment')!.params).toEqual({ user_id: 555, telegram_payment_charge_id: 'charge-2' })
+    expect(cloud.svc.db.tgUser(555)!.extra_servers).toBe(1)
+
+    // broadcast: preview, then send to everyone who is not banned
+    await cloud.bot.handle(msg('/broadcast Вышло обновление\n<b>1.3</b>', boss) as any)
+    expect(lastTo(999).text).toMatch(/&lt;b&gt;1\.3/)
+    await cloud.bot.handle(cb('adm:bc:go', boss) as any)
+    const t0 = Date.now()
+    while (!/Рассылка завершена/.test(lastTo(999).text) && Date.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 50))
+    expect(lastTo(999).text).toMatch(/Рассылка завершена: доставлено \d+/)
+    expect(calls.some((c) => c.method === 'sendMessage' && c.params.chat_id === 1002 && c.params.text === 'Вышло обновление\n<b>1.3</b>' && !c.params.parse_mode)).toBe(true)
+    expect(cloud.svc.listAudit(50).map((a: any) => a.actor)).toContain('tg-admin:999')
+  })
+
   it('bot long-polling picks up updates', async () => {
     const before = calls.filter((c) => c.method === 'sendMessage').length
     queue.push(msg('/status'))

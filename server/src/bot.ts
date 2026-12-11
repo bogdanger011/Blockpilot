@@ -2,6 +2,7 @@
 // Follows the Stars rules: /terms must be accepted before buying, /paysupport answers payment questions,
 // pre-checkout queries are answered immediately, payments are idempotent (by telegram_payment_charge_id).
 import { randomBytes } from 'node:crypto'
+import { BotAdmin } from './botAdmin'
 import type { Service } from './service'
 import { esc, type TelegramApi, type TgUpdate, type TgUser } from './telegram'
 
@@ -14,11 +15,14 @@ export class Bot {
   private running = false
   /** Resolves when the polling loop exits. */
   loop: Promise<void> | null = null
+  readonly admin: BotAdmin
 
   constructor(
     private svc: Service,
     private tg: TelegramApi
-  ) {}
+  ) {
+    this.admin = new BotAdmin(svc, tg, (chargeId, actor) => this.refund(chargeId, actor))
+  }
 
   start(): void {
     if (!this.tg.enabled || this.running) return
@@ -62,9 +66,10 @@ export class Bot {
     if (m.successful_payment) return this.onPaid(m.from, m.chat.id, m.successful_payment)
     const text = (m.text ?? '').trim()
     if (!text.startsWith('/')) return this.help(m.from, m.chat.id)
-    const [cmdRaw, ...rest] = text.split(/\s+/)
+    const [cmdRaw] = text.split(/\s+/)
     const cmd = cmdRaw.split('@')[0].toLowerCase()
-    const arg = rest.join(' ')
+    const arg = text.slice(cmdRaw.length).trim()
+    if (await this.admin.command(m.from, m.chat.id, cmd, arg)) return
     switch (cmd) {
       case '/start':
         return this.onStart(m.from, m.chat.id, arg)
@@ -165,8 +170,14 @@ export class Bot {
           (this.referralOn ? `\n3. Or for free: ${this.referralRule(lang)} — /invite` : '') +
           `\n\n/status — your limit · /terms — terms · /paysupport — payment help`
       ),
-      { reply_markup: this.buyKeyboard(lang) }
+      { reply_markup: this.startKeyboard(from, lang) }
     )
+  }
+
+  private startKeyboard(from: TgUser, lang: Lang) {
+    const kb = this.buyKeyboard(lang)
+    if (this.admin.isAdmin(from.id)) kb.inline_keyboard.push([{ text: '🛠 Админ-панель', callback_data: 'adm:menu' }])
+    return kb
   }
 
   private async help(from: TgUser, chatId: number): Promise<void> {
@@ -266,7 +277,8 @@ export class Bot {
     const s = this.svc.stats()
     await this.tg.send(
       chatId,
-      `📊 Установок: ${s.installs} (активны за сутки: ${s.active24h}, за неделю: ${s.active7d})\nПривязано к Telegram: ${s.linked} · Забанено: ${s.banned}\nПлатежей: ${s.payments} · Звёзд: ${s.stars} ⭐ · Приглашено друзей: ${s.referrals}\nАдминка: ${esc(this.svc.cfg.publicUrl)}/admin`
+      `📊 Установок: ${s.installs} (активны за сутки: ${s.active24h}, за неделю: ${s.active7d})\nПривязано к Telegram: ${s.linked} · Забанено: ${s.banned}\nПлатежей: ${s.payments} · Звёзд: ${s.stars} ⭐ · Приглашено друзей: ${s.referrals}\nАдминка: ${esc(this.svc.cfg.publicUrl)}/admin`,
+      { reply_markup: { inline_keyboard: [[{ text: '🛠 Админ-панель', callback_data: 'adm:menu' }]] } }
     )
   }
 
@@ -281,6 +293,7 @@ export class Bot {
     const chatId = q.message?.chat.id ?? q.from.id
     await this.tg.call('answerCallbackQuery', { callback_query_id: q.id }).catch(() => undefined)
     const data = q.data ?? ''
+    if (data.startsWith('adm:')) return this.admin.callback(q.from, chatId, q.message?.message_id, data)
     if (data === 'menu:buy') return this.showPacks(q.from, chatId)
     if (data === 'menu:invite') return this.invite(q.from, chatId)
     if (data === 'terms:accept') {
