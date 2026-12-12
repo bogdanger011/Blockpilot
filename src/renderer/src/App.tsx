@@ -90,7 +90,8 @@ function Dialogs() {
     case 'eula':
       return <EulaDialog id={dialog.id} />
     case 'connect':
-      return <ConnectDialog id={dialog.id} />
+      // a new server is a new dialog: nothing of the previous server's report or checks survives
+      return <ConnectDialog key={dialog.id} id={dialog.id} />
     case 'limit':
       return <LimitDialog />
     case 'tools':

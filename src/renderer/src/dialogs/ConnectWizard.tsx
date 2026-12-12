@@ -225,7 +225,9 @@ function PortPlan({ id, r, setR, onNext, onDone }: { id: string; r: NetworkRepor
     if (res.reachable) onDone(res.address.replace(/:25565$/, ''))
   }
 
-  const failed = external && !external.reachable
+  // "the check itself failed" (no internet, the service is down) is not "the server is unreachable"
+  const failed = external && !external.reachable && !external.error
+  const checkError = external && !external.reachable ? external.error : undefined
   const reason = !failed
     ? null
     : r.nat === 'double-nat'
@@ -254,9 +256,9 @@ function PortPlan({ id, r, setR, onNext, onDone }: { id: string; r: NetworkRepor
           text={r.upnp.mapped ? undefined : r.upnp.error ?? (r.upnp.available ? t("Через UPnP, без захода в настройки роутера.") : t("UPnP выключен или не поддерживается. Можно открыть порт вручную (5–10 минут) или сразу перейти к способу без порта."))}
         />
         <Step
-          state={busy === 'external' ? 'run' : external ? (external.reachable ? 'ok' : 'bad') : 'todo'}
-          title={external?.reachable ? t("Сервер виден из интернета") : failed ? t("Из интернета сервер не виден") : t("Проверить из интернета, как это сделает друг")}
-          text={external?.error}
+          state={busy === 'external' ? 'run' : external ? (external.reachable ? 'ok' : external.error ? 'todo' : 'bad') : 'todo'}
+          title={external?.reachable ? t("Сервер виден из интернета") : failed ? t("Из интернета сервер не виден") : checkError ? t("Не удалось проверить из интернета") : t("Проверить из интернета, как это сделает друг")}
+          text={checkError ? t("{0}. Это не значит, что сервер недоступен: проверьте ещё раз чуть позже.", checkError) : undefined}
         />
       </div>
 
