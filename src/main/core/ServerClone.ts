@@ -255,12 +255,32 @@ export async function rewriteSourcePaths(workDir: string, srcDir: string, finalD
   return changed
 }
 
+/**
+ * The `port:` line inside the top-level `bedrock:` section, rewritten line by line (a regular expression over
+ * the whole YAML could backtrack exponentially on a crafted file). Returns the text unchanged if not found.
+ */
+export function withBedrockPort(text: string, port: number): string {
+  const lines = text.split('\n')
+  const start = lines.findIndex((l) => /^bedrock:\s*$/.test(l.replace(/\r$/, '')))
+  if (start < 0) return text
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i]
+    if (line.trim() && !/^[ \t]/.test(line)) break // the next top-level key: the section ended
+    const m = /^([ \t]+port:[ \t]*)(\d+)([^\n]*)$/.exec(line)
+    if (m) {
+      lines[i] = `${m[1]}${port}${m[3]}`
+      return lines.join('\n')
+    }
+  }
+  return text
+}
+
 /** Geyser's Bedrock port in the copy (the original keeps its own). */
 export async function setGeyserPort(dir: string, port: number): Promise<boolean> {
   for (const cfg of [join(dir, 'plugins', 'Geyser-Spigot', 'config.yml'), join(dir, 'config', 'Geyser-Fabric', 'config.yml'), join(dir, 'config', 'Geyser-NeoForge', 'config.yml')]) {
     const text = await readFile(cfg, 'utf8').catch(() => null)
     if (text === null) continue
-    const next = text.replace(/^(bedrock:\s*\n(?:[ \t]+.*\n)*?[ \t]+port:\s*)(\d+)/m, `$1${port}`)
+    const next = withBedrockPort(text, port)
     if (next !== text) {
       await writeFile(cfg, next, 'utf8')
       return true

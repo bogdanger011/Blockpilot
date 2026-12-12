@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path'
 import { CraftCore } from '../src/main/CraftCore'
 import { configureEnv } from '../src/main/core/env'
 import type { CloudStatus, CraftEvents, ProgressEvent, ServerType } from '../src/shared/types'
-import { destinationProblem, freePort, retargetJar, scanSource, worldFolders } from '../src/main/core/ServerClone'
+import { destinationProblem, freePort, retargetJar, scanSource, withBedrockPort, worldFolders } from '../src/main/core/ServerClone'
 
 // free disk space is reported by the OS: a test can pretend the disk is almost full
 const disk = vi.hoisted(() => ({ free: undefined as number | undefined }))
@@ -248,6 +248,26 @@ describe('checks before anything is written', () => {
   it('reads the world folders from level-name', async () => {
     const s = await setup('paper', { extra: { 'server.properties': 'level-name=survival\n', 'survival/level.dat': 'S', 'survival_nether/DIM-1/x': 'N' } })
     expect(await worldFolders(s.src)).toEqual(expect.arrayContaining(['survival', 'survival_nether', 'world']))
+  })
+
+  it('Geyser: the copy gets its own Bedrock port, the original keeps 19132', async () => {
+    const yml = 'bedrock:\n  address: 0.0.0.0\n  port: 19132\nremote:\n  address: auto\n  port: 25565\n'
+    const s = await setup('paper', { extra: { 'plugins/Geyser-Spigot.jar': 'G', 'plugins/Geyser-Spigot/config.yml': yml } })
+    const copy = await s.core.cloneServer(s.id, { mode: 'fresh', name: 'Bedrock copy' }, 'g1')
+    const out = read(join(copy.config.directory, 'plugins/Geyser-Spigot/config.yml'))
+    expect(out).not.toMatch(/^  port: 19132$/m)
+    expect(out).toMatch(/remote:\n  address: auto\n  port: 25565/)
+    expect(read(join(s.src, 'plugins/Geyser-Spigot/config.yml'))).toBe(yml)
+  })
+
+  it('the Bedrock port rewrite is line based: CRLF, comments, no section, and no slowdown on crafted input', () => {
+    expect(withBedrockPort('bedrock:\r\n  # comment\r\n  port: 19132\r\nremote:\r\n  port: 1\r\n', 19200)).toBe('bedrock:\r\n  # comment\r\n  port: 19200\r\nremote:\r\n  port: 1\r\n')
+    expect(withBedrockPort('remote:\n  port: 25565\n', 1)).toBe('remote:\n  port: 25565\n')
+    expect(withBedrockPort('bedrock:\n  address: x\nremote:\n  port: 25565\n', 1)).toBe('bedrock:\n  address: x\nremote:\n  port: 25565\n')
+    const evil = 'bedrock:\n' + '\t\t\n'.repeat(50_000) + 'x'
+    const t0 = Date.now()
+    expect(withBedrockPort(evil, 1)).toBe(evil)
+    expect(Date.now() - t0).toBeLessThan(500)
   })
 
   it('helpers: a free port skips taken ones; an absolute jar inside the server moves with it', async () => {
