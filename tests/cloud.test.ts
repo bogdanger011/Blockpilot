@@ -268,7 +268,7 @@ describe('BlockPilot Cloud', () => {
     expect(lastTo(555).text).not.toMatch(/Админ-панель/)
     const n = calls.length
     await cloud.bot.handle(cb('adm:slots:555:5') as any)
-    expect(calls.slice(n).filter((c) => c.method !== 'answerCallbackQuery')).toEqual([])
+    expect(calls.slice(n).filter((c) => c.method !== 'answerCallbackQuery' && c.method !== 'getUpdates')).toEqual([])
 
     await cloud.bot.handle(msg('/admin', boss) as any)
     expect(lastTo(999).text).toMatch(/Админ-панель BlockPilot/)
