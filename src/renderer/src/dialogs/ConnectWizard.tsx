@@ -11,6 +11,7 @@ import { Button, cx } from '../components/ui'
 import { t } from '@shared/i18n'
 import { Link, TunnelPanel } from './TunnelPanel'
 import { routerGuide } from '@shared/routers'
+import { confirmAntivirus } from './antivirusNotice'
 
 export type PlanId = 'port' | 'tunnel' | 'radmin' | 'cloud'
 
@@ -192,6 +193,8 @@ function PortPlan({ id, r, setR, onNext, onDone }: { id: string; r: NetworkRepor
     let cur: NetworkReport | undefined = start
     try {
       if (!!start.bindIp && start.bindIp !== '0.0.0.0') cur = await step('bind', async () => (await api.properties.save(id, { 'server-ip': '' }), api.network.diagnose(id)))
+      // the firewall changes make antivirus programs nervous: warn first
+      if (cur && (cur.firewall === 'missing' || (cur.javaBlocked?.length ?? 0) > 0) && !(await confirmAntivirus())) return
       if (cur && cur.firewall === 'missing') cur = await step('fw', () => api.network.allowFirewall(id))
       if (cur && (cur.javaBlocked?.length ?? 0) > 0) cur = await step('java', () => api.network.unblockJava(id))
       if (!cur) return
@@ -476,6 +479,7 @@ function RadminPlan({ id, r, setR, onDone, onNext }: { id: string; r: NetworkRep
                   icon={<ShieldCheck className="size-3.5" />}
                   loading={busy === 'fw' || busy === 'java'}
                   onClick={async () => {
+                    if (!(await confirmAntivirus())) return
                     if (r.firewall === 'missing') await act('fw', () => api.network.allowFirewall(id))
                     if (javaBlocked) await act('java', () => api.network.unblockJava(id))
                   }}

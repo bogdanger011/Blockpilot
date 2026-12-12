@@ -12,6 +12,7 @@ import { Link, TunnelPanel } from './TunnelPanel'
 import { dateLocale, t } from '@shared/i18n'
 import { isModdedServer } from '@shared/minecraft'
 import { routerGuide } from '@shared/routers'
+import { confirmAntivirus } from './antivirusNotice'
 
 type RowState = 'ok' | 'warn' | 'bad' | 'idle' | 'loading'
 
@@ -436,7 +437,7 @@ export function ConnectDialog({ id }: { id: string }) {
                   }
                   action={
                     r.firewall !== 'ok' && (
-                      <Button size="sm" loading={busy === 'fw'} icon={<ShieldCheck className="size-3.5" />} onClick={() => void act('fw', () => api.network.allowFirewall(id), t("Правило брандмауэра добавлено"))}>
+                      <Button size="sm" loading={busy === 'fw'} icon={<ShieldCheck className="size-3.5" />} onClick={async () => (await confirmAntivirus()) && void act('fw', () => api.network.allowFirewall(id), t("Правило брандмауэра добавлено"))}>
                         {t("Разрешить")}
                       </Button>
                     )
@@ -454,7 +455,7 @@ export function ConnectDialog({ id }: { id: string }) {
                   }
                   action={
                     r.javaBlocked.length > 0 && (
-                      <Button size="sm" variant="primary" loading={busy === 'java'} icon={<ShieldCheck className="size-3.5" />} onClick={() => void act('java', () => api.network.unblockJava(id), t("Запрет для Java снят"))}>
+                      <Button size="sm" variant="primary" loading={busy === 'java'} icon={<ShieldCheck className="size-3.5" />} onClick={async () => (await confirmAntivirus()) && void act('java', () => api.network.unblockJava(id), t("Запрет для Java снят"))}>
                         {t("Исправить")}
                       </Button>
                     )

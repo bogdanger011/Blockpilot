@@ -2190,4 +2190,8 @@ export const EN: Record<string, string> = {
   "нужно право «{0}»": "the «{0}» permission is needed",
   "Пока нет доступных серверов": "No servers available yet",
   "Владелец панели ещё не открыл вам ни одного сервера.": "The panel owner has not given you access to any server yet.",
+  "Сейчас может сработать антивирус": "Your antivirus may react now",
+  "Чтобы друзья могли зайти, BlockPilot добавит разрешение в брандмауэр Windows. Windows спросит права администратора, а антивирус может громко предупредить или заблокировать это — так он реагирует на любые изменения брандмауэра.\n\nПеред тем как продолжить, временно отключите антивирус (или нажмите в его окне «Разрешить»). После настройки включите антивирус обратно.": "So that friends can join, BlockPilot adds a rule to the Windows firewall. Windows asks for administrator rights, and your antivirus may warn loudly or block it — that is how it reacts to any firewall change.\n\nBefore you continue, temporarily turn the antivirus off (or press «Allow» in its window). Turn it back on when the setup is done.",
+  "Антивирус отключён, продолжить": "Antivirus is off, continue",
+  "Больше не показывать": "Do not show again",
 }
