@@ -23,6 +23,7 @@ import { lanIpFor, vpnAddresses } from './core/NetworkHelper'
 import { readPropertiesFile, writePropertiesFile } from './core/ConfigParser'
 import type { Logger } from './core/Logger'
 import type { CloudClient } from './core/CloudClient'
+import { withValidation } from './validate'
 import { t } from '@shared/i18n'
 import { applyLanguage } from './lang'
 
@@ -66,7 +67,8 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
     return safeResolve(dirOf(id), `${folder}/${fileName}`)
   }
 
-  return {
+  // every call's arguments are checked at this boundary first (validate.ts)
+  return withValidation({
     app: {
       getInfo: () => ({
         version: host.version,
@@ -504,5 +506,5 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       reveal: async (id, backupId) => host.showItemInFolder(core.backups.resolve(id, backupId)),
       updateSettings: (id, patch) => core.updateBackupSettings(id, patch)
     }
-  }
+  })
 }
