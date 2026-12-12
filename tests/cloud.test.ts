@@ -313,6 +313,49 @@ describe('BlockPilot Cloud', () => {
     expect(cloud.svc.listAudit(50).map((a: any) => a.actor)).toContain('tg-admin:999')
   })
 
+  it('donations: voluntary amounts, rank, gift slots by total, opt-in supporters wall, refund recalculates', async () => {
+    const from = { id: 555, username: 'player', language_code: 'ru' }
+    const before = (await client.sync(1)).maxServers!
+    await cloud.bot.handle(msg('/donate') as any)
+    const menu = lastCall('sendMessage')!.params
+    expect(menu.text).toMatch(/Поддержать BlockPilot[\s\S]*бесплатная/)
+    expect(menu.reply_markup.inline_keyboard.flat().map((b: any) => b.callback_data)).toEqual(['don:50', 'don:100', 'don:250', 'don:500', 'don:1000', 'menu:thanks'])
+
+    await cloud.bot.handle(cb('don:77') as any) // not an offered amount
+    const nInv = calls.filter((c) => c.method === 'sendInvoice').length
+    await cloud.bot.handle(cb('don:100') as any)
+    expect(calls.filter((c) => c.method === 'sendInvoice').length).toBe(nInv + 1)
+    const inv = lastCall('sendInvoice')!.params
+    expect(inv).toMatchObject({ currency: 'XTR', prices: [{ amount: 100 }] })
+    expect(inv.payload).toMatch(/^donate:555:100:/)
+    await cloud.bot.handle({ update_id: 20, pre_checkout_query: { id: 'pd1', from, currency: 'XTR', total_amount: 50, invoice_payload: inv.payload } } as any)
+    expect(lastCall('answerPreCheckoutQuery')!.params).toMatchObject({ ok: false })
+    await cloud.bot.handle({ update_id: 21, pre_checkout_query: { id: 'pd2', from, currency: 'XTR', total_amount: 100, invoice_payload: inv.payload } } as any)
+    expect(lastCall('answerPreCheckoutQuery')!.params).toMatchObject({ ok: true })
+
+    const paid = { update_id: 22, message: { message_id: 5, from, chat: { id: 555, type: 'private' }, successful_payment: { currency: 'XTR', total_amount: 100, invoice_payload: inv.payload, telegram_payment_charge_id: 'don-1' } } }
+    await cloud.bot.handle(paid as any)
+    await cloud.bot.handle(paid as any) // duplicate delivery
+    const thanks = [...calls].reverse().find((c) => c.method === 'sendMessage' && c.params.chat_id === 555)!.params
+    expect(thanks.text).toMatch(/Спасибо за поддержку[\s\S]*Друг проекта[\s\S]*В подарок: \+1/)
+    expect(cloud.svc.donatedStars(555)).toBe(100)
+    expect((await client.sync(1)).maxServers).toBe(before + 1)
+    expect(calls.some((c) => c.method === 'sendMessage' && c.params.chat_id === 999 && /Донат 100/.test(c.params.text))).toBe(true)
+
+    // the wall is opt-in: anonymous until the donor presses the button
+    await cloud.bot.handle(msg('/thanks') as any)
+    expect(lastCall('sendMessage')!.params.text).toMatch(/ещё 1 анонимных/)
+    await cloud.bot.handle(cb('wall:on') as any)
+    expect(lastCall('sendMessage')!.params.text).toMatch(/1\. 🌱 @player — 100 ⭐/)
+    await cloud.bot.handle(cb('wall:on', { id: 4242, username: 'nobody', language_code: 'ru' }) as any) // non-donors cannot appear
+    expect(cloud.svc.db.tgUser(4242)!.show_on_wall).toBe(0)
+
+    // refund takes the rank and the gift slot back
+    await cloud.bot.refund('don-1', 'test')
+    expect(cloud.svc.donatedStars(555)).toBe(0)
+    expect((await client.sync(1)).maxServers).toBe(before)
+  })
+
   it('bot long-polling picks up updates', async () => {
     const before = calls.filter((c) => c.method === 'sendMessage').length
     queue.push(msg('/status'))

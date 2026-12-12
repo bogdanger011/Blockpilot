@@ -37,7 +37,48 @@ export class Service {
   // ---------------- entitlements
 
   limitFor(install: InstallRow, tg?: TgUserRow): number {
-    return this.cfg.freeServers + install.bonus_servers + (tg?.extra_servers ?? 0) + (tg ? this.referralServersOf(tg.id) : 0)
+    return this.cfg.freeServers + install.bonus_servers + (tg?.extra_servers ?? 0) + (tg ? this.referralServersOf(tg.id) + this.donorServersOf(tg.id) : 0)
+  }
+
+  // ---------------- voluntary donations (stored as payments with pack_id 'donate' and 0 slots)
+
+  donatedStars(tgId: number): number {
+    return Number((this.db.sql.prepare(`SELECT COALESCE(SUM(stars), 0) n FROM payments WHERE tg_user_id = ? AND pack_id = 'donate' AND refunded_at IS NULL`).get(tgId) as { n: number }).n)
+  }
+
+  /** Thank-you slots for donations: the best tier reached by the total (refunds lower it again). */
+  donorServersOf(tgId: number): number {
+    const total = this.donatedStars(tgId)
+    let servers = 0
+    for (const r of this.cfg.donationRewards) if (total >= r.stars) servers = Math.max(servers, r.servers)
+    return servers
+  }
+
+  /** Idempotent, like recordPayment. */
+  recordDonation(chargeId: string, tgId: number, stars: number): boolean {
+    const res = this.db.sql
+      .prepare(`INSERT OR IGNORE INTO payments (charge_id, tg_user_id, pack_id, stars, servers, created_at) VALUES (?, ?, 'donate', ?, 0, ?)`)
+      .run(chargeId, tgId, stars, Date.now())
+    if (Number(res.changes) === 0) return false
+    this.db.audit(`tg:${tgId}`, 'donation', String(tgId), { chargeId, stars })
+    return true
+  }
+
+  setWall(tgId: number, on: boolean): void {
+    this.db.sql.prepare('UPDATE tg_users SET show_on_wall = ? WHERE id = ?').run(on ? 1 : 0, tgId)
+    this.db.audit(`tg:${tgId}`, on ? 'wall-on' : 'wall-off', String(tgId))
+  }
+
+  /** Supporters wall: donors who agreed to be listed, biggest total first; `hidden` counts the others. */
+  supporters(limit = 20): { rows: { id: number; first_name: string | null; username: string | null; stars: number }[]; hidden: number } {
+    const all = this.db.sql
+      .prepare(
+        `SELECT t.id, t.first_name, t.username, t.show_on_wall, SUM(p.stars) stars FROM payments p JOIN tg_users t ON t.id = p.tg_user_id
+         WHERE p.pack_id = 'donate' AND p.refunded_at IS NULL AND t.banned = 0 GROUP BY t.id ORDER BY stars DESC, MIN(p.created_at)`
+      )
+      .all() as { id: number; first_name: string | null; username: string | null; show_on_wall: number; stars: number }[]
+    const shown = all.filter((r) => r.show_on_wall)
+    return { rows: shown.slice(0, limit).map(({ show_on_wall: _, ...r }) => ({ ...r, stars: Number(r.stars) })), hidden: all.length - shown.length }
   }
 
   // ---------------- referral program
@@ -224,6 +265,8 @@ export class Service {
       payments: one('SELECT COUNT(*) n FROM payments WHERE refunded_at IS NULL'),
       referrals: one('SELECT COUNT(*) n FROM tg_users WHERE referral_qualified_at IS NOT NULL'),
       stars: one('SELECT COALESCE(SUM(stars), 0) n FROM payments WHERE refunded_at IS NULL'),
+      donations: one(`SELECT COUNT(*) n FROM payments WHERE pack_id = 'donate' AND refunded_at IS NULL`),
+      donatedStars: one(`SELECT COALESCE(SUM(stars), 0) n FROM payments WHERE pack_id = 'donate' AND refunded_at IS NULL`),
       servers: one('SELECT COALESCE(SUM(servers_count), 0) n FROM installs')
     }
   }
@@ -256,7 +299,9 @@ export class Service {
     for (const r of rows) {
       r.tg_referrals = r.tg_id ? this.referralCount(Number(r.tg_id)) : 0
       r.tg_ref_servers = r.tg_id ? this.referralServersOf(Number(r.tg_id)) : 0
-      r.max_servers = this.cfg.freeServers + Number(r.bonus_servers) + Number(r.tg_extra ?? 0) + Number(r.tg_ref_servers)
+      r.tg_donated = r.tg_id ? this.donatedStars(Number(r.tg_id)) : 0
+      r.tg_donor_servers = r.tg_id ? this.donorServersOf(Number(r.tg_id)) : 0
+      r.max_servers = this.cfg.freeServers + Number(r.bonus_servers) + Number(r.tg_extra ?? 0) + Number(r.tg_ref_servers) + Number(r.tg_donor_servers)
     }
     return { total, rows }
   }

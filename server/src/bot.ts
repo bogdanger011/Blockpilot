@@ -1,4 +1,5 @@
-// Telegram bot: links the app to a Telegram account and sells extra server slots for Telegram Stars (XTR).
+// Telegram bot: links the app to a Telegram account, sells extra server slots for Telegram Stars (XTR)
+// and takes voluntary donations (/donate) that come with a supporter rank, thank-you slots and the /thanks wall.
 // Follows the Stars rules: /terms must be accepted before buying, /paysupport answers payment questions,
 // pre-checkout queries are answered immediately, payments are idempotent (by telegram_payment_charge_id).
 import { randomBytes } from 'node:crypto'
@@ -9,6 +10,16 @@ import { esc, type TelegramApi, type TgUpdate, type TgUser } from './telegram'
 type Lang = 'ru' | 'en'
 const langOf = (u?: TgUser): Lang => (/^(ru|uk|be|kk)/.test(u?.language_code ?? '') ? 'ru' : 'en')
 const L = (lang: Lang, ru: string, en: string) => (lang === 'ru' ? ru : en)
+
+/** Supporter ranks by the total donated (Stars), highest first. */
+const RANKS = [
+  { stars: 1000, emoji: '👑', ru: 'Меценат', en: 'Patron' },
+  { stars: 500, emoji: '💎', ru: 'Спонсор', en: 'Sponsor' },
+  { stars: 250, emoji: '⭐', ru: 'Сторонник', en: 'Supporter' },
+  { stars: 1, emoji: '🌱', ru: 'Друг проекта', en: 'Friend of the project' }
+]
+const rankOf = (total: number) => RANKS.find((r) => total >= r.stars)
+const rankName = (r: (typeof RANKS)[number], lang: Lang) => `${r.emoji} ${L(lang, r.ru, r.en)}`
 
 export class Bot {
   private offset = 0
@@ -75,6 +86,10 @@ export class Bot {
         return this.onStart(m.from, m.chat.id, arg)
       case '/buy':
         return this.showPacks(m.from, m.chat.id)
+      case '/donate':
+        return this.donateMenu(m.from, m.chat.id)
+      case '/thanks':
+        return this.thanks(m.from, m.chat.id)
       case '/invite':
       case '/ref':
         return this.invite(m.from, m.chat.id)
@@ -95,6 +110,10 @@ export class Bot {
     return this.svc.db.upsertTgUser(from.id, from.username ?? null, from.first_name ?? null)
   }
 
+  private get donationsOn(): boolean {
+    return this.svc.cfg.donations.length > 0
+  }
+
   private get referralOn(): boolean {
     return this.svc.cfg.referralInvites > 0 && this.svc.cfg.referralServers > 0
   }
@@ -103,18 +122,24 @@ export class Bot {
     const u = this.svc.db.tgUser(tgId)!
     const installs = this.svc.installsOf(tgId)
     const ref = this.svc.referralServersOf(tgId)
-    const limit = this.svc.cfg.freeServers + u.extra_servers + ref
+    const don = this.svc.donorServersOf(tgId)
+    const limit = this.svc.cfg.freeServers + u.extra_servers + ref + don
     const refPart = ref ? L(lang, ` + за друзей ${ref}`, ` + referrals ${ref}`) : ''
-    return L(
-      lang,
-      `Лимит серверов: <b>${limit}</b> (бесплатно ${this.svc.cfg.freeServers} + куплено ${u.extra_servers}${refPart}). Привязано установок: ${installs.length}.`,
-      `Server limit: <b>${limit}</b> (free ${this.svc.cfg.freeServers} + purchased ${u.extra_servers}${refPart}). Linked installs: ${installs.length}.`
+    const donPart = don ? L(lang, ` + за поддержку ${don}`, ` + supporter gift ${don}`) : ''
+    const rank = rankOf(this.svc.donatedStars(tgId))
+    return (
+      L(
+        lang,
+        `Лимит серверов: <b>${limit}</b> (бесплатно ${this.svc.cfg.freeServers} + куплено ${u.extra_servers}${refPart}${donPart}). Привязано установок: ${installs.length}.`,
+        `Server limit: <b>${limit}</b> (free ${this.svc.cfg.freeServers} + purchased ${u.extra_servers}${refPart}${donPart}). Linked installs: ${installs.length}.`
+      ) + (rank ? L(lang, `\nВаше звание: <b>${rankName(rank, lang)}</b>`, `\nYour rank: <b>${rankName(rank, lang)}</b>`) : '')
     )
   }
 
   private buyKeyboard(lang: Lang) {
     const rows = [[{ text: L(lang, '⭐ Увеличить лимит', '⭐ Increase limit'), callback_data: 'menu:buy' }]]
     if (this.referralOn) rows.push([{ text: L(lang, '👥 Пригласить друзей', '👥 Invite friends'), callback_data: 'menu:invite' }])
+    if (this.donationsOn) rows.push([{ text: L(lang, '💚 Поддержать проект', '💚 Support the project'), callback_data: 'menu:donate' }])
     return { inline_keyboard: rows }
   }
 
@@ -132,6 +157,7 @@ export class Bot {
     const tgu = this.user(from)
     if (code === 'buy') return this.showPacks(from, chatId)
     if (code === 'invite') return this.invite(from, chatId)
+    if (code === 'donate') return this.donateMenu(from, chatId)
     const ref = /^ref_(\d{1,15})$/.exec(code)
     if (ref) {
       const invited = this.svc.attachReferral(tgu.id, Number(ref[1]), isNew)
@@ -165,9 +191,11 @@ export class Bot {
         lang,
         `👋 Это бот <b>BlockPilot</b> — менеджера серверов Minecraft.\n\n1. В приложении откройте <b>Настройки → Аккаунт → Привязать Telegram</b>.\n2. Здесь можно увеличить лимит серверов за ⭐ Telegram Stars: /buy` +
           (this.referralOn ? `\n3. Или бесплатно: ${this.referralRule(lang)} — /invite` : '') +
+          (this.donationsOn ? `\n\n💚 BlockPilot бесплатный. Если он вам помог — поддержите проект: /donate` : '') +
           `\n\n/status — ваш лимит · /terms — условия · /paysupport — помощь с оплатой`,
         `👋 This is the <b>BlockPilot</b> bot — a Minecraft server manager.\n\n1. In the app open <b>Settings → Account → Link Telegram</b>.\n2. Increase your server limit with ⭐ Telegram Stars: /buy` +
           (this.referralOn ? `\n3. Or for free: ${this.referralRule(lang)} — /invite` : '') +
+          (this.donationsOn ? `\n\n💚 BlockPilot is free. If it helped you, support the project: /donate` : '') +
           `\n\n/status — your limit · /terms — terms · /paysupport — payment help`
       ),
       { reply_markup: this.startKeyboard(from, lang) }
@@ -187,18 +215,79 @@ export class Bot {
   private termsText(lang: Lang): string {
     return L(
       lang,
-      `<b>Условия покупки</b>\n\n• Покупка увеличивает лимит серверов в BlockPilot для всех установок, привязанных к этому Telegram-аккаунту.\n• Это цифровая услуга, оплата только в Telegram Stars.\n• Слоты действуют бессрочно, пока работает сервис. Администратор может заблокировать аккаунт за нарушения (мошенничество, злоупотребление возвратами).\n• Вопросы по оплате и возвратам: /paysupport. Возврат возможен по обоснованному запросу.\n• BlockPilot — неофициальное приложение, не связанное с Mojang и Microsoft.`,
-      `<b>Terms of purchase</b>\n\n• A purchase increases the BlockPilot server limit for every install linked to this Telegram account.\n• This is a digital service paid only in Telegram Stars.\n• Slots do not expire while the service runs. The administrator may ban accounts for abuse (fraud, refund abuse).\n• Payment questions and refunds: /paysupport. Refunds are possible on a reasonable request.\n• BlockPilot is an unofficial app, not affiliated with Mojang or Microsoft.`
+      `<b>Условия покупки</b>\n\n• Покупка увеличивает лимит серверов в BlockPilot для всех установок, привязанных к этому Telegram-аккаунту.\n• Это цифровая услуга, оплата только в Telegram Stars.\n• Слоты действуют бессрочно, пока работает сервис. Администратор может заблокировать аккаунт за нарушения (мошенничество, злоупотребление возвратами).\n• Пожертвования (/donate) добровольны: основные функции BlockPilot бесплатны и от них не зависят. Звание, подарочные слоты и место на стене спонсоров — благодарность, а не товар; при возврате пожертвования они пересчитываются.\n• Вопросы по оплате и возвратам: /paysupport. Возврат возможен по обоснованному запросу.\n• BlockPilot — неофициальное приложение, не связанное с Mojang и Microsoft.`,
+      `<b>Terms of purchase</b>\n\n• A purchase increases the BlockPilot server limit for every install linked to this Telegram account.\n• This is a digital service paid only in Telegram Stars.\n• Slots do not expire while the service runs. The administrator may ban accounts for abuse (fraud, refund abuse).\n• Donations (/donate) are voluntary: the core of BlockPilot is free and does not depend on them. The rank, gift slots and the supporters wall are a thank-you, not a product; they are recalculated if a donation is refunded.\n• Payment questions and refunds: /paysupport. Refunds are possible on a reasonable request.\n• BlockPilot is an unofficial app, not affiliated with Mojang or Microsoft.`
     )
   }
 
-  private async terms(from: TgUser, chatId: number, askAccept: boolean): Promise<void> {
+  private async terms(from: TgUser, chatId: number, askAccept: boolean, next: 'buy' | 'donate' = 'buy'): Promise<void> {
     const lang = langOf(from)
     const tgu = this.user(from)
     const accepted = !!tgu.terms_accepted_at
     await this.tg.send(chatId, this.termsText(lang), {
-      reply_markup: askAccept || !accepted ? { inline_keyboard: [[{ text: L(lang, '✅ Принимаю условия', '✅ I accept the terms'), callback_data: 'terms:accept' }]] } : undefined
+      reply_markup:
+        askAccept || !accepted ? { inline_keyboard: [[{ text: L(lang, '✅ Принимаю условия', '✅ I accept the terms'), callback_data: next === 'donate' ? 'terms:accept:donate' : 'terms:accept' }]] } : undefined
     })
+  }
+
+  private rewardsText(lang: Lang): string {
+    const r = this.svc.cfg.donationRewards
+    if (!r.length) return ''
+    return L(
+      lang,
+      `🎁 В благодарность — серверы в подарок (по сумме всех ваших донатов): ${r.map((x) => `от ${x.stars} ⭐ → +${x.servers}`).join(', ')}.`,
+      `🎁 As a thank-you — gift servers (by the total of your donations): ${r.map((x) => `${x.stars} ⭐+ → +${x.servers}`).join(', ')}.`
+    )
+  }
+
+  private async donateMenu(from: TgUser, chatId: number): Promise<void> {
+    const lang = langOf(from)
+    if (!this.donationsOn) return this.help(from, chatId)
+    const tgu = this.user(from)
+    if (tgu.banned) return void (await this.tg.send(chatId, L(lang, '⛔ Аккаунт заблокирован.', '⛔ This account is banned.')))
+    if (!tgu.terms_accepted_at) return this.terms(from, chatId, true, 'donate')
+    const total = this.svc.donatedStars(tgu.id)
+    const rank = rankOf(total)
+    const ranks = [...RANKS].reverse().map((r) => `${r.emoji} ${L(lang, r.ru, r.en)} — ${r.stars === 1 ? L(lang, 'любой донат', 'any donation') : L(lang, `от ${r.stars} ⭐`, `${r.stars} ⭐+`)}`)
+    const amounts = this.svc.cfg.donations.map((n) => ({ text: `${n} ⭐`, callback_data: `don:${n}` }))
+    const rows: { text: string; callback_data: string }[][] = []
+    for (let i = 0; i < amounts.length; i += 3) rows.push(amounts.slice(i, i + 3))
+    rows.push([{ text: L(lang, '🏆 Стена спонсоров', '🏆 Supporters wall'), callback_data: 'menu:thanks' }])
+    await this.tg.send(
+      chatId,
+      L(
+        lang,
+        `💚 <b>Поддержать BlockPilot</b>\n\nПрограмма бесплатная и останется такой: все функции работают без оплаты. Донат — добровольная помощь на развитие, сервер для облака и новые фичи.\n\n` +
+          `${this.rewardsText(lang)}\n\n<b>Звания</b> (видны в /status и на стене спонсоров /thanks):\n${ranks.join('\n')}\n\n` +
+          (total ? `Вы уже поддержали проект на <b>${total} ⭐</b>${rank ? ` — ${rankName(rank, lang)}` : ''}. Спасибо!\n\n` : '') +
+          `Выберите сумму:`,
+        `💚 <b>Support BlockPilot</b>\n\nThe app is free and will stay free: every feature works without paying. A donation is voluntary help for development, the cloud server and new features.\n\n` +
+          `${this.rewardsText(lang)}\n\n<b>Ranks</b> (shown in /status and on the supporters wall /thanks):\n${ranks.join('\n')}\n\n` +
+          (total ? `You have already supported the project with <b>${total} ⭐</b>${rank ? ` — ${rankName(rank, lang)}` : ''}. Thank you!\n\n` : '') +
+          `Choose an amount:`
+      ),
+      { reply_markup: { inline_keyboard: rows } }
+    )
+  }
+
+  private async thanks(from: TgUser, chatId: number): Promise<void> {
+    const lang = langOf(from)
+    const tgu = this.user(from)
+    const { rows, hidden } = this.svc.supporters(20)
+    const name = (r: { first_name: string | null; username: string | null }) => esc(r.first_name || (r.username ? '@' + r.username : L(lang, 'Игрок', 'Player')))
+    const lines = rows.map((r, i) => `${i + 1}. ${rankOf(r.stars)?.emoji ?? '🌱'} ${name(r)} — ${r.stars} ⭐`)
+    const mine = this.svc.donatedStars(tgu.id)
+    const kb: { text: string; callback_data: string }[][] = []
+    if (mine) kb.push([tgu.show_on_wall ? { text: L(lang, '🙈 Убрать меня со стены', '🙈 Hide me from the wall'), callback_data: 'wall:off' } : { text: L(lang, '🏆 Показать меня на стене', '🏆 Show me on the wall'), callback_data: 'wall:on' }])
+    if (this.donationsOn) kb.push([{ text: L(lang, '💚 Поддержать проект', '💚 Support the project'), callback_data: 'menu:donate' }])
+    await this.tg.send(
+      chatId,
+      L(lang, '🏆 <b>Стена спонсоров BlockPilot</b>\n\n', '🏆 <b>BlockPilot supporters wall</b>\n\n') +
+        (lines.length ? lines.join('\n') : L(lang, 'Пока пусто — станьте первым! /donate', 'Empty so far — be the first! /donate')) +
+        (hidden ? L(lang, `\n\n…и ещё ${hidden} анонимных спонсоров. Спасибо всем!`, `\n\n…and ${hidden} anonymous supporters. Thank you all!`) : '') +
+        (mine && !tgu.show_on_wall ? L(lang, '\n\nВы на стене не показаны: имя появится, только если вы сами нажмёте кнопку ниже.', '\n\nYou are not shown: your name appears only if you press the button below.') : ''),
+      { reply_markup: kb.length ? { inline_keyboard: kb } : undefined }
+    )
   }
 
   private async showPacks(from: TgUser, chatId: number): Promise<void> {
@@ -277,7 +366,7 @@ export class Bot {
     const s = this.svc.stats()
     await this.tg.send(
       chatId,
-      `📊 Установок: ${s.installs} (активны за сутки: ${s.active24h}, за неделю: ${s.active7d})\nПривязано к Telegram: ${s.linked} · Забанено: ${s.banned}\nПлатежей: ${s.payments} · Звёзд: ${s.stars} ⭐ · Приглашено друзей: ${s.referrals}\nАдминка: ${esc(this.svc.cfg.publicUrl)}/admin`,
+      `📊 Установок: ${s.installs} (активны за сутки: ${s.active24h}, за неделю: ${s.active7d})\nПривязано к Telegram: ${s.linked} · Забанено: ${s.banned}\nПлатежей: ${s.payments} · Звёзд: ${s.stars} ⭐ (из них донатов ${s.donations} на ${s.donatedStars} ⭐) · Приглашено друзей: ${s.referrals}\nАдминка: ${esc(this.svc.cfg.publicUrl)}/admin`,
       { reply_markup: { inline_keyboard: [[{ text: '🛠 Админ-панель', callback_data: 'adm:menu' }]] } }
     )
   }
@@ -296,11 +385,33 @@ export class Bot {
     if (data.startsWith('adm:')) return this.admin.callback(q.from, chatId, q.message?.message_id, data)
     if (data === 'menu:buy') return this.showPacks(q.from, chatId)
     if (data === 'menu:invite') return this.invite(q.from, chatId)
-    if (data === 'terms:accept') {
+    if (data === 'menu:donate') return this.donateMenu(q.from, chatId)
+    if (data === 'menu:thanks') return this.thanks(q.from, chatId)
+    if (data === 'wall:on' || data === 'wall:off') {
+      this.user(q.from)
+      if (this.svc.donatedStars(q.from.id) > 0) this.svc.setWall(q.from.id, data === 'wall:on')
+      return this.thanks(q.from, chatId)
+    }
+    if (data === 'terms:accept' || data === 'terms:accept:donate') {
       this.user(q.from)
       this.svc.db.sql.prepare('UPDATE tg_users SET terms_accepted_at = ? WHERE id = ?').run(Date.now(), q.from.id)
       this.svc.db.audit(`tg:${q.from.id}`, 'accept-terms', String(q.from.id))
-      return this.showPacks(q.from, chatId)
+      return data === 'terms:accept:donate' ? this.donateMenu(q.from, chatId) : this.showPacks(q.from, chatId)
+    }
+    if (data.startsWith('don:')) {
+      const stars = Number(data.slice(4))
+      const tgu = this.user(q.from)
+      if (!this.svc.cfg.donations.includes(stars) || tgu.banned) return
+      if (!tgu.terms_accepted_at) return this.terms(q.from, chatId, true, 'donate')
+      await this.tg.call('sendInvoice', {
+        chat_id: chatId,
+        title: L(lang, `Поддержка BlockPilot — ${stars} ⭐`, `Support BlockPilot — ${stars} ⭐`),
+        description: L(lang, 'Добровольное пожертвование на развитие BlockPilot. Программа остаётся бесплатной. Спасибо!', 'A voluntary donation for BlockPilot development. The app stays free. Thank you!'),
+        payload: `donate:${q.from.id}:${stars}:${randomBytes(6).toString('hex')}`,
+        currency: 'XTR',
+        prices: [{ label: L(lang, 'Пожертвование', 'Donation'), amount: stars }]
+      })
+      return
     }
     if (data.startsWith('buy:')) {
       const pack = this.svc.pack(data.slice(4))
@@ -321,10 +432,19 @@ export class Bot {
   /** Must be answered within 10 seconds. */
   private async onPreCheckout(q: NonNullable<TgUpdate['pre_checkout_query']>): Promise<void> {
     const lang = langOf(q.from)
-    const [packId, tgId] = q.invoice_payload.split(':')
-    const pack = this.svc.pack(packId)
+    const [packId, tgId, amount] = q.invoice_payload.split(':')
     const tgu = this.svc.db.tgUser(q.from.id)
     let error = ''
+    if (packId === 'donate') {
+      const stars = Number(amount)
+      if (Number(tgId) !== q.from.id || !this.svc.cfg.donations.includes(stars)) error = L(lang, 'Счёт недействителен, откройте /donate ещё раз', 'Invalid invoice, open /donate again')
+      else if (q.currency !== 'XTR' || q.total_amount !== stars) error = L(lang, 'Сумма не совпадает, откройте /donate ещё раз', 'The amount does not match, open /donate again')
+      else if (!tgu || tgu.banned) error = L(lang, 'Аккаунт заблокирован.', 'This account is banned.')
+      else if (!tgu.terms_accepted_at) error = L(lang, 'Сначала примите условия: /terms', 'Accept the terms first: /terms')
+      await this.tg.call('answerPreCheckoutQuery', error ? { pre_checkout_query_id: q.id, ok: false, error_message: error } : { pre_checkout_query_id: q.id, ok: true })
+      return
+    }
+    const pack = this.svc.pack(packId)
     if (!pack || Number(tgId) !== q.from.id) error = L(lang, 'Счёт недействителен, запросите новый: /buy', 'Invalid invoice, request a new one: /buy')
     else if (q.currency !== 'XTR' || q.total_amount !== pack.stars) error = L(lang, 'Цена изменилась, запросите новый счёт: /buy', 'The price changed, request a new invoice: /buy')
     else if (!tgu || tgu.banned) error = L(lang, 'Аккаунт заблокирован.', 'This account is banned.')
@@ -335,6 +455,7 @@ export class Bot {
   private async onPaid(from: TgUser, chatId: number, p: NonNullable<NonNullable<TgUpdate['message']>['successful_payment']>): Promise<void> {
     const lang = langOf(from)
     const [packId, tgId] = p.invoice_payload.split(':')
+    if (packId === 'donate') return this.onDonated(from, chatId, p)
     const pack = this.svc.pack(packId)
     if (!pack || Number(tgId) !== from.id || p.currency !== 'XTR') {
       await this.notifyAdmins(`⚠️ Неожиданный платёж ${esc(p.telegram_payment_charge_id)} от ${from.id}: ${esc(p.invoice_payload)}`)
@@ -350,6 +471,34 @@ export class Bot {
         L(lang, '\n\nПриложение обновит лимит в течение нескольких минут (или нажмите «Обновить» в Настройки → Аккаунт).', '\n\nThe app picks up the new limit within minutes (or press “Refresh” in Settings → Account).')
     )
     await this.notifyAdmins(`⭐ Платёж ${p.total_amount} ⭐ от ${esc(from.username ? '@' + from.username : String(from.id))}: +${pack.servers} серв.`)
+  }
+
+  private async onDonated(from: TgUser, chatId: number, p: NonNullable<NonNullable<TgUpdate['message']>['successful_payment']>): Promise<void> {
+    const lang = langOf(from)
+    const tgId = Number(p.invoice_payload.split(':')[1])
+    if (tgId !== from.id || p.currency !== 'XTR' || !(p.total_amount > 0)) {
+      await this.notifyAdmins(`⚠️ Неожиданный донат ${esc(p.telegram_payment_charge_id)} от ${from.id}: ${esc(p.invoice_payload)}`)
+      return
+    }
+    const tgu = this.user(from)
+    const before = this.svc.donatedStars(from.id)
+    const slotsBefore = this.svc.donorServersOf(from.id)
+    if (!this.svc.recordDonation(p.telegram_payment_charge_id, from.id, p.total_amount)) return
+    const total = this.svc.donatedStars(from.id)
+    const rank = rankOf(total)
+    const newRank = rank && rank !== rankOf(before)
+    const gift = this.svc.donorServersOf(from.id) - slotsBefore
+    const next = RANKS.filter((r) => r.stars > total).pop()
+    const lines = [
+      L(lang, `💚 Спасибо за поддержку! Получено ${p.total_amount} ⭐, всего от вас — ${total} ⭐.`, `💚 Thank you for the support! Received ${p.total_amount} ⭐, ${total} ⭐ from you in total.`),
+      newRank ? L(lang, `🏅 Новое звание: <b>${rankName(rank, lang)}</b>`, `🏅 New rank: <b>${rankName(rank, lang)}</b>`) : '',
+      gift > 0 ? L(lang, `🎁 В подарок: +${gift} к лимиту серверов.\n`, `🎁 Gift: +${gift} to your server limit.\n`) + this.limitText(from.id, lang) : '',
+      next ? L(lang, `До звания ${rankName(next, lang)} — ещё ${next.stars - total} ⭐.`, `${next.stars - total} ⭐ more to ${rankName(next, lang)}.`) : ''
+    ].filter(Boolean)
+    await this.tg.send(chatId, lines.join('\n\n'), {
+      reply_markup: tgu.show_on_wall ? undefined : { inline_keyboard: [[{ text: L(lang, '🏆 Показать меня на стене спонсоров', '🏆 Show me on the supporters wall'), callback_data: 'wall:on' }]] }
+    })
+    await this.notifyAdmins(`💚 Донат ${p.total_amount} ⭐ от ${esc(from.username ? '@' + from.username : String(from.id))} (всего ${total} ⭐)`)
   }
 
   /** Used by the admin panel. */

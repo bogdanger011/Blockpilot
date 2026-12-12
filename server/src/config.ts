@@ -9,6 +9,12 @@ export interface Pack {
   stars: number
 }
 
+/** Voluntary donation bonus: once a user's donations reach `stars` in total, they get `servers` extra slots (the best matching tier, not the sum). */
+export interface DonationReward {
+  stars: number
+  servers: number
+}
+
 export interface Config {
   port: number
   host: string
@@ -17,6 +23,9 @@ export interface Config {
   trustProxy: boolean
   freeServers: number
   packs: Pack[]
+  /** Donation amounts offered in the bot (Telegram Stars). Empty = donations off. */
+  donations: number[]
+  donationRewards: DonationReward[]
   /** Referral program: every `referralInvites` qualified invites give `referralServers` slots (0 = off). */
   referralInvites: number
   referralServers: number
@@ -50,9 +59,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (env.PACKS) {
     packs = JSON.parse(env.PACKS)
     for (const p of packs) {
-      if (!/^[a-z0-9_-]{1,16}$/i.test(p.id) || !Number.isInteger(p.servers) || p.servers < 1 || !Number.isInteger(p.stars) || p.stars < 1) throw new Error(`Invalid pack: ${JSON.stringify(p)}`)
+      if (p.id === 'donate' || !/^[a-z0-9_-]{1,16}$/i.test(p.id) || !Number.isInteger(p.servers) || p.servers < 1 || !Number.isInteger(p.stars) || p.stars < 1) throw new Error(`Invalid pack: ${JSON.stringify(p)}`)
     }
   }
+  const donations = (env.DONATIONS ?? '50,100,250,500,1000')
+    .split(',')
+    .map((s) => Number(s.trim()))
+    .filter((n) => Number.isInteger(n) && n >= 1 && n <= 10_000)
+  const donationRewards = (env.DONATION_REWARDS ?? '100:1,500:3,1000:5')
+    .split(',')
+    .map((s) => s.trim().split(':').map(Number))
+    .filter(([stars, servers]) => Number.isInteger(stars) && stars > 0 && Number.isInteger(servers) && servers > 0)
+    .map(([stars, servers]) => ({ stars, servers }))
+    .sort((a, b) => a.stars - b.stars)
   return {
     port: Number(env.PORT || 8787),
     host: env.HOST || '0.0.0.0',
@@ -63,6 +82,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     referralInvites: Math.max(0, Math.floor(Number(env.REFERRAL_INVITES ?? 2)) || 0),
     referralServers: Math.max(0, Math.floor(Number(env.REFERRAL_SERVERS ?? 1)) || 0),
     packs,
+    donations,
+    donationRewards,
     adminPassword,
     sessionSecret: env.SESSION_SECRET ? Buffer.from(env.SESSION_SECRET) : loadSecret(dataDir),
     botToken: env.BOT_TOKEN || '',

@@ -31,6 +31,8 @@ export interface TgUserRow {
   referred_by: number | null
   /** When the invite counted: the invited user linked a fresh BlockPilot install. */
   referral_qualified_at: number | null
+  /** 1 = the user agreed to be listed on the supporters wall (/thanks). */
+  show_on_wall: number
 }
 
 export interface PaymentRow {
@@ -95,6 +97,7 @@ export class Db {
     const cols = new Set((this.sql.prepare('PRAGMA table_info(tg_users)').all() as { name: string }[]).map((c) => c.name))
     if (!cols.has('referred_by')) this.sql.exec('ALTER TABLE tg_users ADD COLUMN referred_by INTEGER')
     if (!cols.has('referral_qualified_at')) this.sql.exec('ALTER TABLE tg_users ADD COLUMN referral_qualified_at INTEGER')
+    if (!cols.has('show_on_wall')) this.sql.exec('ALTER TABLE tg_users ADD COLUMN show_on_wall INTEGER NOT NULL DEFAULT 0')
     this.sql.exec('CREATE INDEX IF NOT EXISTS tg_users_ref ON tg_users(referred_by)')
   }
 

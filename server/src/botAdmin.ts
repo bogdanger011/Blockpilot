@@ -229,7 +229,7 @@ export class BotAdmin {
         `Пользователей Telegram: ${s.tgUsers} (новых за неделю: ${newUsers})`,
         `Приглашено друзей (засчитано): ${s.referrals}`,
         '',
-        `💰 Платежей: ${s.payments} · всего ${s.stars} ⭐`,
+        `💰 Платежей: ${s.payments} · всего ${s.stars} ⭐ (донатов ${s.donations} на ${s.donatedStars} ⭐)`,
         `За 7 дней: ${stars7} ⭐ · за 30 дней: ${stars30} ⭐ · возвратов: ${refunds}`,
         '',
         `Версии (активные за неделю): ${versions.map((r) => `${esc(r.v)} — ${r.n}`).join(', ') || '—'}`,
@@ -292,15 +292,17 @@ export class BotAdmin {
     if (!u) return this.show(chatId, msgId, 'Пользователь не найден.', [this.back()])
     const installs = this.svc.installsOf(u.id)
     const ref = this.svc.referralServersOf(u.id)
-    const limit = this.svc.cfg.freeServers + u.extra_servers + ref
+    const don = this.svc.donorServersOf(u.id)
+    const donated = this.svc.donatedStars(u.id)
+    const limit = this.svc.cfg.freeServers + u.extra_servers + ref + don
     const pays = this.svc.db.sql.prepare('SELECT COUNT(*) n, COALESCE(SUM(stars), 0) s FROM payments WHERE tg_user_id = ? AND refunded_at IS NULL').get(u.id) as { n: number; s: number }
     const lines = [
       `👤 <b>${who(u)}</b>${u.username && u.first_name ? ` (${esc(u.first_name)})` : ''} · ID <code>${u.id}</code>`,
       u.banned ? `⛔ <b>Забанен</b>: ${esc(u.ban_reason ?? '')}` : '✅ Активен',
       `С нами с ${fmtDate(u.created_at)} · условия ${u.terms_accepted_at ? 'приняты' : 'не приняты'}`,
       '',
-      `Лимит: <b>${limit}</b> = бесплатно ${this.svc.cfg.freeServers} + куплено ${u.extra_servers} + за друзей ${ref}`,
-      `Платежей: ${pays.n} на ${pays.s} ⭐`,
+      `Лимит: <b>${limit}</b> = бесплатно ${this.svc.cfg.freeServers} + куплено ${u.extra_servers} + за друзей ${ref} + за донаты ${don}`,
+      `Платежей: ${pays.n} на ${pays.s} ⭐ · из них донатов на ${donated} ⭐${u.show_on_wall ? ' · на стене спонсоров' : ''}`,
       `Друзей засчитано: ${this.svc.referralCount(u.id)}, ждут привязки: ${this.svc.referralPending(u.id)}${u.referred_by ? ` · пригласил: ${this.userName(u.referred_by)}` : ''}`,
       '',
       installs.length ? `Установки (${installs.length}):` : 'Установок не привязано.',
@@ -327,7 +329,7 @@ export class BotAdmin {
       tgId ? `💳 <b>Платежи ${this.userName(tgId)}</b>` : '💳 <b>Последние платежи</b>',
       '',
       ...(rows.length
-        ? rows.map((p) => `${p.refunded_at ? '↩️' : '⭐'} ${fmtDate(p.created_at)} · ${p.stars} ⭐ · +${p.servers} · ${this.userName(p.tg_user_id)}${p.refunded_at ? ' · возвращён' : ''}`)
+        ? rows.map((p) => `${p.refunded_at ? '↩️' : p.pack_id === 'donate' ? '💚' : '⭐'} ${fmtDate(p.created_at)} · ${p.stars} ⭐ · ${p.pack_id === 'donate' ? 'донат' : `+${p.servers}`} · ${this.userName(p.tg_user_id)}${p.refunded_at ? ' · возвращён' : ''}`)
         : ['Платежей пока нет.'])
     ].join('\n')
     const kb: Kb = rows.filter((p) => !p.refunded_at).map((p) => [{ text: `↩️ Вернуть ${p.stars} ⭐ (${fmtDate(p.created_at).slice(5)})`, callback_data: `adm:rf:${p.rid}` }])
@@ -343,7 +345,8 @@ export class BotAdmin {
     const p = this.payment(rid)
     if (!p) return this.show(chatId, msgId, 'Платёж не найден.', [this.back()])
     if (p.refunded_at) return this.show(chatId, msgId, 'Этот платёж уже возвращён.', [this.back()])
-    await this.show(chatId, msgId, `↩️ Вернуть <b>${p.stars} ⭐</b> пользователю ${this.userName(p.tg_user_id)}?\nЕго купленные слоты уменьшатся на ${p.servers}. Отменить возврат нельзя.`, [
+    const effect = p.pack_id === 'donate' ? 'Это донат: звание и подарочные слоты пересчитаются.' : `Его купленные слоты уменьшатся на ${p.servers}.`
+    await this.show(chatId, msgId, `↩️ Вернуть <b>${p.stars} ⭐</b> пользователю ${this.userName(p.tg_user_id)}?\n${effect} Отменить возврат нельзя.`, [
       [{ text: `↩️ Да, вернуть ${p.stars} ⭐`, callback_data: `adm:rfok:${rid}` }],
       [{ text: '✖️ Отмена', callback_data: `adm:pays:${p.tg_user_id}` }]
     ])
