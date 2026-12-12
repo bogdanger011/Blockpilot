@@ -7,7 +7,7 @@
 // owner account «owner» (signing in with the password alone keeps working), its sessions stay valid,
 // and the original file is kept as a backup.
 import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto'
-import { chmodSync, copyFileSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import {
   OWNER_ONLY,
   PERMISSIONS,
@@ -99,15 +99,25 @@ export function verifyPassword(password: string, stored: string): boolean {
 
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'
 
-/** Readable but strong: 4 groups of 5 letters/digits without look-alikes (~100 bits). */
-export function generatePassword(): string {
-  const chars = [...randomBytes(20)].map((b) => ALPHABET[b % ALPHABET.length])
+/** 4 groups of 5 letters/digits without look-alikes (~99 bits), every symbol equally likely. */
+function randomGroups(): string {
+  const chars: string[] = []
+  // rejection sampling: bytes ≥ 248 (8 × 31) are skipped, so the remainder is unbiased
+  while (chars.length < 20) for (const b of randomBytes(32)) if (b < 248 && chars.length < 20) chars.push(ALPHABET[b % ALPHABET.length])
   return [0, 5, 10, 15].map((i) => chars.slice(i, i + 5).join('')).join('-')
 }
 
-/** An invitation code to send in a messenger: BP-XXXXX-XXXXX-XXXXX-XXXXX (~100 bits, single use). */
+/** Readable but strong: 4 groups of 5 letters/digits without look-alikes (~99 bits). */
+export function generatePassword(): string {
+  return randomGroups()
+}
+
+/**
+ * An invitation code to send in a messenger: BP-XXXXX-XXXXX-XXXXX-XXXXX (~99 random bits, single use).
+ * Stored as SHA-256: a random 99-bit secret needs no slow hash, unlike a password people choose.
+ */
 export function generateInviteCode(): string {
-  return 'BP-' + generatePassword().toUpperCase()
+  return 'BP-' + randomGroups().toUpperCase()
 }
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
@@ -151,10 +161,17 @@ export class Auth {
 
   /** `--reset-password` in another process rewrites the file: pick it up. */
   private reload(): void {
-    if (!existsSync(this.file)) return
-    const m = statSync(this.file).mtimeMs
-    if (m === this.mtime) return
-    const raw = JSON.parse(readFileSync(this.file, 'utf8')) as Partial<AuthFileV2> & Partial<AuthFileV1>
+    // one read of the file: no check-then-use window
+    let text: string
+    let m: number
+    try {
+      m = statSync(this.file).mtimeMs
+      if (m === this.mtime) return
+      text = readFileSync(this.file, 'utf8')
+    } catch {
+      return // not created yet
+    }
+    const raw = JSON.parse(text) as Partial<AuthFileV2> & Partial<AuthFileV1>
     if (raw.version === 2) {
       this.data = { version: 2, primaryOwnerId: raw.primaryOwnerId, users: raw.users ?? [], invites: raw.invites ?? [], sessions: raw.sessions ?? [] }
       this.mtime = m
