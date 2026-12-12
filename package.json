@@ -1,7 +1,7 @@
 {
   "name": "blockpilot",
   "productName": "BlockPilot",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "description": "BlockPilot — desktop control panel for local Minecraft servers",
   "main": "./out/main/index.js",
   "author": "BlockPilot",
