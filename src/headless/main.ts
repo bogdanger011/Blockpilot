@@ -22,6 +22,7 @@ import { Logger } from '../main/core/Logger'
 import { CloudClient } from '../main/core/CloudClient'
 import type { CraftEvents, ServerRuntimeState, UpdateStatus } from '@shared/types'
 import { getLanguage } from '@shared/i18n'
+import { installFatalHandlers } from '../main/fatal'
 import { Auth, generatePassword } from './auth'
 import { WebHost, isLoopback, startWebServer } from './webServer'
 
@@ -172,11 +173,28 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   }
 
   const logger = new Logger(join(args.data, 'logs'))
-  process.on('uncaughtException', (err) => logger.error('Uncaught exception', err))
-  process.on('unhandledRejection', (err) => logger.error('Unhandled rejection', err))
+  let core: CraftCore | null = null
+  let server: import('node:http').Server | null = null
+  let shuttingDown = false
+  // one shutdown for signals and fatal errors: servers stop (worlds saved), then the process exits;
+  // an uncaught exception exits with code 1 so systemd restarts the service (Restart=on-failure)
+  const guard = installFatalHandlers({
+    log: {
+      error: (m, e) => {
+        logger.error(m, e)
+        console.error(m, e instanceof Error ? e.message : (e ?? ''))
+      }
+    },
+    shutdown: async () => {
+      shuttingDown = true
+      server?.close()
+      await core?.shutdown()
+    },
+    timeoutMs: () => ((core?.settings.get().stopTimeoutSec ?? 90) + 30) * 1000,
+    exit: (code) => process.exit(code)
+  })
   configureEnv({ userAgent: `BlockPilot/${VERSION} (Minecraft server panel, 24/7 mode)` })
 
-  let core: CraftCore | null = null
   const host = new WebHost(VERSION, args.data, () => (core ? [core.backupRoot(), ...core.processes.all().map((s) => s.dir)] : []))
   const send = <E extends keyof CraftEvents>(event: E, payload: CraftEvents[E]) => host.send(event, payload)
   const protect = fileProtect(args.data)
@@ -210,7 +228,6 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const runFile = join(args.data, 'web-running.json')
   const running = new Set<string>(existsSync(runFile) ? (JSON.parse(readFileSync(runFile, 'utf8')) as string[]) : [])
   const saveRunning = () => writeFileSync(runFile, JSON.stringify([...running]))
-  let shuttingDown = false
   c.bus.on('server:state', (st: ServerRuntimeState) => {
     if (shuttingDown) return
     const before = running.has(st.id)
@@ -219,7 +236,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     if (before !== running.has(st.id)) saveRunning()
   })
 
-  const server = await startWebServer({
+  server = await startWebServer({
     port: args.port,
     host: args.host,
     tls: args.tlsCert && args.tlsKey ? { cert: args.tlsCert, key: args.tlsKey } : undefined,
@@ -228,7 +245,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     auth,
     api,
     host_: host,
-    lang: getLanguage
+    lang: getLanguage,
+    closing: () => guard.stopping
   })
   setInterval(() => void host.cleanup(), 3600_000).unref()
   void host.cleanup()
@@ -253,16 +271,17 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     c.startServer(id, { skipModCheck: true }).catch((e) => logger.warn(`Autostart ${id} failed: ${(e as Error).message}`))
   }
 
-  const stop = async (sig: string) => {
-    if (shuttingDown) return
-    shuttingDown = true
+  const stop = (sig: string) => {
+    if (guard.stopping) {
+      // a second Ctrl+C: the owner does not want to wait
+      console.log(`\n${sig} again: exiting without waiting for the servers`)
+      process.exit(130)
+    }
     console.log(`\n${sig}: stopping servers (worlds are saved)…`)
-    server.close()
-    await c.shutdown()
-    process.exit(0)
+    void guard.stop(sig)
   }
-  process.on('SIGINT', () => void stop('SIGINT'))
-  process.on('SIGTERM', () => void stop('SIGTERM'))
+  process.on('SIGINT', () => stop('SIGINT'))
+  process.on('SIGTERM', () => stop('SIGTERM'))
 }
 
 if (!process.env.VITEST) main().catch((e) => {

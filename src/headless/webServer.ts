@@ -165,6 +165,8 @@ export interface WebServerOptions {
   api: ApiImpl
   host_: WebHost
   lang: () => string
+  /** The process is shutting down: API calls get 503 instead of starting work that would be cut off. */
+  closing?: () => boolean
 }
 
 /** 127.0.0.0/8, ::1 and their IPv4-mapped forms: the only peers whose X-Forwarded-* headers are believed. */
@@ -320,6 +322,7 @@ export function startWebServer(o: WebServerOptions): Promise<Server> {
       }
       if (path === '/api/call' && req.method === 'POST') {
         if (!sameOrigin(req)) return json(res, 403, { error: 'forbidden' })
+        if (o.closing?.()) return json(res, 503, { error: t("BlockPilot закрывается") })
         const body = (await readJson(req)) as { ns?: string; method?: string; args?: unknown[] } | null
         const ns = String(body?.ns ?? '') as Namespace
         const method = String(body?.method ?? '')

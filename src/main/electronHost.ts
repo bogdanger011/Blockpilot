@@ -54,11 +54,13 @@ export function electronHost(getWindow: () => BrowserWindow | null): Host {
   }
 }
 
-export function registerIpc(api: ApiImpl): void {
+/** `closing`: the app is shutting down — new requests are refused instead of starting work that gets cut off. */
+export function registerIpc(api: ApiImpl, closing: () => boolean = () => false): void {
   for (const [ns, methods] of Object.entries(api)) {
     for (const [name, fn] of Object.entries(methods as Record<string, (...a: unknown[]) => unknown>)) {
       ipcMain.handle(`${ns}.${name}`, async (e, ...args: unknown[]) => {
         if (!isTrustedSender(e.senderFrame?.url)) throw new Error(t("Запрос отклонён: недоверенный источник"))
+        if (closing()) throw new Error(t("BlockPilot закрывается"))
         try {
           return await fn(...args)
         } catch (err) {
