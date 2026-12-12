@@ -273,6 +273,13 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
         await core.secrets.set('vps-panel', undefined)
       }
     },
+    updates: {
+      status: (id) => core.updateStatus(id),
+      check: (id) => core.checkUpdates(id),
+      apply: (id, keys, taskId) => core.applyUpdates(id, keys, taskId),
+      rollback: (id, txId, taskId) => core.rollbackUpdate(id, txId, taskId),
+      setPinned: (id, key, pinned) => core.setUpdatePinned(id, key, pinned)
+    },
     world: {
       localWorlds: () => listLocalWorlds(),
       importLocal: async (id, path, force) => {

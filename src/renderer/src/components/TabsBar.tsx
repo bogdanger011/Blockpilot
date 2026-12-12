@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react'
-import { Archive, FolderOpen, LayoutDashboard, Puzzle, ShieldCheck, SlidersHorizontal, Terminal, Users } from 'lucide-react'
+import { Archive, ArrowUpCircle, FolderOpen, LayoutDashboard, Puzzle, ShieldCheck, SlidersHorizontal, Terminal, Users } from 'lucide-react'
 import { clsx } from 'clsx'
 import type { TabId } from '../store'
 import { useApp } from '../store'
@@ -16,7 +16,8 @@ export function TabsBar({ playersOnline, mods = true }: { playersOnline: number;
     { id: 'files', label: t("Файлы"), icon: <FolderOpen className="size-4" /> },
     { id: 'properties', label: t("Свойства сервера"), icon: <SlidersHorizontal className="size-4" /> },
     { id: 'admin', label: t("Админ-панель"), icon: <ShieldCheck className="size-4" /> },
-    { id: 'backups', label: t("Бэкапы"), icon: <Archive className="size-4" /> }
+    { id: 'backups', label: t("Бэкапы"), icon: <Archive className="size-4" /> },
+    { id: 'updates', label: t("Обновления"), icon: <ArrowUpCircle className="size-4" /> }
   ]
   const tabs = all.filter((x) => mods || x.id !== 'mods')
   return (

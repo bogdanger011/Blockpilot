@@ -208,6 +208,8 @@ interface ModrinthVersion {
   version_number: string
   files: { url: string; filename: string; primary: boolean; hashes: { sha1: string; sha512?: string } }[]
   dependencies?: { project_id: string | null; version_id: string | null; dependency_type: string }[]
+  game_versions?: string[]
+  loaders?: string[]
 }
 
 export interface ModServerRef {
@@ -368,12 +370,39 @@ export class ModManager {
           versionNumber: v.version_number,
           fileName: file.filename,
           url: file.url,
-          sha1: file.hashes.sha1
+          sha1: file.hashes.sha1,
+          requires: (v.dependencies ?? []).filter((d) => d.dependency_type === 'required' && d.project_id).map((d) => d.project_id!),
+          gameVersions: v.game_versions,
+          loaders: v.loaders
         })
       }
     }
     this.updates.set(serverId, found)
     return found.size
+  }
+
+  /** The Modrinth project of each installed file ("mods/x.jar" → project id), looked up by sha1. */
+  async projectsOf(serverId: string, server: ModServerRef): Promise<Map<string, string>> {
+    const mods = await this.list(serverId, server)
+    const byHash = new Map<string, string>()
+    for (const m of mods) byHash.set(await this.sha1(join(server.dir, m.folder, m.fileName), m.size, m.modifiedAt), `${m.folder}/${m.fileName}`)
+    const out = new Map<string, string>()
+    if (!byHash.size) return out
+    const res = await getJson<Record<string, ModrinthVersion>>(`${MODRINTH}/version_files`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hashes: [...byHash.keys()], algorithm: 'sha1' })
+    })
+    for (const [hash, v] of Object.entries(res)) {
+      const key = byHash.get(hash)
+      if (key) out.set(key, v.project_id)
+    }
+    return out
+  }
+
+  /** Found by the last checkUpdates (folder/file → update). */
+  pendingUpdates(serverId: string): Map<string, ModUpdateInfo> {
+    return new Map(this.updates.get(serverId) ?? [])
   }
 
   async update(serverId: string, server: ModServerRef, folder: ModFolder, fileName: string): Promise<void> {

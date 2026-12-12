@@ -216,6 +216,9 @@ const PLAYER_ACTION = tagged({
   heal: { player: PLAYER }
 })
 
+/** 'core', 'bedrock:geyser' or '<mods|plugins>/<file name>' (no folders, no '..'). */
+const UPDATE_KEY = str({ min: 1, max: 300, pattern: /^(core|bedrock:(geyser|floodgate)|(mods|plugins)\/[^/\\]+)$/ })
+
 const CLONE_INPUT = obj({
   mode: oneOf('full', 'fresh'),
   name: str({ max: 100 }),
@@ -430,6 +433,13 @@ export const SCHEMAS: Schemas = {
     openPanel: [opt(SECRET)],
     check: [opt(SECRET)],
     forget: []
+  },
+  updates: {
+    status: [ID],
+    check: [ID],
+    apply: [ID, arr(UPDATE_KEY, 500), TASK],
+    rollback: [ID, str({ min: 1, max: 100, pattern: /^[\w-]+$/ }), TASK],
+    setPinned: [ID, UPDATE_KEY, bool]
   },
   world: {
     localWorlds: [],
