@@ -65,3 +65,21 @@ jobs:
         run: gh release upload "${{ github.ref_name }}" release/BlockPilot-Server-*.zip --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  publish:
+    # the draft becomes the latest release only now: before this, auto-update would find no latest.yml (404)
+    name: Publish the release
+    needs: [build, server]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check every platform's update metadata is attached
+        run: |
+          assets=$(gh release view "${{ github.ref_name }}" --repo "${{ github.repository }}" --json assets -q '.assets[].name')
+          for f in latest.yml latest-mac.yml latest-linux.yml; do
+            grep -qx "$f" <<< "$assets" || { echo "::error::$f is missing from the draft release"; exit 1; }
+          done
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: gh release edit "${{ github.ref_name }}" --repo "${{ github.repository }}" --draft=false --latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

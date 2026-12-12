@@ -322,8 +322,11 @@ export async function upnpDeleteMapping(gw: UpnpGateway, port: number, protocol:
 
 // ------------------------------------------------------------------ router identity, upstream modem
 
-/** Title / server header / brand words from the router's login page (no login is attempted). */
-export async function probeRouter(ip: string): Promise<string | undefined> {
+/**
+ * Title / server header / brand words from the router's login page (no login is attempted).
+ * Bounded by `deadlineMs` overall: a router that drips its page byte by byte must not stall the diagnosis.
+ */
+export async function probeRouter(ip: string, deadlineMs = 5000): Promise<string | undefined> {
   const get = async (url: string, hops: number): Promise<string | undefined> => {
     return new Promise((resolve) => {
       const req = request(url, { timeout: 2500, headers: { 'User-Agent': 'Mozilla/5.0 BlockPilot' } }, (res) => {
@@ -351,13 +354,14 @@ export async function probeRouter(ip: string): Promise<string | undefined> {
           resolve(`${res.headers.server ?? ''} ${res.headers['www-authenticate'] ?? ''} ${title} ${[...new Set(brands)].join(' ')}`.trim())
         })
         res.on('error', () => resolve(undefined))
+        res.on('close', () => resolve(undefined))
       })
       req.on('timeout', () => req.destroy())
       req.on('error', () => resolve(undefined))
       req.end()
     })
   }
-  return get(`http://${ip}/`, 2)
+  return Promise.race([get(`http://${ip}/`, 2), new Promise<undefined>((resolve) => setTimeout(resolve, deadlineMs))])
 }
 
 /** Hop addresses from tracert / traceroute output, in order. */
@@ -381,8 +385,7 @@ export async function upstreamDevice(routerIp: string): Promise<string | undefin
       ? await run('tracert', ['-d', '-h', '3', '-w', '800', '1.1.1.1'], 15_000)
       : await run('traceroute', ['-n', '-m', '3', '-w', '1', '-q', '1', '1.1.1.1'], 15_000)
   const hops = parseTraceHops(out)
-  const i = hops.indexOf(routerIp)
-  return hops.slice(i + 1).find((h) => classifyIp(h) === 'private')
+  return hops.slice(hops.indexOf(routerIp) + 1).find((h) => h !== routerIp && classifyIp(h) === 'private')
 }
 
 // ------------------------------------------------------------------ Windows firewall

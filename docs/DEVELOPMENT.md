@@ -127,7 +127,7 @@ CC_REAL_SERVER=1 CC_TEST_DIR=/tmp/cc-it npx vitest run tests/realserver.test.ts
    git tag vX.Y.Z
    git push origin vX.Y.Z
    ```
-   Workflow `release.yml` соберёт установщики для всех систем и опубликует GitHub Release. Установленные копии найдут обновление сами (`publish` в `electron-builder.yml`).
+   Workflow `release.yml` соберёт установщики для всех систем в черновик релиза и опубликует его, только когда загружены файлы всех платформ (`latest*.yml` тоже). Установленные копии найдут обновление сами (`publish` в `electron-builder.yml`). Если сборка одной из систем упала, релиз остаётся черновиком — клиенты его не увидят.
 4. Сайт из папки `site/` выкладывается на GitHub Pages workflow `pages.yml` при изменениях в `site/`.
 
 Сборки не подписаны, поэтому Windows SmartScreen показывает «Неизвестный издатель». Для open-source проектов существует бесплатная подпись кода (например, SignPath Foundation, условия нужно проверить на их сайте).

@@ -61,10 +61,10 @@ export class NetworkService {
    * The router's UPnP service. Prefers the default gateway; another UPnP device on the same LAN
    * (mesh node, TV box, second router) is ignored — a port opened there never reaches this computer.
    */
-  async gateway(force = false): Promise<UpnpGateway | null> {
+  async gateway(force = false, route?: string): Promise<UpnpGateway | null> {
     const ttl = this.gw?.value ? 5 * 60_000 : 60_000
     if (!force && this.gw && Date.now() - this.gw.at < ttl) return this.gw.value
-    const route = await this.deps.route()
+    route ??= await this.deps.route()
     let value = await this.discover({ timeoutMs: 3500, prefer: route })
     let ignored: string | undefined
     if (value && route && value.host !== route && sameSubnet24(value.host, route)) {
@@ -82,7 +82,8 @@ export class NetworkService {
 
   async diagnose(s: ManagedServer, forceDiscover = false): Promise<NetworkReport> {
     const { port, bindIp } = await this.port(s)
-    const [gw, pub, routeGw, bedrockPort] = await Promise.all([this.gateway(forceDiscover), publicIp(), this.deps.route(), geyserPort(s.dir)])
+    const routeGw = await this.deps.route()
+    const [gw, pub, bedrockPort] = await Promise.all([this.gateway(forceDiscover, routeGw), publicIp(), geyserPort(s.dir)])
     // the default route is the router's address; the UPnP host is only a fallback (no default route found)
     const gatewayIp = routeGw ?? gw?.host
     const lanIp = lanIpFor(gatewayIp)

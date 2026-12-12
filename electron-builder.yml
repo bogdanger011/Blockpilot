@@ -23,12 +23,13 @@ electronFuses:
   enableNodeCliInspectArguments: false
   enableEmbeddedAsarIntegrityValidation: true
   onlyLoadAppFromAsar: true
-# Auto-update source. Replace "owner" with your GitHub user/organization before the first release.
+# Auto-update source. Builds upload into a draft; the Release workflow publishes it once every platform's
+# files (latest*.yml included) are attached, so installed apps never see a release without its update metadata.
 publish:
   provider: github
   owner: bogdanger011
   repo: Blockpilot
-  releaseType: release
+  releaseType: draft
 win:
   target:
     - target: nsis

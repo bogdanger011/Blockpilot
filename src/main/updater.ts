@@ -5,9 +5,9 @@ import type { UpdateStatus } from '@shared/types'
 import type { Logger } from './core/Logger'
 import { t } from '@shared/i18n'
 
-
 export class Updater {
   status: UpdateStatus = { state: app.isPackaged ? 'idle' : 'dev', currentVersion: app.getVersion() }
+  private inFlight: Promise<UpdateStatus> | null = null
 
   constructor(
     private send: (s: UpdateStatus) => void,
@@ -25,10 +25,8 @@ export class Updater {
       this.log.info(`Update ${i.version} downloaded`)
       this.set({ state: 'ready', version: i.version })
     })
-    autoUpdater.on('error', (e) => {
-      this.log.warn(`Update check failed: ${e?.message ?? e}`)
-      this.set({ state: 'error', error: t("Не удалось проверить обновления") })
-    })
+    // electron-updater both emits 'error' and rejects checkForUpdates(): check() reports only what this missed
+    autoUpdater.on('error', (e) => this.fail(e))
     setTimeout(() => void this.check(), 15_000)
     setInterval(() => void this.check(), 6 * 3600_000)
   }
@@ -38,16 +36,21 @@ export class Updater {
     this.send(this.status)
   }
 
-  async check(): Promise<UpdateStatus> {
-    if (!app.isPackaged) return this.status
-    if (this.status.state === 'downloading' || this.status.state === 'ready') return this.status
-    try {
-      await autoUpdater.checkForUpdates()
-    } catch (err) {
-      this.log.warn(`Update check failed: ${(err as Error).message}`)
-      this.set({ state: 'error', error: t("Не удалось проверить обновления") })
-    }
-    return this.status
+  private fail(e: unknown): void {
+    // the HttpError message carries the full response headers: the first line is the useful part
+    this.log.warn(`Update check failed: ${String((e as Error)?.message ?? e).split('\n')[0]}`)
+    this.set({ state: 'error', error: t("Не удалось проверить обновления") })
+  }
+
+  /** Concurrent calls (timer, button clicks) share one request. */
+  check(): Promise<UpdateStatus> {
+    if (!app.isPackaged || this.status.state === 'downloading' || this.status.state === 'ready') return Promise.resolve(this.status)
+    this.inFlight ??= autoUpdater
+      .checkForUpdates()
+      .catch((e) => this.status.state !== 'error' && this.fail(e))
+      .then(() => this.status)
+      .finally(() => (this.inFlight = null))
+    return this.inFlight
   }
 
   install(): void {
