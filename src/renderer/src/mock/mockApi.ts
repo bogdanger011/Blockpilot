@@ -28,7 +28,7 @@ import { DEFAULT_BACKUP_SETTINGS, recommendedJavaFor } from '@shared/minecraft'
 
 /** Demo sample data in the current UI language. */
 const L = (ru: string, en: string): string => (getLanguage() === 'en' ? en : ru)
-/** Demo scenarios from the URL: #consent, #banned, #cgnat (combinable with the language: #banned&en). */
+/** Demo scenarios from the URL: #consent, #banned, #cgnat, #modcrash (combinable with the language: #banned&en). */
 const demoFlag = (name: string): boolean => location.hash.slice(1).split(/[&,]/).includes(name)
 
 type Listener = (payload: unknown) => void
@@ -73,7 +73,9 @@ function state(id: string, status: ServerRuntimeState['status'], players: number
 }
 
 const servers: ServerSummary[] = [
-  { config: cfg('smp', 'Survival SMP', 'fabric', '1.21.1', 'grass', 12), state: state('smp', 'online', 12, 20, 25565, (2 * 86400 + 14 * 3600 + 32 * 60) * 1000) },
+  demoFlag('modcrash')
+    ? { config: cfg('smp', 'Survival SMP', 'fabric', '1.21.1', 'grass', 12), state: state('smp', 'offline', 0, 20, 25565) }
+    : { config: cfg('smp', 'Survival SMP', 'fabric', '1.21.1', 'grass', 12), state: state('smp', 'online', 12, 20, 25565, (2 * 86400 + 14 * 3600 + 32 * 60) * 1000) },
   { config: { ...cfg('create', 'Create Modded', 'neoforge', '1.21.1', 'stone', 10), sleep: { enabled: true, emptyMinutes: 10, wakeOnJoin: true } }, state: { ...state('create', 'offline', 0, 20, 25566), sleeping: true } },
   { config: cfg('sky', 'Skyblock Season 4', 'paper', '1.21.4', 'diamond', 6), state: state('sky', 'online', 4, 15, 25567, 5 * 3600 * 1000) },
   { config: cfg('hc', 'Hardcore Vanilla', 'vanilla', '1.21.11', 'nether', 4), state: state('hc', 'offline', 0, 10, 25568) },
@@ -138,7 +140,7 @@ function makePlayers(count: number, extraOffline: number): PlayerInfo[] {
 }
 
 const players: Record<string, PlayerInfo[]> = {
-  smp: makePlayers(12, 5),
+  smp: demoFlag('modcrash') ? makePlayers(0, 17) : makePlayers(12, 5),
   sky: makePlayers(4, 3),
   create: makePlayers(0, 6),
   hc: makePlayers(0, 2),
@@ -544,7 +546,37 @@ export function createMockApi(): CraftApi {
         emit('servers:changed', [...servers])
       },
       start: async (id) => {
-        setState(id, { status: 'starting', startedAt: now(), sleeping: false })
+        setState(id, { status: 'starting', startedAt: now(), sleeping: false, diagnosis: undefined })
+        if (demoFlag('modcrash') && !demoDoctorFixed && get(id).config.type === 'fabric') {
+          // #modcrash: Fabric refuses to start because a dependency is missing, then the crash banner explains it
+          pushLog(id, `[BlockPilot] ${L('Запуск', 'Launching')}: java -Xmx${get(id).config.memoryMaxGB}G -jar ${get(id).config.jarFile} nogui`, 'system')
+          setTimeout(() => pushLog(id, '[main/INFO]: Loading Minecraft 1.21.1 with Fabric Loader 0.16.9', 'info'), 600)
+          setTimeout(() => {
+            pushLog(id, '[main/ERROR]: Incompatible mods found!', 'error')
+            pushLog(id, "net.fabricmc.loader.impl.FormattedException: Some of your mods are incompatible with the game or each other!", 'error')
+            pushLog(id, "A potential solution has been determined: Install structure_pool_api, any version.", 'error')
+            pushLog(id, "Mod 'Wizards (RPG Series)' (wizards) requires any version of structure_pool_api, which is missing!", 'error')
+            pushLog(id, "Mod 'Archers (RPG Series)' (archers) requires any version of structure_pool_api, which is missing!", 'error')
+          }, 1400)
+          setTimeout(() => {
+            pushLog(id, L('[BlockPilot] Процесс завершён (код 1)', '[BlockPilot] Process exited (code 1)'), 'system')
+            const issues = demoDoctor().issues
+            setState(id, {
+              status: 'crashed',
+              startedAt: undefined,
+              lastExitCode: 1,
+              diagnosis: {
+                at: now(),
+                hint: 'mods',
+                title: L('Сервер не запустился: проблемы с модами (1)', 'The server did not start: mod problems (1)'),
+                explanation: L('Каким-то модам не хватает других модов или нужна другая версия. BlockPilot может скачать недостающее с Modrinth.', 'Some mods need other mods or a different version. BlockPilot can download what is missing from Modrinth.'),
+                issues,
+                suspects: []
+              }
+            })
+          }, 2300)
+          return
+        }
         pushLog(id, `[BlockPilot] ${L('Запуск', 'Launching')}: java -Xmx${get(id).config.memoryMaxGB}G -jar ${get(id).config.jarFile} nogui`, 'system')
         setTimeout(() => pushLog(id, `[Server thread/INFO]: Starting minecraft server version ${get(id).config.version}`, 'info'), 700)
         setTimeout(() => pushLog(id, '[Server thread/INFO]: Preparing level "world"', 'info'), 1500)
