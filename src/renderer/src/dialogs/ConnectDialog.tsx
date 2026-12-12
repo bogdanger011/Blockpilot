@@ -488,6 +488,24 @@ export function ConnectDialog({ id }: { id: string }) {
                   }
                 />
               )}
+              {r.firewall !== 'not-windows' && r.javaBlocked && (
+                <Row
+                  state={r.javaBlocked.length ? 'bad' : 'ok'}
+                  title={r.javaBlocked.length ? t("Брандмауэр Windows запрещает Java") : t("Java не заблокирована в брандмауэре")}
+                  text={
+                    r.javaBlocked.length
+                      ? t("Найдено запрещающих правил: {0} ({1}). Так бывает, если на вопрос Windows о доступе Java нажали «Отмена». Запрет сильнее любого разрешения, поэтому друзья не могут зайти. Кнопка выключит эти правила (Windows спросит права администратора).", r.javaBlocked.length, r.javaBlocked.slice(0, 2).join(', '))
+                      : undefined
+                  }
+                  action={
+                    r.javaBlocked.length > 0 && (
+                      <Button size="sm" variant="primary" loading={busy === 'java'} icon={<ShieldCheck className="size-3.5" />} onClick={() => void act('java', () => api.network.unblockJava(id), t("Запрет для Java снят"))}>
+                        {t("Исправить")}
+                      </Button>
+                    )
+                  }
+                />
+              )}
               <Row
                 state={r.upnp.mapped ? 'ok' : r.upnp.mappedElsewhere ? 'bad' : r.upnp.available ? 'warn' : 'idle'}
                 title={

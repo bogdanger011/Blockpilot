@@ -1,5 +1,5 @@
 import { clsx } from 'clsx'
-import { ChevronsUpDown, Cloud, Plus, Settings, SlidersHorizontal, Sparkles, Star, Users } from 'lucide-react'
+import { ChevronsUpDown, Cloud, Download, Plus, RefreshCw, Settings, SlidersHorizontal, Sparkles, Star, Users } from 'lucide-react'
 import { SERVER_TYPE_LABELS } from '@shared/minecraft'
 import { useApp } from '../store'
 import { ServerIcon } from './ServerIcon'
@@ -8,10 +8,25 @@ import { StatusDot, statusMeta } from './Status'
 import { Button, ProgressBar } from './ui'
 import { api } from '../api'
 import { t } from '@shared/i18n'
+import { checkForUpdates, downloadUpdateManually, installUpdate } from '../updates'
 
 function UpdateBanner() {
   const update = useApp((s) => s.update)
-  if (!update || (update.state !== 'ready' && update.state !== 'downloading')) return null
+  if (!update || (update.state !== 'ready' && update.state !== 'downloading' && update.state !== 'error')) return null
+  if (update.state === 'error')
+    return (
+      <div className="mb-2.5 rounded-xl border border-line-soft bg-elevated/60 p-2.5 animate-fade-in">
+        <div className="text-[12px] font-semibold">{t("Не удалось проверить обновления")}</div>
+        <div className="mt-2 flex gap-1.5">
+          <Button size="sm" className="flex-1" icon={<RefreshCw className="size-3.5" />} onClick={() => void checkForUpdates()}>
+            {t("Ещё раз")}
+          </Button>
+          <Button size="sm" className="flex-1" icon={<Download className="size-3.5" />} onClick={downloadUpdateManually}>
+            {t("Скачать")}
+          </Button>
+        </div>
+      </div>
+    )
   return (
     <div className="mb-2.5 rounded-xl border border-brand/35 bg-brand/10 p-2.5 animate-fade-in">
       <div className="flex items-center gap-2 text-[12px] font-semibold">
@@ -23,12 +38,7 @@ function UpdateBanner() {
           size="sm"
           variant="primary"
           className="mt-2 w-full"
-          onClick={async () => {
-            const running = useApp.getState().servers.some((s) => s.state.status !== 'offline' && s.state.status !== 'crashed')
-            if (running && !(await useApp.getState().confirm({ title: t("Перезапустить для обновления?"), message: t("Запущенные серверы будут корректно остановлены (с сохранением миров). После обновления запустите их снова."), confirmLabel: t("Обновить@@app") })).ok)
-              return
-            void api.app.installUpdate()
-          }}
+          onClick={() => void installUpdate()}
         >
           {t("Перезапустить и обновить")}
         </Button>
@@ -36,6 +46,25 @@ function UpdateBanner() {
         <ProgressBar value={update.progress ?? 0} className="mt-2" />
       )}
     </div>
+  )
+}
+
+/** Always visible: "check for updates now", turns into "update" when a new version is downloaded. */
+function UpdateButton() {
+  const update = useApp((s) => s.update)
+  const version = useApp((s) => s.info?.version)
+  const ready = update?.state === 'ready'
+  const busy = update?.state === 'checking' || update?.state === 'downloading'
+  return (
+    <button
+      className={clsx('relative rounded-md p-1.5 hover:bg-elevated', ready ? 'text-brand' : 'text-ink-3 hover:text-ink')}
+      title={ready ? t("Перезапустить и обновить до {0}", update?.version ?? '') : `${t("Обновить программу")} (BlockPilot ${version ?? ''})`}
+      disabled={busy}
+      onClick={() => void (ready ? installUpdate() : checkForUpdates())}
+    >
+      {ready ? <Download className="size-4" /> : <RefreshCw className={clsx('size-4', busy && 'animate-spin')} />}
+      {ready && <span className="absolute top-0.5 right-0.5 size-2 rounded-full bg-brand" />}
+    </button>
   )
 }
 
@@ -155,6 +184,7 @@ export function Sidebar() {
             <div className="truncate text-[12px] font-medium">{t("Локальная панель")}</div>
             <div className="truncate text-[11px] text-ink-3">{t("Администратор")}</div>
           </div>
+          {!api.isWeb && <UpdateButton />}
           <button className="rounded-md p-1.5 text-ink-3 hover:bg-elevated hover:text-ink" title={t("Настройки сервера")} onClick={() => {
             const id = useApp.getState().selectedId
             if (id) openDialog({ kind: 'server-settings', id })

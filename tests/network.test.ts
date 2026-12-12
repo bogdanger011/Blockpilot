@@ -5,7 +5,7 @@ import { createServer, type Server } from 'node:http'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { classifyIp, classifyNat, discoverGateway, geyserPort, parseDeviceDescription, upnpAddMapping, upnpExternalIp, upnpGetMapping } from '../src/main/core/NetworkHelper'
+import { classifyIp, classifyNat, discoverGateway, geyserPort, javaBlockRules, parseDeviceDescription, parseJavaBlockRules, upnpAddMapping, upnpExternalIp, upnpGetMapping } from '../src/main/core/NetworkHelper'
 import { NetworkService } from '../src/main/core/NetworkService'
 import type { ManagedServer } from '../src/main/core/ServerProcessManager'
 
@@ -176,5 +176,33 @@ describe('virtual LAN adapters', () => {
     const { GeoIpService } = await import('../src/main/core/GeoIp')
     const geo = new GeoIpService()
     expect(await geo.lookup('26.173.96.87')).toMatchObject({ local: true, country: 'Radmin VPN' })
+  })
+})
+
+describe('Windows firewall: Java block rules', () => {
+  const reg = [
+    '',
+    'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\FirewallRules',
+    '    TCP Query User{E7FC9FD9}C:\\program files\\java\\jdk-21\\bin\\java.exe    REG_SZ    v2.10|Action=Block|Active=TRUE|Dir=In|Protocol=6|Profile=Public|App=C:\\program files\\java\\jdk-21\\bin\\java.exe|Name=Java(TM) Platform SE binary|Defer=User|',
+    '    UDP Query User{46E53B9A}C:\\users\\игрок\\.tlauncher\\bin\\javaw.exe    REG_SZ    v2.10|Action=Block|Active=TRUE|Dir=In|Protocol=17|App=C:\\users\\игрок\\.tlauncher\\bin\\javaw.exe|Name=javaw|',
+    '    {OLD}    REG_SZ    v2.10|Action=Block|Active=FALSE|Dir=In|App=C:\\java\\bin\\java.exe|Name=Disabled java|',
+    '    {ALLOW}    REG_SZ    v2.10|Action=Allow|Active=TRUE|Dir=In|App=C:\\java\\bin\\java.exe|Name=Allowed java|',
+    '    {OUT}    REG_SZ    v2.10|Action=Block|Active=TRUE|Dir=Out|App=C:\\java\\bin\\java.exe|Name=Outbound java|',
+    '    {OTHER}    REG_SZ    v2.10|Action=Block|Active=TRUE|Dir=In|App=C:\\games\\javascript-runner.exe|Name=Not java|',
+    ''
+  ].join('\r\n')
+
+  it('finds only enabled inbound block rules for java.exe / javaw.exe', () => {
+    expect(parseJavaBlockRules(reg)).toEqual([
+      { id: 'TCP Query User{E7FC9FD9}C:\\program files\\java\\jdk-21\\bin\\java.exe', name: 'Java(TM) Platform SE binary' },
+      { id: 'UDP Query User{46E53B9A}C:\\users\\игрок\\.tlauncher\\bin\\javaw.exe', name: 'javaw' }
+    ])
+    expect(parseJavaBlockRules('')).toEqual([])
+  })
+
+  it.runIf(process.platform === 'win32')('reads the real rule list quickly', async () => {
+    const t0 = Date.now()
+    expect(Array.isArray(await javaBlockRules())).toBe(true)
+    expect(Date.now() - t0).toBeLessThan(5000)
   })
 })

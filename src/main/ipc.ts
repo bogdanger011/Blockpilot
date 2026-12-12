@@ -357,6 +357,10 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
         await core.network.allowFirewall(core.server(id))
         return core.network.diagnose(core.server(id))
       },
+      unblockJava: async (id) => {
+        await core.network.unblockJava()
+        return core.network.diagnose(core.server(id))
+      },
       setAutoOpen: async (id, enabled) => {
         await core.updateServer(id, { openPortOnStart: enabled })
         const s = core.server(id)

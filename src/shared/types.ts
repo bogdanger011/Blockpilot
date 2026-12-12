@@ -681,6 +681,8 @@ export interface NetworkReport {
   nat: NatType
   /** Windows only: inbound rule created by BlockPilot. */
   firewall: 'ok' | 'missing' | 'not-windows'
+  /** Windows only: enabled inbound block rules for Java (names). They override any allow rule. */
+  javaBlocked?: string[]
   bedrockPort?: number
   autoOpen: boolean
 }

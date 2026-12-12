@@ -9,6 +9,8 @@ import {
   discoverGateway,
   firewallRuleExists,
   geyserPort,
+  javaBlockRules,
+  unblockJava,
   lanIpFor,
   vpnAddresses,
   publicIp,
@@ -72,7 +74,7 @@ export class NetworkService {
         upnp.error ??= upnpMessage(err)
       }
     }
-    const fw = await firewallRuleExists(port)
+    const [fw, javaBlocked] = await Promise.all([firewallRuleExists(port), javaBlockRules()])
     return {
       serverId: s.id,
       running: s.isRunning(),
@@ -85,6 +87,7 @@ export class NetworkService {
       upnp,
       nat: classifyNat(upnp.wanIp, pub),
       firewall: fw === null ? 'not-windows' : fw ? 'ok' : 'missing',
+      javaBlocked: javaBlocked ?? undefined,
       bedrockPort,
       autoOpen: !!s.config.openPortOnStart
     }
@@ -145,6 +148,10 @@ export class NetworkService {
     const bedrock = await geyserPort(s.dir)
     await addFirewallRule(port, ['TCP'])
     if (bedrock) await addFirewallRule(bedrock, bedrock === port ? ['UDP'] : ['UDP', 'TCP'])
+  }
+
+  async unblockJava(): Promise<void> {
+    if (!(await unblockJava())) throw new Error(t("Запрет для Java остался: снимите его вручную в «Брандмауэр Защитника Windows → Разрешение взаимодействия с приложением»"))
   }
 
   async checkExternal(s: ManagedServer): Promise<ExternalCheck> {

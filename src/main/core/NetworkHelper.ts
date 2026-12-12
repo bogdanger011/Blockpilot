@@ -310,6 +310,61 @@ export async function addFirewallRule(port: number, protocols: ('TCP' | 'UDP')[]
   return (await firewallRuleExists(port, protocols[0])) ?? true
 }
 
+const FIREWALL_RULES_KEY = 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\FirewallRules'
+
+/**
+ * Parses `reg query` output of the firewall rules key. Each value is one rule:
+ * `<id>    REG_SZ    v2.10|Action=Block|Active=TRUE|Dir=In|...|App=C:\...\java.exe|Name=...|`.
+ * Returns the enabled inbound block rules for java.exe / javaw.exe.
+ */
+export function parseJavaBlockRules(regOutput: string): { id: string; name: string }[] {
+  const rules: { id: string; name: string }[] = []
+  for (const line of regOutput.split(/\r?\n/)) {
+    const m = /^\s{2,}(.+?)\s+REG_SZ\s+(v\d.*)$/.exec(line)
+    if (!m) continue
+    const fields = new Map<string, string>()
+    for (const part of m[2].split('|')) {
+      const eq = part.indexOf('=')
+      if (eq > 0 && !fields.has(part.slice(0, eq))) fields.set(part.slice(0, eq), part.slice(eq + 1))
+    }
+    if (fields.get('Action') !== 'Block' || fields.get('Active')?.toUpperCase() !== 'TRUE' || fields.get('Dir') !== 'In') continue
+    if (!/[\\/]javaw?\.exe$/i.test(fields.get('App') ?? '')) continue
+    rules.push({ id: m[1].trim(), name: fields.get('Name') || 'java.exe' })
+  }
+  return rules
+}
+
+/**
+ * Inbound "block" rules for Java. Windows creates them when someone pressed "Cancel" in the
+ * "Allow Java to access networks?" prompt; a block rule beats any allow rule, so friends cannot join
+ * even with our port rule in place. Read straight from the registry: instant, no admin rights, any
+ * Windows language (Get-NetFirewallRule takes over a minute on a big rule list). null = not Windows / failed.
+ */
+export async function javaBlockRules(): Promise<string[] | null> {
+  if (process.platform !== 'win32') return null
+  const { code, out } = await run('reg', ['query', FIREWALL_RULES_KEY])
+  if (code !== 0) return null
+  return [...new Set(parseJavaBlockRules(out).map((r) => r.name))]
+}
+
+const encodePs = (script: string) => Buffer.from(script, 'utf16le').toString('base64')
+
+/** Turns those block rules off (not deleted, so they can be switched back on). Triggers the UAC prompt. */
+export async function unblockJava(): Promise<boolean> {
+  if (process.platform !== 'win32') return true
+  // The elevated script finds the rules itself: rule ids contain paths (often non-ASCII user folders),
+  // so they are not passed on the command line. Disable-NetFirewallRule -Name is fast, unlike a full scan.
+  const inner = encodePs(
+    `$k = Get-Item 'Registry::${FIREWALL_RULES_KEY}'; foreach ($id in $k.GetValueNames()) { $v = [string]$k.GetValue($id); ` +
+      `if ($v -match '\\|Action=Block\\|' -and $v -match '\\|Active=TRUE\\|' -and $v -match '\\|Dir=In\\|' -and $v -match '\\|App=[^|]*\\\\javaw?\\.exe\\|') ` +
+      `{ Disable-NetFirewallRule -Name $id -ErrorAction SilentlyContinue } }`
+  )
+  const cmd = `Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand','${inner}' -Verb RunAs -Wait -WindowStyle Hidden`
+  const { code } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], 120_000)
+  if (code !== 0) throw new Error(t("Не удалось снять запрет для Java (запрос прав администратора отклонён?)"))
+  return ((await javaBlockRules()) ?? []).length === 0
+}
+
 // ------------------------------------------------------------------ external check
 
 /** Asks mcstatus.io to ping the server from the internet (results may be cached ~1 min on their side). */

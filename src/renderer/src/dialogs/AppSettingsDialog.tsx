@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ClipboardCopy, FolderOpen, Languages, RefreshCw, ScrollText, Send, Settings, Star } from 'lucide-react'
+import { ClipboardCopy, Download, FolderOpen, Languages, RefreshCw, ScrollText, Send, Settings, Star } from 'lucide-react'
 import type { AppSettings } from '@shared/types'
 import { api } from '../api'
 import { run, useApp } from '../store'
@@ -9,6 +9,7 @@ import { LogoMark } from '../components/Logo'
 import { getLanguage, t } from '@shared/i18n'
 import { TelegramSection } from './TelegramSection'
 import { CurseForgeSection } from './CurseForgeSection'
+import { checkForUpdates, downloadUpdateManually, installUpdate } from '../updates'
 
 const UPDATE_TEXT: Record<string, string> = {
   dev: t("Режим разработки — обновления отключены"),
@@ -207,18 +208,24 @@ export function AppSettingsDialog() {
               <div className="text-[14px] font-semibold">BlockPilot {info?.version}</div>
               <div className="text-[11.5px] text-ink-3">{update ? UPDATE_TEXT[update.state] : UPDATE_TEXT.idle}</div>
             </div>
-            <Button
-              size="sm"
-              icon={<RefreshCw className="size-3.5" />}
-              disabled={update?.state === 'dev' || update?.state === 'checking'}
-              onClick={async () => {
-                const u = await run(() => api.app.checkUpdates())
-                if (u) useApp.setState({ update: u })
-              }}
-            >
-              {t("Проверить обновления")}
-            </Button>
+            {update?.state === 'ready' ? (
+              <Button size="sm" variant="primary" icon={<Download className="size-3.5" />} onClick={() => void installUpdate()}>
+                {t("Перезапустить и обновить")}
+              </Button>
+            ) : (
+              <Button size="sm" icon={<RefreshCw className="size-3.5" />} disabled={update?.state === 'dev' || update?.state === 'checking' || update?.state === 'downloading'} onClick={() => void checkForUpdates()}>
+                {t("Проверить обновления")}
+              </Button>
+            )}
           </div>
+          {update?.state === 'error' && (
+            <div className="mt-2 flex items-center justify-between gap-2 text-[11.5px] text-ink-3">
+              <span>{t("Автообновление не сработало — скачайте установщик новой версии с GitHub.")}</span>
+              <Button size="sm" icon={<Download className="size-3.5" />} onClick={downloadUpdateManually}>
+                {t("Скачать вручную")}
+              </Button>
+            </div>
+          )}
           {update?.state === 'downloading' && <ProgressBar value={update.progress ?? 0} className="mt-2" />}
           <div className="mt-3 flex gap-2">
             <Button

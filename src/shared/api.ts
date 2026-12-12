@@ -173,6 +173,8 @@ export interface InvokeApi {
     checkExternal(id: string): Promise<ExternalCheck>
     /** Windows: adds an inbound firewall rule (UAC prompt). */
     allowFirewall(id: string): Promise<NetworkReport>
+    /** Windows: turns off firewall rules that block Java (UAC prompt). */
+    unblockJava(id: string): Promise<NetworkReport>
     setAutoOpen(id: string, enabled: boolean): Promise<NetworkReport>
     /** Geyser + Floodgate: can Bedrock players (phones, consoles) join? */
     bedrockStatus(id: string): Promise<BedrockStatus>
@@ -340,7 +342,7 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
   cloud: ['status', 'acceptConsent', 'decline', 'refresh', 'linkTelegram', 'openBot'],
   tools: ['status', 'install', 'sparkProfile', 'chunky', 'acceptBluemap', 'resetDimension'],
   telegram: ['status', 'setToken', 'clear', 'link', 'setEvents', 'test'],
-  network: ['tunnelStatus', 'tunnelStart', 'tunnelUnlink', 'tunnelStop', 'setTunnelAddress', 'addresses', 'diagnose', 'openPort', 'closePort', 'checkExternal', 'allowFirewall', 'setAutoOpen', 'bedrockStatus', 'installBedrock'],
+  network: ['tunnelStatus', 'tunnelStart', 'tunnelUnlink', 'tunnelStop', 'setTunnelAddress', 'addresses', 'diagnose', 'openPort', 'closePort', 'checkExternal', 'allowFirewall', 'unblockJava', 'setAutoOpen', 'bedrockStatus', 'installBedrock'],
   admin: ['lists', 'gamerules', 'setGamerule'],
   mods: [
     'list',

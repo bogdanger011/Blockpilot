@@ -28,7 +28,7 @@ import { DEFAULT_BACKUP_SETTINGS, recommendedJavaFor } from '@shared/minecraft'
 
 /** Demo sample data in the current UI language. */
 const L = (ru: string, en: string): string => (getLanguage() === 'en' ? en : ru)
-/** Demo scenarios from the URL: #consent, #banned, #cgnat, #modcrash (combinable with the language: #banned&en). */
+/** Demo scenarios from the URL: #consent, #banned, #cgnat, #modcrash, #javablock (combinable with the language: #banned&en). */
 const demoFlag = (name: string): boolean => location.hash.slice(1).split(/[&,]/).includes(name)
 
 type Listener = (payload: unknown) => void
@@ -436,7 +436,7 @@ export function createMockApi(): CraftApi {
     installId: '23fc15fc-0000-4000-8000-000000000000',
     lastSync: now()
   }
-  const netState = { mapped: false, firewall: false, auto: false }
+  const netState = { mapped: false, firewall: false, auto: false, javaBlocked: demoFlag('javablock') }
   const netReport = (id: string): NetworkReport => ({
     serverId: id,
     running: get(id).state.status !== 'offline',
@@ -449,6 +449,7 @@ export function createMockApi(): CraftApi {
     upnp: { available: true, routerName: 'Keenetic Viva', wanIp: demoFlag('cgnat') ? '100.72.14.3' : '95.24.10.7', mapped: netState.mapped },
     nat: demoFlag('cgnat') ? 'cgnat' : 'public',
     firewall: netState.firewall ? 'ok' : 'missing',
+    javaBlocked: netState.javaBlocked ? ['Java(TM) Platform SE binary'] : [],
     autoOpen: netState.auto
   })
 
@@ -813,13 +814,18 @@ export function createMockApi(): CraftApi {
       checkExternal: async (id) => {
         await wait(1200)
         const port = get(id).state.port
-        return netState.mapped
+        return netState.mapped && !netState.javaBlocked
           ? { reachable: true, address: `95.24.10.7:${port}`, checkedAt: now() }
           : { reachable: false, address: `95.24.10.7:${port}`, checkedAt: now() }
       },
       allowFirewall: async (id) => {
         await wait(600)
         netState.firewall = true
+        return netReport(id)
+      },
+      unblockJava: async (id) => {
+        await wait(600)
+        netState.javaBlocked = false
         return netReport(id)
       },
       setAutoOpen: async (id, enabled) => {
