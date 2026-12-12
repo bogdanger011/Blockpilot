@@ -49,6 +49,18 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
   }
   let vpsFile: JsonStore<{ saved?: VpsSaved }> | null = null
   const vpsStore = () => (vpsFile ??= new JsonStore<{ saved?: VpsSaved }>(join(host.userDataDir, 'vps.json'), {}))
+  /** One SSH tunnel to the 24/7 panel, reused while it stays up. */
+  let panelTunnel: import('./core/VpsInstaller').PanelTunnel | null = null
+  const tunnelToPanel = async (sshPassword?: unknown) => {
+    const saved = vpsStore().get().saved
+    if (!saved?.panelUrl) throw new Error(t("Сначала установите BlockPilot на сервер"))
+    if (panelTunnel && !panelTunnel.closed) return panelTunnel
+    const password = typeof sshPassword === 'string' && sshPassword ? sshPassword : undefined
+    if (!saved.keyPath && !password) throw new Error(t("Введите пароль SSH, чтобы открыть панель"))
+    const { openPanelTunnel, panelPort } = await import('./core/VpsInstaller')
+    panelTunnel = await openPanelTunnel({ ...saved, password, keyPath: password ? undefined : saved.keyPath }, saved.fingerprint, panelPort(saved.panelUrl))
+    return panelTunnel
+  }
   const modPath = (id: string, folder: ModFolder, fileName: string) => {
     if (folder !== 'mods' && folder !== 'plugins') throw new Error(t("Неверная папка"))
     return safeResolve(dirOf(id), `${folder}/${fileName}`)
@@ -207,6 +219,8 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
           log: (line, step) => host.send('vps:log', { line, step })
         })
         if (r.password) await core.secrets.set('vps-panel', r.password)
+        panelTunnel?.close()
+        panelTunnel = null
         await vpsStore().set({
           saved: {
             host: target.host,
@@ -234,19 +248,22 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
         await core.secrets.set('vps-panel', pw)
         return pw
       },
-      openPanel: async () => {
-        const url = vpsStore().get().saved?.panelUrl
-        if (!url) throw new Error(t("Сначала установите BlockPilot на сервер"))
-        await host.openExternal(url)
+      openPanel: async (sshPassword) => {
+        await host.openExternal((await tunnelToPanel(sshPassword)).url)
       },
-      check: async () => {
+      check: async (sshPassword) => {
         const saved = vpsStore().get().saved
         if (!saved?.panelUrl) return false
-        const ok = await fetch(saved.panelUrl + '/login', { signal: AbortSignal.timeout(8000) }).then((x) => x.ok, () => false)
+        const ok = await tunnelToPanel(sshPassword).then(
+          (tun) => fetch(tun.url + '/login', { signal: AbortSignal.timeout(8000) }).then((x) => x.ok, () => false),
+          () => false
+        )
         await vpsStore().set({ saved: { ...saved, reachable: ok } })
         return ok
       },
       forget: async () => {
+        panelTunnel?.close()
+        panelTunnel = null
         await vpsStore().set({})
         await core.secrets.set('vps-panel', undefined)
       }

@@ -1,11 +1,12 @@
 // BlockPilot 24/7: the same core without a window, controlled from a browser.
 // For a VPS or an old laptop without a screen: `node blockpilot-server.cjs` (Node 20+; Java is installed by BlockPilot).
 //   --port 8080            web panel port
-//   --host 0.0.0.0         listen address (127.0.0.1 = only this machine / SSH tunnel)
+//   --host 127.0.0.1       listen address (default: this machine only — open it through an SSH tunnel or a proxy)
 //   --data <dir>           settings, backups, logs (default ~/.blockpilot or $BLOCKPILOT_DATA)
 //   --servers <dir>        where new servers are created (default ~/BlockPilot Servers)
 //   --tls-cert/--tls-key   HTTPS with your certificate
-//   --trust-proxy          behind Caddy/nginx on this machine (uses X-Forwarded-For/Proto)
+//   --trust-proxy          behind Caddy/nginx on this machine (uses X-Forwarded-For/Proto from 127.0.0.1 only)
+//   --allow-http           listen on a network address without HTTPS (a home LAN; never the open internet)
 //   --reset-password       prints a new random password and exits
 //   --set-password         asks for a new password and exits
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
@@ -22,7 +23,7 @@ import { CloudClient } from '../main/core/CloudClient'
 import type { CraftEvents, ServerRuntimeState, UpdateStatus } from '@shared/types'
 import { getLanguage } from '@shared/i18n'
 import { Auth, generatePassword } from './auth'
-import { WebHost, startWebServer } from './webServer'
+import { WebHost, isLoopback, startWebServer } from './webServer'
 
 declare const __BP_VERSION__: string
 const VERSION = typeof __BP_VERSION__ === 'string' ? __BP_VERSION__ : '0.0.0-dev'
@@ -35,6 +36,7 @@ export interface Args {
   tlsCert?: string
   tlsKey?: string
   trustProxy: boolean
+  allowHttp: boolean
   resetPassword: boolean
   setPassword: boolean
   help: boolean
@@ -43,10 +45,11 @@ export interface Args {
 export function parseArgs(argv: string[], envVars: NodeJS.ProcessEnv = process.env): Args {
   const a: Args = {
     port: Number(envVars.BLOCKPILOT_PORT) || 8080,
-    host: envVars.BLOCKPILOT_HOST || '0.0.0.0',
+    host: envVars.BLOCKPILOT_HOST || '127.0.0.1',
     data: envVars.BLOCKPILOT_DATA || join(homedir(), '.blockpilot'),
     servers: envVars.BLOCKPILOT_SERVERS,
     trustProxy: false,
+    allowHttp: envVars.BLOCKPILOT_ALLOW_HTTP === '1',
     resetPassword: false,
     setPassword: false,
     help: false
@@ -65,6 +68,7 @@ export function parseArgs(argv: string[], envVars: NodeJS.ProcessEnv = process.e
     else if (k === '--tls-cert') a.tlsCert = resolve(v())
     else if (k === '--tls-key') a.tlsKey = resolve(v())
     else if (k === '--trust-proxy') a.trustProxy = true
+    else if (k === '--allow-http') a.allowHttp = true
     else if (k === '--reset-password') a.resetPassword = true
     else if (k === '--set-password') a.setPassword = true
     else if (k === '--help' || k === '-h') a.help = true
@@ -73,6 +77,21 @@ export function parseArgs(argv: string[], envVars: NodeJS.ProcessEnv = process.e
   if (!Number.isInteger(a.port) || a.port < 1 || a.port > 65535) throw new Error('Bad --port')
   if (!!a.tlsCert !== !!a.tlsKey) throw new Error('--tls-cert and --tls-key go together')
   return a
+}
+
+/**
+ * The admin panel controls servers and files: on a network address it needs HTTPS. Plain HTTP is only for
+ * this machine (SSH tunnel, a reverse proxy here) — or a home LAN when the owner says so with --allow-http.
+ */
+export function listenProblem(a: Pick<Args, 'host' | 'tlsCert' | 'allowHttp'>): string | null {
+  if (a.tlsCert || a.allowHttp || isLoopback(a.host)) return null
+  return (
+    `Refusing to serve the admin panel over plain HTTP on ${a.host}: passwords and sessions would travel unencrypted.\n` +
+    `  • SSH tunnel (no domain needed): keep the default --host 127.0.0.1, then on your computer run\n` +
+    `      ssh -L 8080:127.0.0.1:8080 user@this-server   and open http://localhost:8080\n` +
+    `  • HTTPS: --tls-cert cert.pem --tls-key key.pem, or Caddy/nginx on this machine with --trust-proxy\n` +
+    `  • Home network only: add --allow-http (or BLOCKPILOT_ALLOW_HTTP=1)`
+  )
 }
 
 /** Secrets at rest without an OS keychain: AES-256-GCM with a key file readable only by this user. */
@@ -121,12 +140,13 @@ const HELP = `BlockPilot ${VERSION} — 24/7 mode (web panel)
   node blockpilot-server.cjs [options]
 
   --port 8080          web panel port
-  --host 0.0.0.0       listen address (127.0.0.1 = this machine only)
+  --host 127.0.0.1     listen address (default: this machine only; SSH tunnel or a proxy)
   --data <dir>         data folder (default ~/.blockpilot)
   --servers <dir>      folder for new servers (default ~/BlockPilot Servers)
   --tls-cert <file>    HTTPS certificate (with --tls-key)
   --tls-key <file>
   --trust-proxy        running behind Caddy/nginx on this machine
+  --allow-http         plain HTTP on a network address (home LAN only)
   --reset-password     print a new random password and exit
   --set-password       type a new password and exit
 `
@@ -134,6 +154,8 @@ const HELP = `BlockPilot ${VERSION} — 24/7 mode (web panel)
 export async function main(argv = process.argv.slice(2)): Promise<void> {
   const args = parseArgs(argv)
   if (args.help) return void console.log(HELP)
+  const problem = args.resetPassword || args.setPassword ? null : listenProblem(args)
+  if (problem) throw new Error(problem)
   mkdirSync(args.data, { recursive: true, mode: 0o700 })
   const auth = new Auth(join(args.data, 'web-auth.json'))
 
@@ -221,8 +243,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     console.log(`\n  Password: ${firstPassword}`)
     console.log('  (shown once — change it with --set-password, a new one: --reset-password)\n')
   }
-  if (!args.tlsCert && !args.trustProxy && args.host !== '127.0.0.1' && args.host !== 'localhost')
-    console.log('Note: plain HTTP. Fine at home or over a VPN; on the open internet put HTTPS in front (see README: Caddy).\n')
+  if (!args.tlsCert && !isLoopback(args.host)) console.log('Warning: plain HTTP on a network address (--allow-http). Use it only at home or over a VPN.\n')
+  else if (isLoopback(args.host)) console.log(`Only this machine can open the panel. From your computer: ssh -L ${args.port}:127.0.0.1:${args.port} user@this-server\n`)
   logger.info(`BlockPilot ${VERSION} 24/7 mode on ${proto}://${args.host}:${args.port}`)
 
   // start what was running before the restart

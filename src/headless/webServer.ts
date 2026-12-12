@@ -10,7 +10,7 @@ import { createServer as createHttp, type IncomingMessage, type ServerResponse, 
 import { createServer as createHttps } from 'node:https'
 import { createReadStream, createWriteStream, existsSync, readFileSync } from 'node:fs'
 import { mkdir, readdir, rm, stat } from 'node:fs/promises'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { X509Certificate, createPrivateKey, randomBytes, randomUUID } from 'node:crypto'
 import { basename, extname, join, resolve, sep } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { API_METHODS, type ApiImpl, type Namespace } from '@shared/api'
@@ -167,6 +167,44 @@ export interface WebServerOptions {
   lang: () => string
 }
 
+/** 127.0.0.0/8, ::1 and their IPv4-mapped forms: the only peers whose X-Forwarded-* headers are believed. */
+export function isLoopback(address: string | undefined): boolean {
+  const a = (address ?? '').replace(/^::ffff:/i, '')
+  return a === '::1' || a === 'localhost' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(a)
+}
+
+/**
+ * Reads and checks the HTTPS certificate and key before the server starts, so a typo, an expired
+ * certificate or a key from another certificate fails with a clear message instead of a TLS stack trace.
+ */
+export function loadTls(certFile: string, keyFile: string, now = new Date()): { cert: Buffer; key: Buffer } {
+  const read = (file: string, what: string) => {
+    try {
+      return readFileSync(file)
+    } catch (e) {
+      throw new Error(`Cannot read the TLS ${what} ${file}: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`)
+    }
+  }
+  const cert = read(certFile, 'certificate')
+  const key = read(keyFile, 'key')
+  let x509: X509Certificate
+  try {
+    x509 = new X509Certificate(cert)
+  } catch {
+    throw new Error(`${certFile} is not a PEM certificate`)
+  }
+  let privateKey
+  try {
+    privateKey = createPrivateKey(key)
+  } catch {
+    throw new Error(`${keyFile} is not an unencrypted PEM private key`)
+  }
+  if (!x509.checkPrivateKey(privateKey)) throw new Error(`${keyFile} does not belong to the certificate ${certFile}`)
+  if (new Date(x509.validTo) < now) throw new Error(`The TLS certificate expired on ${x509.validTo}`)
+  if (new Date(x509.validFrom) > now) throw new Error(`The TLS certificate is not valid before ${x509.validFrom}`)
+  return { cert, key }
+}
+
 function cookieOf(req: IncomingMessage, name: string): string | undefined {
   for (const part of (req.headers.cookie ?? '').split(';')) {
     const [k, ...v] = part.trim().split('=')
@@ -206,8 +244,14 @@ export function startWebServer(o: WebServerOptions): Promise<Server> {
     const lang = o.lang() === 'en' ? 'en' : 'ru'
     return raw.replace('<head>', `<head>\n    <meta name="blockpilot-web" content="1" />\n    <meta name="blockpilot-lang" content="${lang}" />`)
   }
-  const ipOf = (req: IncomingMessage) => (o.trustProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() : '') || req.socket.remoteAddress || '?'
-  const secure = (req: IncomingMessage) => !!o.tls || (!!o.trustProxy && req.headers['x-forwarded-proto'] === 'https')
+  // a reverse proxy is believed only when the request really comes from this machine: anyone who reaches
+  // the port directly could otherwise fake their IP (dodging the login rate limit) or claim HTTPS
+  const viaProxy = (req: IncomingMessage) => !!o.trustProxy && isLoopback(req.socket.remoteAddress)
+  // the proxy appends the address it saw: the last entry, earlier ones are whatever the client sent
+  const ipOf = (req: IncomingMessage) => (viaProxy(req) ? String(req.headers['x-forwarded-for'] ?? '').split(',').pop()!.trim() : '') || req.socket.remoteAddress || '?'
+  const secure = (req: IncomingMessage) => !!o.tls || (viaProxy(req) && String(req.headers['x-forwarded-proto'] ?? '').split(',').pop()!.trim() === 'https')
+  const cookie = (req: IncomingMessage, value: string, maxAge: number) =>
+    `${COOKIE}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secure(req) ? '; Secure' : ''}`
   const authed = (req: IncomingMessage) => o.auth.check(cookieOf(req, COOKIE))
   /** Blocks cross-site requests: custom header (forces a CORS preflight we never allow) + Origin = Host. */
   const sameOrigin = (req: IncomingMessage) => {
@@ -223,6 +267,7 @@ export function startWebServer(o: WebServerOptions): Promise<Server> {
 
   const handler = async (req: IncomingMessage, res: ServerResponse) => {
     headers(res)
+    if (secure(req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000')
     const url = new URL(req.url ?? '/', 'http://x')
     const path = url.pathname
     try {
@@ -248,13 +293,13 @@ export function startWebServer(o: WebServerOptions): Promise<Server> {
           return json(res, 429, { error: 'rate', retryAfter: r.retryAfter })
         }
         if (!r.token) return json(res, 401, { error: 'wrong' })
-        res.setHeader('Set-Cookie', `${COOKIE}=${r.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${30 * 86400}${secure(req) ? '; Secure' : ''}`)
+        res.setHeader('Set-Cookie', cookie(req, r.token, 30 * 86400))
         return json(res, 200, { ok: true })
       }
       if (path === '/auth/logout' && req.method === 'POST') {
         if (!sameOrigin(req)) return json(res, 403, { error: 'forbidden' })
         o.auth.logout(cookieOf(req, COOKIE))
-        res.setHeader('Set-Cookie', `${COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`)
+        res.setHeader('Set-Cookie', cookie(req, '', 0))
         return json(res, 200, { ok: true })
       }
 
@@ -340,7 +385,12 @@ export function startWebServer(o: WebServerOptions): Promise<Server> {
     }
   }
 
-  const server = o.tls ? createHttps({ cert: readFileSync(o.tls.cert), key: readFileSync(o.tls.key) }, handler) : createHttp(handler)
+  let server: Server
+  try {
+    server = o.tls ? createHttps(loadTls(o.tls.cert, o.tls.key), handler) : createHttp(handler)
+  } catch (e) {
+    return Promise.reject(e)
+  }
   server.requestTimeout = 0 // uploads of big worlds
   server.headersTimeout = 30_000
   return new Promise((resolve, reject) => {
