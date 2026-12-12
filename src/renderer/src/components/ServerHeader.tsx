@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeftRight, ChevronDown, Clock, Copy, FolderOpen, Globe2, Home, Link2, Network, Play, RotateCw, Settings2, Share2, Square, Wrench } from 'lucide-react'
+import { ArrowLeftRight, ChevronDown, Clock, Copy, CopyPlus, FolderOpen, Globe2, Home, Link2, Network, Play, RotateCw, Settings2, Share2, Square, Wrench } from 'lucide-react'
 import { SERVER_TYPE_LABELS, formatDuration } from '@shared/minecraft'
 import type { LocalAddress, ServerSummary } from '@shared/types'
 import { api } from '../api'
@@ -9,7 +9,7 @@ import { ServerIcon } from './ServerIcon'
 import { statusMeta } from './Status'
 import { Badge, Button, IconButton, cx } from './ui'
 import { copyText } from '../lib/storage'
-import { t } from '@shared/i18n'
+import { dateLocale, t } from '@shared/i18n'
 
 export function ServerHeader({ server }: { server: ServerSummary }) {
   const now = useNow(1000)
@@ -36,6 +36,7 @@ export function ServerHeader({ server }: { server: ServerSummary }) {
             {SERVER_TYPE_LABELS[config.type]} {config.version}
           </Badge>
           {state.rconConnected && <Badge tone="blue" title={t("RCON подключён: TPS, живые данные игроков")}>RCON</Badge>}
+          {config.clonedFrom && <CloneOrigin from={config.clonedFrom} />}
         </div>
         <div className="mt-1 flex items-center gap-4 text-[12px] text-ink-3">
           <span className="flex items-center gap-1.5">
@@ -55,6 +56,9 @@ export function ServerHeader({ server }: { server: ServerSummary }) {
           <FolderOpen className="size-4" />
         </IconButton>
         )}
+        <IconButton title={t("Создать копию: тестовый сервер с теми же модами и настройками")} onClick={() => openDialog({ kind: 'clone', id })}>
+          <CopyPlus className="size-4" />
+        </IconButton>
         <IconButton title={t("Перенос мира: загрузить свой мир или забрать мир сервера")} onClick={() => openDialog({ kind: 'world', id })}>
           <ArrowLeftRight className="size-4" />
         </IconButton>
@@ -103,6 +107,22 @@ export function ServerHeader({ server }: { server: ServerSummary }) {
         </Button>
       </div>
     </div>
+  )
+}
+
+/** «Копия» badge: which server this was copied from and when; a click opens the original if it still exists. */
+function CloneOrigin({ from }: { from: NonNullable<ServerSummary['config']['clonedFrom']> }) {
+  const exists = useApp((s) => s.servers.some((x) => x.config.id === from.id))
+  const when = new Date(from.at).toLocaleDateString(dateLocale())
+  const title = t("Копия сервера «{0}» от {1} ({2})", from.name, when, from.mode === 'full' ? t("полная") : t("с новым миром"))
+  return exists ? (
+    <button className="rounded-md" title={`${title}. ${t("Нажмите, чтобы открыть оригинал")}`} onClick={() => useApp.getState().select(from.id)}>
+      <Badge tone="violet">{t("Копия")}</Badge>
+    </button>
+  ) : (
+    <Badge tone="violet" title={`${title}. ${t("Оригинал удалён")}`}>
+      {t("Копия")}
+    </Badge>
   )
 }
 

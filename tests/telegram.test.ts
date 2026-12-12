@@ -26,6 +26,8 @@ beforeAll(async () => {
       if (m[2] === 'sendMessage') sent.push(json)
       if (m[2] === 'getUpdates') {
         if (!queue.length) await new Promise((r) => setTimeout(r, 150))
+        // a long poll aborted meanwhile (a service that was stopped) must not swallow the next updates
+        if (res.destroyed || req.socket.destroyed) return
         const out = queue
         queue = []
         return res.end(JSON.stringify({ ok: true, result: out }))
