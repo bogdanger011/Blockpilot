@@ -12,6 +12,8 @@ WorkingDirectory=/opt/blockpilot
 Environment=BLOCKPILOT_DATA=/var/lib/blockpilot
 Environment=BLOCKPILOT_SERVERS=/var/lib/blockpilot/servers
 Environment=BLOCKPILOT_PORT=8080
+# the panel listens on this machine only: open it through an SSH tunnel or an HTTPS proxy (see README)
+Environment=BLOCKPILOT_HOST=127.0.0.1
 Environment=LANG=ru_RU.UTF-8
 ExecStart=/usr/bin/env node /opt/blockpilot/blockpilot-server.cjs
 # servers get up to 2 minutes to save their worlds on stop/reboot

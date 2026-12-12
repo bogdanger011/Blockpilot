@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { generateKeyPairSync } from 'node:crypto'
-import { explainSshError, installOnVps, normalizeKey, packageFiles, readPrivateKey, resetPanelPassword, validateTarget } from '../src/main/core/VpsInstaller'
+import { explainSshError, installOnVps, normalizeKey, openPanelTunnel, packageFiles, panelPort, readPrivateKey, resetPanelPassword, validateTarget } from '../src/main/core/VpsInstaller'
 
 describe('VPS installer: input checks', () => {
   it('validates host, user, port and credentials', () => {
@@ -48,6 +48,12 @@ describe('VPS installer: input checks', () => {
     expect(explainSshError(new Error('connect ECONNREFUSED 1.2.3.4:22'))).toMatch(/SSH/)
   })
 
+  it('reads the panel port from new and old saved addresses', () => {
+    expect(panelPort('http://127.0.0.1:8080')).toBe(8080)
+    expect(panelPort('http://140.238.1.2:9000/')).toBe(9000)
+    expect(panelPort(undefined)).toBe(8080)
+  })
+
   it('refuses a package without the install files', async () => {
     await expect(packageFiles(mkdtempSync(join(tmpdir(), 'bp-pkg-')))).rejects.toThrow()
   })
@@ -70,8 +76,13 @@ describe.skipIf(!RUN)('VPS installer over real SSH', () => {
     expect(pinned).toMatch(/^SHA256:/)
     expect(r.password).toMatch(/^[a-z2-9]{5}(-[a-z2-9]{5}){3}$/)
     expect(r.reachable).toBe(true)
-    const login = await fetch(r.panelUrl + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-blockpilot': '1' }, body: JSON.stringify({ password: r.password }) })
+    expect(r.panelUrl).toBe('http://127.0.0.1:8080')
+    // not reachable from outside any more: only through SSH
+    await expect(fetch(`http://${target.host}:8080/login`, { signal: AbortSignal.timeout(3000) })).rejects.toThrow()
+    const tun = await openPanelTunnel(target, pinned, panelPort(r.panelUrl))
+    const login = await fetch(tun.url + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-blockpilot': '1' }, body: JSON.stringify({ password: r.password }) })
     expect(login.status).toBe(200)
+    tun.close()
   }, 600_000)
 
   it('updates in place (no new password), resets the password, pins the host key', async () => {
@@ -80,8 +91,10 @@ describe.skipIf(!RUN)('VPS installer over real SSH', () => {
     const pw = await resetPanelPassword(target, pinned)
     expect(pw).toMatch(/^[a-z2-9]{5}(-[a-z2-9]{5}){3}$/)
     await new Promise((res) => setTimeout(res, 300))
-    const login = await fetch(r.panelUrl + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-blockpilot': '1' }, body: JSON.stringify({ password: pw }) })
+    const tun = await openPanelTunnel(target, pinned, panelPort(r.panelUrl))
+    const login = await fetch(tun.url + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-blockpilot': '1' }, body: JSON.stringify({ password: pw }) })
     expect(login.status).toBe(200)
+    tun.close()
     await expect(resetPanelPassword(target, 'SHA256:somethingelse')).rejects.toThrow(/HOSTKEY/)
   }, 600_000)
 

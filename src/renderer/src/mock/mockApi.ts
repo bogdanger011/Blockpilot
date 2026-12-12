@@ -991,8 +991,8 @@ export function createMockApi(): CraftApi {
           emit('vps:log', { line, step })
         }
         mockVps.password = mockVps.password ?? 'k7mqx-2pwhd-r9tne-4fbza'
-        mockVps.saved = { host: input.host, port: input.port, user: input.user, keyPath: input.keyPath, fingerprint: 'SHA256:q2Xk…', panelUrl: `http://${input.host}:8080`, installedAt: now(), reachable: true, os: 'ubuntu 24.04', arch: 'aarch64', memMB: 23980 }
-        return { panelUrl: `http://${input.host}:8080`, password: mockVps.password, reachable: true, os: 'ubuntu 24.04', arch: 'aarch64', memMB: 23980 }
+        mockVps.saved = { host: input.host, port: input.port, user: input.user, keyPath: input.keyPath, fingerprint: 'SHA256:q2Xk…', panelUrl: 'http://127.0.0.1:8080', installedAt: now(), reachable: true, os: 'ubuntu 24.04', arch: 'aarch64', memMB: 23980 }
+        return { panelUrl: 'http://127.0.0.1:8080', password: mockVps.password, reachable: true, os: 'ubuntu 24.04', arch: 'aarch64', memMB: 23980 }
       },
       password: async () => mockVps.password ?? null,
       resetPassword: async () => (mockVps.password = 'n3vfa-8ckz2-hq7tw-m5ruj'),

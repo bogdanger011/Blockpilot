@@ -251,9 +251,10 @@ export interface InvokeApi {
     password(): Promise<string | null>
     /** Sets a new random panel password on the server (password auth: pass it again). */
     resetPassword(sshPassword?: string): Promise<string>
-    openPanel(): Promise<void>
-    /** Checks from here that the panel answers. */
-    check(): Promise<boolean>
+    /** Opens the panel in the browser through an SSH tunnel (password auth: pass the SSH password). */
+    openPanel(sshPassword?: string): Promise<void>
+    /** Checks through the SSH tunnel that the panel answers. */
+    check(sshPassword?: string): Promise<boolean>
     forget(): Promise<void>
   }
   world: {

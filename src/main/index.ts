@@ -11,16 +11,31 @@ import { Updater } from './updater'
 import { CloudClient } from './core/CloudClient'
 import { getLanguage, t } from '@shared/i18n'
 import { applyLanguage, setSystemLocaleProvider } from './lang'
+import { installFatalHandlers } from './fatal'
 
 const logger = new Logger(join(app.getPath('userData'), 'logs'))
-process.on('uncaughtException', (err) => logger.error('Uncaught exception', err))
-process.on('unhandledRejection', (err) => logger.error('Unhandled rejection', err))
 
 let mainWindow: BrowserWindow | null = null
 let core: CraftCore | null = null
 let quitting = false
 
-function send<E extends keyof CraftEvents>(event: E, payload: CraftEvents[E]): void {
+// An uncaught exception stops the servers (worlds saved) and exits with code 1 instead of running on in an
+// unknown state; a stray rejected promise is logged and shown. See fatal.ts.
+const guard = installFatalHandlers({
+  log: logger,
+  shutdown: async () => {
+    quitting = true
+    await core?.shutdown()
+  },
+  timeoutMs: () => ((core?.settings.get().stopTimeoutSec ?? 90) + 30) * 1000,
+  exit: (code) => app.exit(code),
+  report: (err) => dialog.showErrorBox('BlockPilot', t("Внутренняя ошибка, BlockPilot закрылся. Серверы остановлены, миры сохранены. Подробности в журнале:\n{0}\n\n{1}", logger.file, err instanceof Error ? err.message : String(err))),
+  notify: (err) => send('toast', { kind: 'error', title: t("Внутренняя ошибка"), message: t("{0}. Подробности в журнале программы.", err instanceof Error ? err.message : String(err)) })
+})
+
+function send<E extends keyof CraftEvents>(event: E, payload: CraftEvents[E]): void;
+function send(event: 'toast', payload: { kind: string; title: string; message?: string }): void;
+function send(event: string, payload: unknown): void {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(event, payload)
 }
 
@@ -140,7 +155,8 @@ if (!app.requestSingleInstanceLock()) {
         botUsername: import.meta.env.MAIN_VITE_TELEGRAM_BOT ?? '',
         // the 24/7 package uploaded by the VPS wizard: bundled into the installer, out/server in development
         server247Dir: app.isPackaged ? join(process.resourcesPath, 'server247') : join(app.getAppPath(), 'out', 'server')
-      })
+      }),
+      () => guard.stopping || quitting
     )
     createWindow()
     app.on('activate', () => {

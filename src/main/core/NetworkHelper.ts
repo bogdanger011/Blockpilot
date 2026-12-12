@@ -133,7 +133,8 @@ export async function defaultGateway(): Promise<string | undefined> {
 
 export async function publicIp(): Promise<string | undefined> {
   try {
-    const res = await env.fetch('https://api.ipify.org?format=json', { headers: { 'User-Agent': env.userAgent } })
+    // a network that swallows the request (captive portal, DNS that never answers) must not hang the dialog
+    const res = await env.fetch('https://api.ipify.org?format=json', { headers: { 'User-Agent': env.userAgent }, signal: AbortSignal.timeout(8000) })
     if (!res.ok) return undefined
     const ip = ((await res.json()) as { ip?: string }).ip
     return classifyIp(ip) === 'public' ? ip : undefined
@@ -164,8 +165,16 @@ export class UpnpError extends Error {
 }
 
 /** Plain node:http for LAN requests (never through a proxy). */
+/** `timeoutMs` is the idle limit; the whole exchange is also capped (a router that drips its answer). */
 function lanHttp(url: string, opts: { method?: string; headers?: Record<string, string>; body?: string; timeoutMs?: number } = {}): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
+    const deadline = setTimeout(() => req.destroy(new Error('timeout')), (opts.timeoutMs ?? 5000) * 2)
+    const done = <T>(fn: (v: T) => void) => (v: T) => {
+      clearTimeout(deadline)
+      fn(v)
+    }
+    resolve = done(resolve)
+    reject = done(reject)
     const req = request(url, { method: opts.method ?? 'GET', headers: opts.headers, timeout: opts.timeoutMs ?? 5000 }, (res) => {
       const chunks: Buffer[] = []
       res.on('data', (c: Buffer) => chunks.push(c))
@@ -294,6 +303,12 @@ export async function upnpGetMapping(gw: UpnpGateway, port: number, protocol: 'T
   }
 }
 
+/**
+ * A mapping lives for this long unless renewed (NetworkService renews it while the server runs), so a port
+ * does not stay open forever if BlockPilot crashes or the computer loses power while a server is up.
+ */
+export const UPNP_LEASE_SEC = 4 * 3600
+
 export async function upnpAddMapping(gw: UpnpGateway, port: number, protocol: 'TCP' | 'UDP', client: string, description: string): Promise<void> {
   const args = (lease: number) => ({
     NewRemoteHost: '',
@@ -306,13 +321,14 @@ export async function upnpAddMapping(gw: UpnpGateway, port: number, protocol: 'T
     NewLeaseDuration: lease
   })
   try {
-    await soap(gw, 'AddPortMapping', args(0))
+    await soap(gw, 'AddPortMapping', args(UPNP_LEASE_SEC))
   } catch (err) {
     if (err instanceof UpnpError && err.code === 718) {
       throw new UpnpError(718, t("Порт {0} на роутере уже занят другим устройством", port))
     }
-    // some routers refuse permanent (0) leases — retry with a week
-    await soap(gw, 'AddPortMapping', args(7 * 24 * 3600))
+    // 725 OnlyPermanentLeasesSupported (UPnP IGD v1 routers), some answer 402 to any lease: permanent then
+    if (err instanceof UpnpError && (err.code === 725 || err.code === 402)) return void (await soap(gw, 'AddPortMapping', args(0)))
+    throw err
   }
 }
 
@@ -392,25 +408,84 @@ export async function upstreamDevice(routerIp: string): Promise<string | undefin
 
 export const firewallRuleName = (port: number, protocol: 'TCP' | 'UDP') => `BlockPilot Minecraft ${protocol} ${port}`
 
+const FIREWALL_RULES_KEY = 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\FirewallRules'
+
+/** Firewall rules from `reg query` of the rules key: one `<id>    REG_SZ    v2.x|Field=Value|…|` line each. */
+function regRules(regOutput: string): { id: string; fields: Map<string, string[]> }[] {
+  const out: { id: string; fields: Map<string, string[]> }[] = []
+  for (const line of regOutput.split(/\r?\n/)) {
+    const m = /^\s{2,}(.+?)\s+REG_SZ\s+(v\d.*)$/.exec(line)
+    if (!m) continue
+    const fields = new Map<string, string[]>()
+    for (const part of m[2].split('|')) {
+      const eq = part.indexOf('=')
+      if (eq > 0) fields.set(part.slice(0, eq), [...(fields.get(part.slice(0, eq)) ?? []), part.slice(eq + 1)])
+    }
+    out.push({ id: m[1].trim(), fields })
+  }
+  return out
+}
+
+const PROTO_NUM = { TCP: '6', UDP: '17' } as const
+
+/**
+ * State of our inbound rule for `port`: 'ok' only if a rule with our name is enabled, allows, is inbound and
+ * covers this protocol and port — a rule someone switched off or edited does not count. Language-independent.
+ */
+export function parseFirewallRule(regOutput: string, port: number, protocol: 'TCP' | 'UDP'): 'ok' | 'broken' | 'missing' {
+  const ours = regRules(regOutput).filter((r) => r.fields.get('Name')?.[0] === firewallRuleName(port, protocol))
+  if (!ours.length) return 'missing'
+  const covers = (ports: string[] = []) =>
+    ports.some((p) =>
+      p.split(',').some((x) => {
+        const [lo, hi] = x.split('-').map(Number)
+        return hi ? port >= lo && port <= hi : lo === port
+      })
+    )
+  const good = ours.some(
+    (r) =>
+      r.fields.get('Active')?.[0]?.toUpperCase() === 'TRUE' &&
+      r.fields.get('Action')?.[0] === 'Allow' &&
+      r.fields.get('Dir')?.[0] === 'In' &&
+      r.fields.get('Protocol')?.[0] === PROTO_NUM[protocol] &&
+      covers(r.fields.get('LPort'))
+  )
+  return good ? 'ok' : 'broken'
+}
+
+/** null = not Windows; otherwise whether a working rule of ours exists (see parseFirewallRule). */
 export async function firewallRuleExists(port: number, protocol: 'TCP' | 'UDP' = 'TCP'): Promise<boolean | null> {
   if (process.platform !== 'win32') return null
-  const { code } = await run('netsh', ['advfirewall', 'firewall', 'show', 'rule', `name=${firewallRuleName(port, protocol)}`])
-  return code === 0
+  const { code, out } = await run('reg', ['query', FIREWALL_RULES_KEY])
+  if (code === 0) return parseFirewallRule(out, port, protocol) === 'ok'
+  // no access to the registry: fall back to netsh (it only knows whether the name exists)
+  return (await run('netsh', ['advfirewall', 'firewall', 'show', 'rule', `name=${firewallRuleName(port, protocol)}`])).code === 0
 }
 
-/** Adds an inbound allow rule. Triggers the Windows UAC prompt (netsh needs admin rights). */
+/**
+ * Adds inbound allow rules (one UAC prompt for all of them). Rules of ours that already exist are replaced
+ * first, so a disabled or edited copy is repaired instead of duplicated. The result is checked, not assumed.
+ */
 export async function addFirewallRule(port: number, protocols: ('TCP' | 'UDP')[]): Promise<boolean> {
   if (process.platform !== 'win32') return true
-  const cmds = protocols
-    .map((p) => `advfirewall firewall add rule name="${firewallRuleName(port, p)}" dir=in action=allow protocol=${p} localport=${port}`)
-    .map((args) => `Start-Process -FilePath netsh -ArgumentList '${args}' -Verb RunAs -Wait -WindowStyle Hidden`)
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(t("Неверный порт"))
+  const inner = protocols
+    .map((p) => {
+      const name = firewallRuleName(port, p)
+      return `netsh advfirewall firewall delete rule name="${name}" | Out-Null; netsh advfirewall firewall add rule name="${name}" dir=in action=allow protocol=${p} localport=${port} | Out-Null`
+    })
     .join('; ')
-  const { code } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmds], 120_000)
-  if (code !== 0) throw new Error(t("Не удалось добавить правило брандмауэра (запрос прав администратора отклонён?)"))
-  return (await firewallRuleExists(port, protocols[0])) ?? true
+  const cmd = `Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand','${encodePs(inner)}' -Verb RunAs -Wait -WindowStyle Hidden`
+  const { code, out } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], 120_000)
+  if (code !== 0) {
+    if (/cancel|отмен/i.test(out)) throw new Error(t("Windows не дала прав администратора: в запросе нажали «Нет». Нажмите «Исправить» ещё раз и выберите «Да»."))
+    throw new Error(t("Не удалось добавить правило брандмауэра (запрос прав администратора отклонён?)"))
+  }
+  for (const p of protocols)
+    if ((await firewallRuleExists(port, p)) === false)
+      throw new Error(t("Правило брандмауэра для порта {0} ({1}) не появилось. Добавьте его вручную: «Брандмауэр Защитника Windows → Дополнительные параметры → Правила для входящих».", port, p))
+  return true
 }
-
-const FIREWALL_RULES_KEY = 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\FirewallRules'
 
 /**
  * Parses `reg query` output of the firewall rules key. Each value is one rule:
@@ -472,7 +547,8 @@ export async function checkFromInternet(host: string, port: number): Promise<Ext
   const address = `${host}:${port}`
   try {
     const res = await env.fetch(`https://api.mcstatus.io/v2/status/java/${encodeURIComponent(address)}`, {
-      headers: { 'User-Agent': env.userAgent }
+      headers: { 'User-Agent': env.userAgent },
+      signal: AbortSignal.timeout(20_000)
     })
     if (!res.ok) return { reachable: false, address, checkedAt: Date.now(), error: t("Сервис проверки ответил HTTP {0}", res.status) }
     const d = (await res.json()) as { online: boolean; motd?: { clean?: string }; players?: { online: number; max: number } }

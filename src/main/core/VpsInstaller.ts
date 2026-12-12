@@ -1,8 +1,10 @@
 // "Server 24/7": installs the BlockPilot web panel on a VPS (Oracle Cloud Free Tier or any Ubuntu/Debian
 // machine) over SSH from the desktop app: connect with the key the cloud gave, upload the 24/7 package,
 // run install-linux.sh with sudo, read the panel password. The host key is pinned on first contact (TOFU).
+// The panel listens on the VPS's 127.0.0.1 only: this app opens it through an SSH tunnel (openPanelTunnel).
 import { createHash, createPrivateKey, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
+import { createServer, type AddressInfo } from 'node:net'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { join, posix } from 'node:path'
 import type { Client as SshClient, ConnectConfig, SFTPWrapper } from 'ssh2'
@@ -82,6 +84,9 @@ export function explainSshError(err: Error & { level?: string; code?: string }):
 interface Session {
   exec(cmd: string, onData?: (s: string) => void, stdin?: string): Promise<{ code: number; out: string }>
   sftp(): Promise<SFTPWrapper>
+  /** A TCP stream to 127.0.0.1:`port` on the server (SSH direct-tcpip). */
+  forward(port: number): Promise<NodeJS.ReadWriteStream & { close(): void }>
+  onClose(fn: () => void): void
   end(): void
   fingerprint: string
 }
@@ -139,6 +144,8 @@ async function connect(c: VpsCredentials, pinned: string | undefined, onFingerpr
         })
       }),
     sftp: () => new Promise((resolve, reject) => client.sftp((err, s) => (err ? reject(err) : resolve(s)))),
+    forward: (port) => new Promise((resolve, reject) => client.forwardOut('127.0.0.1', 0, '127.0.0.1', port, (err, ch) => (err ? reject(err) : resolve(ch)))),
+    onClose: (fn) => void client.on('close', fn),
     end: () => client.end()
   }
 }
@@ -170,8 +177,6 @@ export interface InstallOptions {
   pinned?: string
   onFingerprint: (fp: string) => void
   log: VpsLog
-  /** For tests: check the panel from here (default: http://host:port/login). */
-  probe?: (url: string) => Promise<boolean>
 }
 
 /** Installs or updates BlockPilot 24/7 on the server. */
@@ -227,12 +232,10 @@ export async function installOnVps(c: VpsCredentials, o: InstallOptions): Promis
     if (r.code !== 0 || !/BP_DONE/.test(r.out)) throw new Error(t("Установка не удалась (код {0}). Последние строки: {1}", r.code, r.out.trim().split('\n').slice(-3).join(' / ')))
 
     const port = Number(/BP_DONE port=(\d+)/.exec(r.out)?.[1] ?? 8080)
-    const host = c.host.includes(':') && !c.host.startsWith('[') ? `[${c.host}]` : c.host
-    const panelUrl = `http://${host}:${port}`
-    o.log(t("Проверка панели снаружи: {0}…", panelUrl), 'panel')
-    const probe = o.probe ?? ((u: string) => fetch(u + '/login', { signal: AbortSignal.timeout(8000) }).then((x) => x.ok, () => false))
-    const reachable = await probe(panelUrl)
-    o.log(reachable ? t("Панель открывается ✓") : t("⚠ Панель работает, но снаружи порт {0} закрыт. Откройте его в Security List (шаг 4) и проверьте ещё раз.", port), 'done')
+    // the panel is not exposed: panelUrl is its address on the server itself, reached through SSH
+    const panelUrl = `http://127.0.0.1:${port}`
+    const reachable = /BP_PANEL=up/.test(r.out)
+    o.log(reachable ? t("Панель работает ✓ Она открывается только через SSH-туннель — кнопка «Открыть панель».") : t("⚠ Панель на сервере не запустилась. Журнал: journalctl -u blockpilot -n 50"), 'done')
     return { panelUrl, password, reachable, os: os ? `${os[1]} ${os[2]}`.trim() : undefined, arch, memMB: mem || undefined }
   } finally {
     s.end()
@@ -253,3 +256,60 @@ export async function resetPanelPassword(c: VpsCredentials, pinned: string | und
     s.end()
   }
 }
+
+export interface PanelTunnel {
+  /** http://127.0.0.1:<local port> on this computer. */
+  url: string
+  readonly closed: boolean
+  close(): void
+}
+
+/**
+ * Opens the panel through SSH: a local port on 127.0.0.1 whose connections are forwarded to the panel on the
+ * server's own 127.0.0.1. Nothing on the server is exposed to the internet, and the traffic is encrypted by SSH.
+ */
+export async function openPanelTunnel(c: VpsCredentials, pinned: string | undefined, remotePort: number): Promise<PanelTunnel> {
+  validateTarget(c)
+  if (!Number.isInteger(remotePort) || remotePort < 1 || remotePort > 65535) throw new Error(t("Неверный порт панели"))
+  const s = await connect(c, pinned, () => undefined)
+  const sockets = new Set<import('node:net').Socket>()
+  const server = createServer((sock) => {
+    sockets.add(sock)
+    sock.on('close', () => sockets.delete(sock))
+    sock.on('error', () => sock.destroy())
+    s.forward(remotePort).then(
+      (ch) => {
+        ch.on('error', () => sock.destroy())
+        sock.on('close', () => ch.close())
+        sock.pipe(ch).pipe(sock)
+      },
+      () => sock.destroy()
+    )
+  })
+  let closed = false
+  const close = () => {
+    if (closed) return
+    closed = true
+    server.close()
+    for (const sock of sockets) sock.destroy()
+    s.end()
+  }
+  s.onClose(close)
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => resolve())
+  }).catch((e) => {
+    close()
+    throw e
+  })
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    get closed() {
+      return closed
+    },
+    close
+  }
+}
+
+/** The panel's port on the server from a saved panelUrl (older installs saved http://<public ip>:8080). */
+export const panelPort = (panelUrl: string | undefined): number => Number(/:(\d+)\/?$/.exec(panelUrl ?? '')?.[1]) || 8080

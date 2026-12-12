@@ -17,6 +17,7 @@ import {
   vpnAddresses,
   publicIp,
   upnpAddMapping,
+  UPNP_LEASE_SEC,
   upnpDeleteMapping,
   upnpExternalIp,
   upnpGetMapping,
@@ -46,7 +47,9 @@ export interface NetworkDeps {
 export class NetworkService {
   private gw: { at: number; value: UpnpGateway | null; ignored?: string } | null = null
   /** Mappings this app created: serverId → ports. */
-  private mapped = new Map<string, { port: number; bedrock?: number }>()
+  private mapped = new Map<string, { port: number; bedrock?: number; lanIp: string; label: string }>()
+  private queue = new Map<string, Promise<unknown>>()
+  private renewTimer: NodeJS.Timeout | undefined
   private upstreamCache = new Map<string, string | undefined>()
   private deps: NetworkDeps
 
@@ -134,38 +137,106 @@ export class NetworkService {
     }
   }
 
-  async openPort(s: ManagedServer): Promise<void> {
+  /**
+   * Port operations of one server run one after another: a quick start → stop must not let "close" overtake
+   * "open" (the port would stay open after the server stopped) or two "open"s race each other.
+   */
+  private serial<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.queue.get(id) ?? Promise.resolve()
+    const next = prev.catch(() => undefined).then(fn)
+    const tail = next.catch(() => undefined)
+    this.queue.set(id, tail)
+    void tail.then(() => {
+      if (this.queue.get(id) === tail) this.queue.delete(id)
+    })
+    return next
+  }
+
+  openPort(s: ManagedServer): Promise<void> {
+    return this.serial(s.id, () => this.doOpen(s))
+  }
+
+  private async doOpen(s: ManagedServer): Promise<void> {
     const gw = await this.gateway(true)
     if (!gw) throw new Error(t("Роутер не ответил по UPnP. Включите UPnP в настройках роутера или откройте порт вручную (инструкция ниже)."))
     const { port } = await this.port(s)
     const lanIp = lanIpFor(gw.host)
     const label = `BlockPilot ${s.config.name}`.slice(0, 60)
     try {
+      // never take over a forward the owner made for another computer
+      const existing = await upnpGetMapping(gw, port, 'TCP').catch(() => null)
+      if (existing && existing.client && existing.client !== lanIp) throw new Error(t("Порт {0} на роутере уже направлен на другой компьютер ({1}). Уберите то правило в роутере или смените порт сервера.", port, existing.client))
       await upnpAddMapping(gw, port, 'TCP', lanIp, label)
+      // tracked right away: whatever fails next, this one is closed again when the server stops
+      this.mapped.set(s.id, { port, lanIp, label })
+      const check = await upnpGetMapping(gw, port, 'TCP')
+      if (!check) throw new Error(t("Роутер ответил «готово», но правила для порта {0} у него нет", port))
+      if (check.client !== lanIp) throw new Error(t("Роутер направил порт на другой компьютер ({0})", check.client))
       const bedrock = await geyserPort(s.dir)
       if (bedrock) {
         // Geyser: RakNet / NetherNet over UDP, NetherNet "built-in signaling" over TCP on the same port
-        await upnpAddMapping(gw, bedrock, 'UDP', lanIp, `${label} Bedrock`.slice(0, 60))
-        if (bedrock !== port) await upnpAddMapping(gw, bedrock, 'TCP', lanIp, `${label} Bedrock`.slice(0, 60)).catch(() => undefined)
+        try {
+          await upnpAddMapping(gw, bedrock, 'UDP', lanIp, `${label} Bedrock`.slice(0, 60))
+          this.mapped.set(s.id, { port, bedrock, lanIp, label })
+          if (bedrock !== port) await upnpAddMapping(gw, bedrock, 'TCP', lanIp, `${label} Bedrock`.slice(0, 60)).catch(() => undefined)
+        } catch (err) {
+          throw new Error(t("Порт Java {0} открыт, а порт Bedrock {1} (UDP) роутер открыть не дал: {2}", port, bedrock, upnpMessage(err)))
+        }
       }
-      const check = await upnpGetMapping(gw, port, 'TCP')
-      if (check && check.client !== lanIp) throw new Error(t("Роутер направил порт на другой компьютер ({0})", check.client))
-      this.mapped.set(s.id, { port, bedrock })
+      this.scheduleRenew()
     } catch (err) {
       throw new Error(upnpMessage(err))
     }
   }
 
-  async closePort(s: ManagedServer): Promise<void> {
+  closePort(s: ManagedServer): Promise<void> {
+    return this.serial(s.id, () => this.doClose(s))
+  }
+
+  private async doClose(s: ManagedServer): Promise<void> {
     const gw = await this.gateway()
     if (!gw) return
     const known = this.mapped.get(s.id)
     const { port } = await this.port(s)
+    const lanIp = known?.lanIp ?? lanIpFor(gw.host)
+    const tcp = known?.port ?? port
     const bedrock = known?.bedrock ?? (await geyserPort(s.dir))
-    await upnpDeleteMapping(gw, known?.port ?? port, 'TCP').catch(() => undefined)
-    if (bedrock) await upnpDeleteMapping(gw, bedrock, 'UDP').catch(() => undefined)
-    if (bedrock && bedrock !== (known?.port ?? port)) await upnpDeleteMapping(gw, bedrock, 'TCP').catch(() => undefined)
+    const targets: [number, 'TCP' | 'UDP'][] = [[tcp, 'TCP']]
+    if (bedrock) targets.push([bedrock, 'UDP'])
+    if (bedrock && bedrock !== tcp) targets.push([bedrock, 'TCP'])
+    for (const [p, proto] of targets) {
+      // only rules that point at this computer: a forward to another machine on the LAN is not ours to remove
+      const m = await upnpGetMapping(gw, p, proto).catch(() => undefined)
+      if (m === null || (m && m.client !== lanIp)) continue
+      if (m === undefined && !known) continue // could not read it and we did not create it: leave it
+      await upnpDeleteMapping(gw, p, proto).catch(() => undefined)
+    }
     this.mapped.delete(s.id)
+    if (!this.mapped.size) this.stopRenew()
+  }
+
+  /** Mappings are leased (UPNP_LEASE_SEC): renew ours while their servers run. */
+  private scheduleRenew(): void {
+    if (this.renewTimer) return
+    this.renewTimer = setInterval(() => void this.renewAll(), Math.max(60_000, (UPNP_LEASE_SEC * 1000) / 3))
+    this.renewTimer.unref?.()
+  }
+
+  private stopRenew(): void {
+    if (this.renewTimer) clearInterval(this.renewTimer)
+    this.renewTimer = undefined
+  }
+
+  async renewAll(): Promise<void> {
+    const gw = this.gw?.value
+    if (!gw) return
+    for (const [id, m] of this.mapped) {
+      await this.serial(id, async () => {
+        if (this.mapped.get(id) !== m) return
+        await upnpAddMapping(gw, m.port, 'TCP', m.lanIp, m.label).catch(() => undefined)
+        if (m.bedrock) await upnpAddMapping(gw, m.bedrock, 'UDP', m.lanIp, `${m.label} Bedrock`.slice(0, 60)).catch(() => undefined)
+      })
+    }
   }
 
   /** Hooks for "open the port automatically while the server runs". */
@@ -180,6 +251,8 @@ export class NetworkService {
   }
 
   async onServerStopped(s: ManagedServer): Promise<void> {
+    // wait for an "open" still in flight: it may be about to add the mapping this has to remove
+    await this.queue.get(s.id)
     if (!this.mapped.has(s.id)) return
     await this.closePort(s).catch(() => undefined)
   }
@@ -205,6 +278,7 @@ export class NetworkService {
 
   /** Cleans up our mappings on app exit. */
   async closeAll(servers: ManagedServer[]): Promise<void> {
-    await Promise.all(servers.filter((s) => this.mapped.has(s.id)).map((s) => this.closePort(s).catch(() => undefined)))
+    await Promise.all(servers.filter((s) => this.mapped.has(s.id) || this.queue.has(s.id)).map((s) => this.onServerStopped(s)))
+    this.stopRenew()
   }
 }

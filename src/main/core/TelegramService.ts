@@ -1,5 +1,7 @@
 // Telegram notifications through the user's own bot: crashes, start/stop, players joining, backups —
 // and remote control (/status, /run, /stop, /restart) from the one chat linked to this computer.
+// Notifications go to the linked chat (it may be a group); commands and buttons are obeyed only from the
+// Telegram users in `admins` — whoever opened the link — never from everyone who happens to be in that chat.
 import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
@@ -28,6 +30,8 @@ interface Stored {
   botUsername?: string
   chatId?: number
   chatTitle?: string
+  /** Telegram user ids allowed to run commands (the one who linked the chat). */
+  admins?: number[]
   events: TelegramEvents
 }
 
@@ -58,6 +62,9 @@ export class TelegramService {
     } catch {
       /* corrupted: start over */
     }
+    // linked by an older version (no admins kept): in a private chat the chat id is the user id; a group
+    // keeps its notifications, but nobody there can run commands until the chat is linked again
+    if (this.data.chatId !== undefined && !Array.isArray(this.data.admins)) this.data.admins = this.data.chatId > 0 ? [this.data.chatId] : []
     if (this.token()) this.startPolling()
   }
 
@@ -108,7 +115,7 @@ export class TelegramService {
     if (!/^\d{5,}:[A-Za-z0-9_-]{30,}$/.test(token)) throw new Error(t("Это не похоже на токен бота. Его выдаёт @BotFather, вида 123456789:AA…"))
     const me = await this.call<{ username: string }>('getMe', {}, undefined, token)
     const protectedOk = !!this.protect?.available()
-    this.data = { ...this.data, token: protectedOk ? this.protect!.encrypt(token) : token, tokenProtected: protectedOk, botUsername: me.username, chatId: undefined, chatTitle: undefined }
+    this.data = { ...this.data, token: protectedOk ? this.protect!.encrypt(token) : token, tokenProtected: protectedOk, botUsername: me.username, chatId: undefined, chatTitle: undefined, admins: undefined }
     this.error = undefined
     await this.save()
     this.startPolling()
@@ -168,7 +175,7 @@ export class TelegramService {
     while (!this.stopped && this.token()) {
       try {
         this.abort = new AbortController()
-        const updates = await this.call<{ update_id: number; message?: TgMessage; callback_query?: { id: string; data?: string; message?: TgMessage; from: { id: number } } }[]>(
+        const updates = await this.call<{ update_id: number; message?: TgMessage; callback_query?: TgCallback }[]>(
           'getUpdates',
           { offset: this.offset, timeout: 25, allowed_updates: ['message', 'callback_query'] },
           this.abort.signal
@@ -196,15 +203,24 @@ export class TelegramService {
     await this.call('sendMessage', { chat_id: chatId, text, parse_mode: 'HTML', reply_markup: keyboard ? { inline_keyboard: keyboard } : undefined })
   }
 
+  /** A command or button press counts only from an admin, in the linked chat. */
+  private allowed(chatId: number | undefined, from: { id?: unknown } | undefined): boolean {
+    const uid = from?.id
+    return chatId !== undefined && chatId === this.data.chatId && typeof uid === 'number' && Number.isSafeInteger(uid) && !!this.data.admins?.includes(uid)
+  }
+
   private async onMessage(m: TgMessage): Promise<void> {
-    const text = (m.text ?? '').trim()
+    if (typeof m?.chat?.id !== 'number') return
+    const text = (typeof m.text === 'string' ? m.text : '').trim().slice(0, 500)
     const chatId = m.chat.id
     const start = /^\/start(?:@\w+)?\s+([a-f0-9]{12})$/.exec(text)
     if (start) {
-      if (this.linkCode && start[1] === this.linkCode) {
+      const uid = m.from?.id
+      if (this.linkCode && start[1] === this.linkCode && typeof uid === 'number' && !m.from?.is_bot) {
         this.linkCode = ''
         this.data.chatId = chatId
         this.data.chatTitle = m.chat.title ?? m.chat.username ?? m.chat.first_name ?? String(chatId)
+        this.data.admins = [uid]
         await this.save()
         await this.reply(chatId, t("✅ Чат привязан к BlockPilot. Сюда будут приходить уведомления.\n\n/status — серверы\n/run, /stop, /restart — управление"))
       } else await this.reply(chatId, t("Ссылка устарела. Откройте её заново из настроек BlockPilot."))
@@ -212,6 +228,11 @@ export class TelegramService {
     }
     if (chatId !== this.data.chatId) {
       if (text.startsWith('/')) await this.reply(chatId, t("Этот бот управляет серверами другого человека."))
+      return
+    }
+    if (!this.allowed(chatId, m.from)) {
+      // the linked chat can be a group: its other members see notifications but cannot control servers
+      if (text.startsWith('/')) await this.reply(chatId, t("Управлять серверами может только тот, кто привязал этот чат в BlockPilot."))
       return
     }
     const [cmdRaw, ...rest] = text.split(/\s+/)
@@ -226,11 +247,13 @@ export class TelegramService {
     if (text.startsWith('/')) await this.reply(chatId, t("Команды: /status, /run &lt;номер&gt;, /stop &lt;номер&gt;, /restart &lt;номер&gt;"))
   }
 
-  private async onCallback(q: { id: string; data?: string; message?: TgMessage; from: { id: number } }): Promise<void> {
-    const chatId = q.message?.chat.id
-    await this.call('answerCallbackQuery', { callback_query_id: q.id }).catch(() => undefined)
-    if (chatId === undefined || chatId !== this.data.chatId) return
-    const m = /^(run|stop|restart):(.+)$/.exec(q.data ?? '')
+  private async onCallback(q: TgCallback): Promise<void> {
+    const chatId = q?.message?.chat?.id
+    const ok = this.allowed(chatId, q?.from)
+    if (typeof q?.id === 'string')
+      await this.call('answerCallbackQuery', ok ? { callback_query_id: q.id } : { callback_query_id: q.id, text: t("Нет прав: управлять может только тот, кто привязал чат"), show_alert: true }).catch(() => undefined)
+    if (!ok || chatId === undefined) return
+    const m = /^(run|stop|restart):([\w-]{1,36})$/.exec(typeof q.data === 'string' ? q.data : '')
     if (m) await this.act(chatId, m[1] as 'run' | 'stop' | 'restart', m[2])
     else if (q.data === 'status') await this.sendStatus(chatId)
   }
@@ -245,7 +268,7 @@ export class TelegramService {
   }
 
   private async act(chatId: number, action: 'run' | 'stop' | 'restart', id: string): Promise<void> {
-    const s = this.host.servers().find((x) => x.id === id || x.id.startsWith(id))
+    const s = this.host.servers().find((x) => x.id === id) ?? (id.length >= 8 ? this.host.servers().find((x) => x.id.startsWith(id)) : undefined)
     if (!s) return this.reply(chatId, t("Сервер не найден"))
     try {
       if (action === 'run') await this.host.start(s.id)
@@ -276,7 +299,16 @@ export class TelegramService {
 
 interface TgMessage {
   text?: string
-  chat: { id: number; title?: string; username?: string; first_name?: string }
+  /** Missing for messages sent on behalf of a channel. */
+  from?: { id: number; is_bot?: boolean }
+  chat: { id: number; type?: string; title?: string; username?: string; first_name?: string }
+}
+
+interface TgCallback {
+  id: string
+  data?: string
+  message?: TgMessage
+  from?: { id: number }
 }
 
 export { esc as escapeHtml }

@@ -1,9 +1,9 @@
 // "Connect friends": the guided wizard (ConnectWizard) by default; "Details" keeps the full view — addresses,
 // a checklist (server, firewall, router/UPnP, NAT type, check from the internet), a verdict and the fallbacks.
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AlertTriangle, CheckCircle2, Package, Smartphone, ChevronDown, ChevronRight, Copy, Globe2, Home, Laptop, Loader2, Network, RefreshCw, Router, Share2, ShieldCheck, Wifi, XCircle } from 'lucide-react'
 import type { BedrockStatus, ExternalCheck, NetworkReport } from '@shared/types'
-import { api } from '../api'
+import { api, errorMessage } from '../api'
 import { run, useApp } from '../store'
 import { copyText } from '../lib/storage'
 import { Button, Modal, Segmented, Toggle, cx } from '../components/ui'
@@ -185,26 +185,68 @@ export function ConnectDialog({ id }: { id: string }) {
   const [view, setView] = useState<'wizard' | 'details'>('wizard')
   const online = server?.state.status === 'online'
 
+  const [loadError, setLoadError] = useState<string | null>(null)
+  /** Results that arrive after the dialog closed (or after a newer scan started) are dropped. */
+  const alive = useRef(true)
+  const scanning = useRef(false)
+  const busyRef = useRef(false)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
+
   const diagnose = async () => {
+    if (scanning.current) return // one scan at a time: repeated clicks do not stack up router discoveries
+    scanning.current = true
     setLoading(true)
-    const r = await run(() => api.network.diagnose(id))
-    if (r) setReport(r)
-    setLoading(false)
+    setLoadError(null)
+    try {
+      const r = await api.network.diagnose(id)
+      if (alive.current) setReport(r)
+    } catch (e) {
+      if (alive.current) setLoadError(errorMessage(e))
+    } finally {
+      scanning.current = false
+      if (alive.current) setLoading(false)
+    }
   }
   useEffect(() => {
     void diagnose()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id])
+  }, [])
+
+  // the server started or stopped while the dialog is open: the report (running, port checks) is stale
+  const status = server?.state.status
+  const lastStatus = useRef(status)
+  useEffect(() => {
+    const prev = lastStatus.current
+    lastStatus.current = status
+    if (prev !== status && (status === 'online' || status === 'offline' || status === 'crashed') && report) {
+      setExternal(null)
+      void diagnose()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status])
 
   const act = async (key: string, fn: () => Promise<NetworkReport>, ok?: string) => {
+    if (busyRef.current) return
+    busyRef.current = true
     setBusy(key)
     const r = await run(fn, ok)
+    busyRef.current = false
+    if (!alive.current) return
     if (r) setReport(r)
     setBusy(null)
   }
   const checkExternal = async () => {
+    if (busyRef.current) return
+    busyRef.current = true
     setBusy('external')
     const r = await run(() => api.network.checkExternal(id))
+    busyRef.current = false
+    if (!alive.current) return
     if (r) setExternal(r)
     setBusy(null)
   }
@@ -479,8 +521,9 @@ export function ConnectDialog({ id }: { id: string }) {
                 }
               />
               <Row
-                state={busy === 'external' ? 'loading' : external ? (external.reachable ? 'ok' : 'bad') : 'idle'}
-                title={external ? (external.reachable ? t("Сервер доступен из интернета: {0}", external.address) : t("Из интернета подключиться не удалось")) : t("Проверка из интернета")}
+                // a failed check (no internet, the service is down) proves nothing about the server: warn, not "unreachable"
+                state={busy === 'external' ? 'loading' : external ? (external.reachable ? 'ok' : external.error ? 'warn' : 'bad') : 'idle'}
+                title={external ? (external.reachable ? t("Сервер доступен из интернета: {0}", external.address) : external.error ? t("Не удалось проверить из интернета") : t("Из интернета подключиться не удалось")) : t("Проверка из интернета")}
                 text={
                   external?.error ??
                   (external
@@ -567,7 +610,16 @@ export function ConnectDialog({ id }: { id: string }) {
           </p>
         </div>
       ) : (
-        <div className="py-10 text-center text-ink-3">{t("Не удалось проверить сеть")}</div>
+        <div className="flex flex-col items-center gap-3 py-10 text-center text-[12.5px] text-ink-3">
+          <XCircle className="size-6 text-danger" />
+          <div>
+            <div className="font-semibold text-ink">{t("Не удалось проверить сеть")}</div>
+            {loadError && <div className="mt-1 max-w-md break-words">{loadError}</div>}
+          </div>
+          <Button icon={<RefreshCw className="size-3.5" />} loading={loading} onClick={() => void diagnose()}>
+            {t("Повторить")}
+          </Button>
+        </div>
       )}
     </Modal>
   )

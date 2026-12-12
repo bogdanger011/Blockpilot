@@ -15,7 +15,7 @@ const STEPS: { title: string; hint: string }[] = [
   { title: t("Что это"), hint: t("и что понадобится") },
   { title: t("Регистрация"), hint: t("аккаунт Oracle Cloud") },
   { title: t("Создать сервер"), hint: t("бесплатный ARM, 24 ГБ") },
-  { title: t("Открыть порты"), hint: t("8080, 25565, 19132") },
+  { title: t("Открыть порты"), hint: t("25565, 19132") },
   { title: t("Установка"), hint: t("BlockPilot сам") }
 ]
 
@@ -103,7 +103,7 @@ function Intro({ other, setOther }: { other: boolean; setOther: (v: boolean) => 
         {[
           [t("Работает всегда"), t("Сервер Minecraft живёт в дата-центре и не зависит от твоего компьютера: выключил ПК — друзья играют дальше.")],
           [t("Бесплатно"), t("Oracle Cloud Free Tier даёт бесплатный сервер ARM: до 4 ядер и 24 ГБ памяти. Хватает даже на сборку модов.")],
-          [t("Та же панель"), t("Управляешь в браузере с компьютера или телефона — интерфейс как в программе.")]
+          [t("Та же панель"), t("Управляешь в браузере — интерфейс как в программе. Панель открывается через защищённый SSH-туннель и не торчит в интернет.")]
         ].map(([title, text]) => (
           <div key={title} className="rounded-xl border border-line-soft bg-[#171a20] p-3">
             <div className="text-[12.5px] font-semibold">{title}</div>
@@ -231,7 +231,7 @@ function CreateVm() {
 function Ports() {
   return (
     <div className="space-y-3.5">
-      <p className="text-[12.5px] leading-relaxed text-ink-2">{t("Oracle закрывает всё, кроме SSH. Открой порты для панели и игры. Это делается один раз.")}</p>
+      <p className="text-[12.5px] leading-relaxed text-ink-2">{t("Oracle закрывает всё, кроме SSH. Открой порты для игры. Это делается один раз. Порт панели открывать не нужно: она работает через SSH.")}</p>
       <Steps
         items={[
           <>
@@ -248,7 +248,7 @@ function Ports() {
               <span className="text-ink-3">IP Protocol</span>
               <span>TCP</span>
               <span className="text-ink-3">Destination Port Range</span>
-              <span>8080,25565,19132</span>
+              <span>25565,19132</span>
             </div>
             {t("и нажми")} <Ui>Add Ingress Rules</Ui>.
           </>,
@@ -267,10 +267,9 @@ function Ports() {
       />
       <div className="overflow-hidden rounded-xl border border-line-soft text-[12px]">
         {[
-          ['8080', 'TCP', t("панель BlockPilot в браузере")],
           ['25565', 'TCP', t("Minecraft Java — сюда заходят друзья")],
           ['19132', 'TCP + UDP', t("Bedrock: телефоны и Windows 10/11 (если включишь)")],
-          ['22', 'TCP', t("SSH — уже открыт, через него ставится BlockPilot")]
+          ['22', 'TCP', t("SSH — уже открыт: через него ставится BlockPilot и открывается панель")]
         ].map(([port, proto, what]) => (
           <div key={port} className="flex gap-3 border-b border-line-soft px-3 py-1.5 last:border-0">
             <span className="w-14 font-mono font-semibold">{port}</span>
@@ -329,6 +328,11 @@ function Install({ other, status, reload }: { other: boolean; status: VpsStatus 
   }
 
   const panelUrl = result?.panelUrl ?? saved?.panelUrl
+  const sshPort = Number(/:(\d+)\/?$/.exec(panelUrl ?? '')?.[1]) || 8080
+  const sshTarget = saved ?? { host: host.trim(), user: user.trim(), port: Number(port) || 22 }
+  const tunnelCommand = `ssh -L ${sshPort}:127.0.0.1:${sshPort}${sshTarget.port !== 22 ? ` -p ${sshTarget.port}` : ''} ${sshTarget.user}@${sshTarget.host}`
+  /** Password-auth VPS: the SSH password typed in the form opens the tunnel too (never saved). */
+  const sshPassword = auth === 'password' && password ? password : undefined
   const reachable = result?.reachable ?? saved?.reachable
   const done = !!panelUrl && !busy && !editing
 
@@ -398,23 +402,24 @@ function Install({ other, status, reload }: { other: boolean; status: VpsStatus 
           <div className={cx('rounded-xl border p-3.5', reachable ? 'border-brand/40 bg-brand/8' : 'border-warn/35 bg-warn/8')}>
             <div className="flex items-center gap-2 text-[13.5px] font-semibold">
               {reachable ? <CheckCircle2 className="size-4.5 text-brand" /> : <AlertTriangle className="size-4.5 text-warn" />}
-              {reachable ? t("Готово! BlockPilot работает на сервере") : t("BlockPilot установлен, но панель снаружи не открывается")}
+              {reachable ? t("Готово! BlockPilot работает на сервере") : t("BlockPilot установлен, но панель на сервере не отвечает")}
             </div>
-            {!reachable && <div className="mt-1 text-[12px] text-ink-2">{t("Почти всегда это закрытый порт 8080 в Security List — проверь шаг 4 и нажми «Проверить ещё раз».")}</div>}
+            {!reachable && <div className="mt-1 text-[12px] text-ink-2">{t("Подожди минуту и нажми «Проверить ещё раз». Не помогло — посмотри журнал на сервере: journalctl -u blockpilot -n 50")}</div>}
             {saved?.os && <div className="mt-1 text-[11.5px] text-ink-3">{saved.host} · {saved.os} · {saved.arch} · {saved.memMB ? `${Math.round(saved.memMB / 1024)} GB RAM` : ''}</div>}
           </div>
-          <CopyLine label={t("Панель")} value={panelUrl!} />
+          <div className="text-[12px] text-ink-3">{t("Панель не открыта в интернет: кнопка «Открыть панель» подключается к ней через SSH. С другого компьютера — та же команда в терминале, потом http://localhost:{0}", sshPort)}</div>
+          <CopyLine label={t("SSH-туннель")} value={tunnelCommand} />
           {panelPassword ? <CopyLine label={t("Пароль")} value={panelPassword} secret /> : <div className="text-[12px] text-ink-3">{t("Пароль панели не сохранён на этом компьютере — нажми «Новый пароль».")}</div>}
           <div className="flex flex-wrap gap-2">
-            <Button variant="primary" icon={<ExternalLink className="size-4" />} onClick={() => void run(() => api.vps.openPanel())}>
+            <Button variant="primary" icon={<ExternalLink className="size-4" />} onClick={() => void run(() => api.vps.openPanel(sshPassword))}>
               {t("Открыть панель")}
             </Button>
             {!reachable && (
               <Button
                 icon={<RefreshCw className="size-4" />}
                 onClick={async () => {
-                  const ok = await run(() => api.vps.check())
-                  toast(ok ? 'success' : 'warning', ok ? t("Панель открывается ✓") : t("Порт 8080 всё ещё закрыт"))
+                  const ok = await run(() => api.vps.check(sshPassword))
+                  toast(ok ? 'success' : 'warning', ok ? t("Панель открывается ✓") : t("Панель на сервере пока не отвечает"))
                   setResult(null)
                   await reload()
                 }}
@@ -465,7 +470,7 @@ function Install({ other, status, reload }: { other: boolean; status: VpsStatus 
             <div className="mb-1.5 text-[12.5px] font-semibold">{t("Что дальше")}</div>
             <Steps
               items={[
-                <>{t("Открой панель и войди с паролем. Ссылку можно открыть и на телефоне.")}</>,
+                <>{t("Открой панель и войди с паролем.")}</>,
                 <>{t("Нажми «Добавить сервер» — дальше всё как в программе: ядро, версия, моды.")}</>,
                 <>
                   {t("Друзьям дай адрес")} <b className="font-mono text-ink">{saved?.host ?? host}</b> {t("— порт 25565 указывать не нужно.")}

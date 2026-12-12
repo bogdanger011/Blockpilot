@@ -21,8 +21,15 @@ export function openZipBuffer(buf: Buffer): Promise<ZipReader> {
   })
 }
 
+/** Jars of big mods have tens of thousands of entries; millions only come from a crafted archive. */
+const MAX_ENTRIES = 250_000
+
 function wrap(err: Error | null, zip: ZipFile | undefined, resolve: (z: ZipReader) => void, reject: (e: Error) => void): void {
   if (err || !zip) return reject(err ?? new Error(t("Не удалось открыть архив")))
+  if (zip.entryCount > MAX_ENTRIES) {
+    zip.close()
+    return reject(new Error(t("В архиве слишком много файлов: {0} (можно до {1})", zip.entryCount, MAX_ENTRIES)))
+  }
   const entries = new Map<string, Entry>()
   zip.on('entry', (e: Entry) => {
     entries.set(e.fileName, e)
@@ -41,7 +48,13 @@ function wrap(err: Error | null, zip: ZipFile | undefined, resolve: (z: ZipReade
           zip.openReadStream(entry, (e2, stream) => {
             if (e2 || !stream) return rej(e2 ?? new Error('stream'))
             const chunks: Buffer[] = []
-            stream.on('data', (c: Buffer) => chunks.push(c))
+            let size = 0
+            stream.on('data', (c: Buffer) => {
+              size += c.length
+              // the declared size was checked above; this guards against data longer than declared
+              if (size > maxBytes) return void (stream as unknown as { destroy(e: Error): void }).destroy(new Error(t("Файл в архиве больше, чем заявлено: {0}", name)))
+              chunks.push(c)
+            })
             stream.on('end', () => res(Buffer.concat(chunks)))
             stream.on('error', rej)
           })

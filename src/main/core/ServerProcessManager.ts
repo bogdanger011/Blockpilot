@@ -20,7 +20,7 @@ const MAX_LOG_LINES = 5000
 
 export class CraftError extends Error {
   constructor(
-    public code: 'EULA_REQUIRED' | 'NOT_FOUND' | 'RUNNING' | 'INVALID',
+    public code: 'EULA_REQUIRED' | 'NOT_FOUND' | 'RUNNING' | 'INVALID' | 'CLOSING',
     message: string
   ) {
     super(`[${code}] ${message}`)
@@ -76,6 +76,8 @@ function killTree(pid: number): void {
 
 export interface ManagedServerDeps {
   stopTimeoutSec: () => number
+  /** The app is shutting down: no new server processes. */
+  closing?: () => boolean
   allocRconPort: (self: ManagedServer) => Promise<number>
   onConfigChange: (cfg: ServerConfig) => void
 }
@@ -316,6 +318,7 @@ export class ManagedServer extends EventEmitter {
   }
 
   async start(): Promise<void> {
+    if (this.deps.closing?.()) throw new CraftError('CLOSING', t("BlockPilot закрывается — серверы сейчас не запускаются"))
     if (this.isRunning()) throw new CraftError('RUNNING', t("Сервер уже запущен"))
     const cfg = this.config
     if (!existsSync(cfg.directory)) throw new CraftError('NOT_FOUND', t("Папка сервера не найдена: {0}", cfg.directory))
@@ -329,6 +332,8 @@ export class ManagedServer extends EventEmitter {
     await this.refreshStaticInfo()
 
     const hasUserJvmArgs = existsSync(join(cfg.directory, 'user_jvm_args.txt'))
+    // the app may have started shutting down while the checks above awaited
+    if (this.deps.closing?.()) throw new CraftError('CLOSING', t("BlockPilot закрывается — серверы сейчас не запускаются"))
     const args = buildLaunchArgs(this.config, hasUserJvmArgs)
     const java = this.config.javaPath || 'java'
     this.stopRequested = false
@@ -562,6 +567,8 @@ export interface ProcessManagerOptions {
 /** Registry of ManagedServer instances. Re-emits their events with the server id. */
 export class ServerProcessManager extends EventEmitter {
   private servers = new Map<string, ManagedServer>()
+  /** Set when the app starts shutting down; servers refuse to start from then on. */
+  closing = false
 
   constructor(private opts: ProcessManagerOptions) {
     super()
@@ -571,6 +578,7 @@ export class ServerProcessManager extends EventEmitter {
   add(config: ServerConfig): ManagedServer {
     const s = new ManagedServer(config, {
       stopTimeoutSec: this.opts.stopTimeoutSec,
+      closing: () => this.closing,
       onConfigChange: this.opts.onConfigChange,
       allocRconPort: (self) => this.allocRconPort(self)
     })
