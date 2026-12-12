@@ -47,10 +47,11 @@ beforeEach(() => {
   configureEnv({
     fetch: (async (input: string, init?: RequestInit) => {
       const url = String(input)
+      const host = new URL(url).hostname
       net.calls.push(url)
       for (const f of net.fail) if (url.includes(f)) return new Response('boom', { status: 500 })
       const json = (o: unknown) => new Response(JSON.stringify(o), { headers: { 'Content-Type': 'application/json' } })
-      if (url.includes('fill.papermc.io') && url.endsWith('/builds/latest'))
+      if (host === 'fill.papermc.io' && url.endsWith('/builds/latest'))
         return net.paper ? json({ id: net.paper.id, downloads: { 'server:default': { name: net.paper.name, url: `https://fill-data.papermc.io/${net.paper.name}`, checksums: { sha256: net.paper.sha256 } } } }) : new Response('', { status: 404 })
       if (url.endsWith('/version_files/update')) {
         const body = JSON.parse(String(init?.body)) as { hashes: string[] }
@@ -60,12 +61,12 @@ beforeEach(() => {
         const body = JSON.parse(String(init?.body)) as { hashes: string[] }
         return json(Object.fromEntries(body.hashes.filter((x) => net.modrinthProjects[x]).map((x) => [x, net.modrinthProjects[x]])))
       }
-      if (url.includes('api.modrinth.com/v2/projects?ids=')) return json([{ id: 'P9p6GhJB', slug: 'fabric-api', title: 'Fabric API' }])
-      if (url.includes('download.geysermc.org') && url.endsWith('/builds/latest')) {
+      if (host === 'api.modrinth.com' && url.includes('/v2/projects?ids=')) return json([{ id: 'P9p6GhJB', slug: 'fabric-api', title: 'Fabric API' }])
+      if (host === 'download.geysermc.org' && url.endsWith('/builds/latest')) {
         const g = url.includes('/floodgate/') ? net.floodgate : net.geyser
         return g ? json({ version: '2.6.2', build: g.build, downloads: { spigot: { name: 'x.jar', sha256: g.sha256 } } }) : new Response('', { status: 404 })
       }
-      if (url.includes('piston-meta.mojang.com')) return json({ latest: { release: net.mojangLatest } })
+      if (host === 'piston-meta.mojang.com') return json({ latest: { release: net.mojangLatest } })
       const file = [...net.files.entries()].find(([k]) => url.endsWith(k))
       if (file) return new Response(new Uint8Array(file[1]), { headers: { 'content-length': String(file[1].length) } })
       return new Response('not found', { status: 404 })
