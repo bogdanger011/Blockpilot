@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeftRight, ChevronDown, Clock, Copy, FolderOpen, Globe2, Home, Link2, Network, Play, RotateCw, Settings2, Share2, Square, Wrench, Zap } from 'lucide-react'
+import { ArrowLeftRight, ChevronDown, Clock, Copy, FolderOpen, Globe2, Home, Link2, Network, Play, RotateCw, Settings2, Share2, Square, Wrench } from 'lucide-react'
 import { SERVER_TYPE_LABELS, formatDuration } from '@shared/minecraft'
 import type { LocalAddress, ServerSummary } from '@shared/types'
 import { api } from '../api'
@@ -19,7 +19,6 @@ export function ServerHeader({ server }: { server: ServerSummary }) {
   const running = st === 'starting' || st === 'online' || st === 'stopping'
   const uptime = state.startedAt ? formatDuration(now - state.startedAt) : '—'
   const openDialog = useApp((s) => s.openDialog)
-  const confirm = useApp((s) => s.confirm)
 
   const statusTone = state.sleeping && st === 'offline' ? 'blue' : st === 'online' ? 'green' : st === 'crashed' ? 'red' : st === 'offline' ? 'gray' : 'yellow'
 
@@ -91,22 +90,16 @@ export function ServerHeader({ server }: { server: ServerSummary }) {
           STOP
         </Button>
         <Button
-          variant="danger-solid"
+          variant="info-solid"
           size="lg"
-          icon={<Zap className="size-4 fill-current" />}
-          disabled={!running}
-          className={cx(!running && 'opacity-45')}
-          onClick={async () => {
-            const r = await confirm({
-              title: t("Аварийная остановка"),
-              message: t("Процесс Java будет убит без сохранения мира. Несохранённые чанки могут потеряться. Продолжить?"),
-              confirmLabel: 'FORCE STOP',
-              danger: true
-            })
-            if (r.ok) void run(() => api.servers.forceStop(id))
-          }}
+          icon={<RotateCw className="size-4" />}
+          disabled={st !== 'online'}
+          className={cx(st !== 'online' && 'opacity-45')}
+          loading={st === 'stopping' || st === 'starting'}
+          title={t("Перезапустить сервер с сохранением мира")}
+          onClick={() => void run(() => api.servers.restart(id))}
         >
-          FORCE STOP
+          RELOAD
         </Button>
       </div>
     </div>

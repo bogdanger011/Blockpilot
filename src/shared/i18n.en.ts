@@ -233,6 +233,7 @@ export const EN: Record<string, string> = {
   "Друзьям": "For friends",
   "Открыть папку сервера": "Open server folder",
   "Настройки запуска": "Launch settings",
+  "Перезапустить сервер с сохранением мира": "Restart the server, saving the world",
   "Перезапустить": "Restart",
   "Аварийная остановка": "Emergency stop",
   "Процесс Java будет убит без сохранения мира. Несохранённые чанки могут потеряться. Продолжить?": "The Java process will be killed without saving the world. Unsaved chunks may be lost. Continue?",

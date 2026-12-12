@@ -741,7 +741,7 @@ export class CraftCore {
       step++
       progress(tr(tr("Настройка server.properties…")))
       const port = await this.freeGamePort()
-      await writePropertiesFile(join(dir, 'server.properties'), { motd: name, 'server-port': String(port), 'query.port': String(port) })
+      await writePropertiesFile(join(dir, 'server.properties'), { motd: name, 'server-port': String(port), 'query.port': String(port), 'white-list': 'false', 'enforce-whitelist': 'false' })
       const summary = await this.addServer({
         name,
         directory: dir,

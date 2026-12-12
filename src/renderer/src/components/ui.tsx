@@ -6,7 +6,7 @@ import { t } from '@shared/i18n'
 
 export { clsx as cx }
 
-type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'warn' | 'success-solid' | 'danger-solid' | 'warn-solid'
+type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'warn' | 'success-solid' | 'danger-solid' | 'warn-solid' | 'info-solid'
 
 const VARIANTS: Record<Variant, string> = {
   primary: 'bg-brand text-[#06130a] hover:bg-[#2fd66b] shadow-[0_1px_0_rgb(255_255_255/0.15)_inset] font-semibold',
@@ -16,7 +16,8 @@ const VARIANTS: Record<Variant, string> = {
   warn: 'bg-warn/10 text-[#fde68a] border border-warn/25 hover:bg-warn/20',
   'success-solid': 'bg-brand text-[#06130a] hover:bg-[#2fd66b] font-semibold',
   'warn-solid': 'bg-[#d4a106] text-[#1a1400] hover:bg-[#e6b10c] font-semibold',
-  'danger-solid': 'bg-[#dc3b3b] text-white hover:bg-[#ec4a4a] font-semibold'
+  'danger-solid': 'bg-[#dc3b3b] text-white hover:bg-[#ec4a4a] font-semibold',
+  'info-solid': 'bg-info text-white hover:bg-[#4f8ff7] font-semibold'
 }
 
 export function Button({
