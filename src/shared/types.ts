@@ -596,7 +596,8 @@ export interface CreateServerInput {
   /** Start the server right after installation. */
   startAfter?: boolean
   /** Build the server from a Modrinth modpack: a local .mrpack file or a Modrinth project id. type/version come from the pack. */
-  modpack?: { path?: string; projectId?: string }
+  /** `versionId`: a Modrinth version of the pack; omitted = the newest release. */
+  modpack?: { path?: string; projectId?: string; versionId?: string }
 }
 
 export interface ModpackInfo {
@@ -623,6 +624,17 @@ export interface ClientPackResult {
   skippedServerOnly: string[]
   loader: string
   minecraft: string
+}
+
+/** One installable version of a Modrinth modpack, newest first. */
+export interface ModpackVersion {
+  id: string
+  name: string
+  versionNumber: string
+  gameVersions: string[]
+  loaders: string[]
+  type: 'release' | 'beta' | 'alpha'
+  published: string
 }
 
 export interface ModpackHit {

@@ -20,6 +20,7 @@ import type {
   ClientPackResult,
   ModpackHit,
   ModpackInfo,
+  ModpackVersion,
   ModDoctorReport,
   ModFixResult,
   LocalAddress,
@@ -112,6 +113,8 @@ export interface InvokeApi {
     exportClientPack(id: string, address?: string): Promise<ClientPackResult | null>
     /** Modrinth modpack catalog (Fabric/Forge/NeoForge). */
     searchModpacks(query: string): Promise<ModpackHit[]>
+    /** Versions of a catalog modpack that can run as a server, newest first. */
+    modpackVersions(projectId: string): Promise<ModpackVersion[]>
   }
   players: {
     list(id: string): Promise<PlayerInfo[]>
@@ -336,6 +339,7 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
     'create',
     'inspectModpack',
     'searchModpacks',
+    'modpackVersions',
     'exportClientPack'
   ],
   players: ['list', 'inventory', 'action', 'itemIcons'],

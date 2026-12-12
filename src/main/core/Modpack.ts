@@ -3,7 +3,7 @@
 import { mkdir, mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
-import type { CatalogType, ModpackHit, ModpackInfo } from '@shared/types'
+import type { CatalogType, ModpackHit, ModpackInfo, ModpackVersion } from '@shared/types'
 import { openZip } from './zip'
 import { extractZipSafe, isSafeEntryName } from './safeZip'
 import { downloadFile, getJson } from './http'
@@ -135,15 +135,45 @@ export async function searchModpacks(query: string): Promise<ModpackHit[]> {
   }))
 }
 
-/** Downloads the newest .mrpack of a Modrinth modpack project (Fabric/Forge/NeoForge) into a temp folder. */
-export async function downloadModpack(projectId: string, onProgress: (phase: string, p?: number) => void): Promise<string> {
-  const versions = await getJson<{ version_type: string; loaders: string[]; files: { url: string; filename: string; primary: boolean; hashes: { sha512: string } }[] }[]>(
-    `${MODRINTH}/project/${encodeURIComponent(projectId)}/version`
-  )
-  const usable = versions.filter((v) => v.loaders.some((l) => ['fabric', 'forge', 'neoforge'].includes(l)))
-  const v = usable.find((x) => x.version_type === 'release') ?? usable[0]
-  const file = v?.files.find((f) => f.primary && f.filename.endsWith('.mrpack')) ?? v?.files.find((f) => f.filename.endsWith('.mrpack'))
-  if (!file) throw new Error(t("У этой сборки нет версии для Fabric/Forge/NeoForge"))
+const SERVER_LOADERS = ['fabric', 'forge', 'neoforge']
+
+interface MrVersion {
+  id: string
+  name: string
+  version_number: string
+  version_type: ModpackVersion['type']
+  game_versions: string[]
+  loaders: string[]
+  date_published: string
+  files: { url: string; filename: string; primary: boolean; hashes: { sha512: string } }[]
+}
+
+const mrpackFile = (v: MrVersion) => v.files.find((f) => f.primary && f.filename.endsWith('.mrpack')) ?? v.files.find((f) => f.filename.endsWith('.mrpack'))
+
+/** Versions of a modpack that can run as a server (Fabric/Forge/NeoForge, with an .mrpack), newest first. */
+async function serverVersions(projectId: string): Promise<MrVersion[]> {
+  const all = await getJson<MrVersion[]>(`${MODRINTH}/project/${encodeURIComponent(projectId)}/version`)
+  return all.filter((v) => v.loaders.some((l) => SERVER_LOADERS.includes(l)) && mrpackFile(v))
+}
+
+export async function modpackVersions(projectId: string): Promise<ModpackVersion[]> {
+  return (await serverVersions(projectId)).map((v) => ({
+    id: v.id,
+    name: v.name,
+    versionNumber: v.version_number,
+    gameVersions: v.game_versions,
+    loaders: v.loaders.filter((l) => SERVER_LOADERS.includes(l)),
+    type: v.version_type,
+    published: v.date_published
+  }))
+}
+
+/** Downloads a modpack's .mrpack into a temp folder: `versionId`, or the newest release (newest version if none). */
+export async function downloadModpack(projectId: string, onProgress: (phase: string, p?: number) => void, versionId?: string): Promise<string> {
+  const usable = await serverVersions(projectId)
+  const v = versionId ? usable.find((x) => x.id === versionId) : (usable.find((x) => x.version_type === 'release') ?? usable[0])
+  if (!v) throw new Error(versionId ? t("Эта версия сборки не подходит для сервера или удалена с Modrinth") : t("У этой сборки нет версии для Fabric/Forge/NeoForge"))
+  const file = mrpackFile(v)!
   const dir = await mkdtemp(join(tmpdir(), 'blockpilot-pack-'))
   const out = join(dir, file.filename.replace(/[^\w.+-]/g, '_'))
   await downloadFile(file.url, out, { hash: { algorithm: 'sha512', expected: file.hashes.sha512 }, onProgress: (r, total) => onProgress(t("Загрузка сборки"), total ? r / total : undefined) })
