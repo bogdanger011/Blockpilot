@@ -63,6 +63,49 @@ export interface ServerConfig {
   schedule?: ServerSchedule
   /** Stop when empty, wake on the first join attempt. */
   sleep?: SleepSettings
+  /** This server is a copy made with «Создать копию» (BlockPilot keeps no other link to the original). */
+  clonedFrom?: { id: string; name: string; at: number; mode: CloneMode }
+}
+
+/** full = everything incl. worlds and player data; fresh = core, mods, plugins, configs — a new world on start. */
+export type CloneMode = 'full' | 'fresh'
+
+export interface CloneInput {
+  mode: CloneMode
+  name: string
+  /** Folder that will contain the copy (default: the BlockPilot servers folder). */
+  parentDirectory?: string
+  /** Folder name inside it (default: from the name, made unique). */
+  folderName?: string
+  /**
+   * A running original: 'hot' copies it while it runs (save-off → save-all flush → copy → save-on, needs RCON);
+   * 'stop' stops it gracefully, copies, and starts it again.
+   */
+  whileRunning?: 'hot' | 'stop'
+}
+
+/** What a copy would take, checked before anything is written. */
+export interface ClonePlan {
+  sourceId: string
+  sourceName: string
+  name: string
+  destination: string
+  mode: CloneMode
+  bytes: number
+  files: number
+  /** Free space on the destination disk (unknown on some systems). */
+  freeBytes?: number
+  needBytes: number
+  /** World folders left out in 'fresh' mode. */
+  worlds: string[]
+  /** Symlinks, special and unreadable files that are not copied. */
+  skipped: { rel: string; reason: 'symlink' | 'special' | 'unreadable' }[]
+  running: boolean
+  /** RCON is connected: the running original can be copied without stopping it. */
+  hotAvailable: boolean
+  /** Why the copy cannot be made as asked (destination, space, limit). */
+  problem?: string
+  warnings: string[]
 }
 
 export interface VpsTarget {

@@ -47,7 +47,7 @@ interface AppState {
   progress: Record<string, ProgressEvent>
   toasts: Toast[]
   confirmReq: ConfirmRequest | null
-  dialog: { kind: 'add' } | { kind: 'server-settings'; id: string } | { kind: 'app-settings' } | { kind: 'eula'; id: string } | { kind: 'connect'; id: string } | { kind: 'limit' } | { kind: 'mods-doctor'; id: string; fromStart?: boolean } | { kind: 'tools'; id: string } | { kind: 'world'; id: string } | { kind: 'vps' } | null
+  dialog: { kind: 'add' } | { kind: 'server-settings'; id: string } | { kind: 'app-settings' } | { kind: 'eula'; id: string } | { kind: 'connect'; id: string } | { kind: 'limit' } | { kind: 'mods-doctor'; id: string; fromStart?: boolean } | { kind: 'tools'; id: string } | { kind: 'world'; id: string } | { kind: 'vps' } | { kind: 'clone'; id: string } | null
   modsVersion: number
   backupsVersion: number
   update: UpdateStatus | null

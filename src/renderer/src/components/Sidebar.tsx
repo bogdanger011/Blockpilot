@@ -142,6 +142,11 @@ export function Sidebar() {
                 <div className="flex items-center gap-1.5">
                   <span className="truncate text-[13px] font-semibold">{s.config.name}</span>
                   {s.config.version && <span className="shrink-0 text-[11px] text-ink-3">[{s.config.version}]</span>}
+                  {s.config.clonedFrom && (
+                    <span className="shrink-0 rounded bg-[#8b5cf6]/15 px-1 text-[9.5px] font-semibold tracking-wide text-[#c4b5fd] uppercase" title={t("Копия сервера «{0}»", s.config.clonedFrom.name)}>
+                      {t("копия")}
+                    </span>
+                  )}
                 </div>
                 <div className={clsx('mt-0.5 flex items-center gap-1.5 text-[11.5px]', meta.text)}>
                   <StatusDot status={st} sleeping={s.state.sleeping} />

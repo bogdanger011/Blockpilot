@@ -40,7 +40,7 @@ function cfg(id: string, name: string, type: ServerConfig['type'], version: stri
   return {
     id,
     name,
-    directory: `C:\\Servers\\${name.replace(/\s+/g, '-')}`,
+    directory: `C:\\Servers\\${name.replace(/\s*[—–]\s*/g, '-').replace(/\s+/g, '-')}`,
     jarFile: type === 'fabric' ? 'fabric-server-launch.jar' : type === 'paper' ? `paper-${version}-133.jar` : 'server.jar',
     javaPath: 'C:\\Program Files\\Eclipse Adoptium\\jdk-21.0.5.11-hotspot\\bin\\java.exe',
     memoryMinGB: 0,
@@ -383,6 +383,8 @@ function mockBedrock(id: string): BedrockStatus {
 
 export function createMockApi(): CraftApi {
   const listeners = new Map<string, Set<Listener>>()
+  /** Demo clone jobs: taskId → cancel requested. */
+  const mockClones = new Map<string, boolean>()
   const emit = <E extends keyof CraftEvents>(e: E, p: CraftEvents[E]) => listeners.get(e)?.forEach((l) => l(p))
   const get = (id: string) => servers.find((s) => s.config.id === id)!
   const setState = (id: string, patch: Partial<ServerRuntimeState>) => {
@@ -656,6 +658,66 @@ export function createMockApi(): CraftApi {
         ]
         return all.filter((h) => !q || h.title.toLowerCase().includes(q.toLowerCase()))
       },
+      clonePlan: async (id, input) => {
+        await wait(300)
+        const src = get(id)
+        const name = input.name.trim() || L(`${src.config.name} — копия`, `${src.config.name} — copy`)
+        const folder = input.folderName?.trim() || name.replace(/\s*[—–]\s*/g, '-').replace(/\s+/g, '-')
+        const bytes = input.mode === 'full' ? 2_340_000_000 : 410_000_000
+        const running = src.state.status === 'online' || src.state.status === 'starting'
+        return {
+          sourceId: id,
+          sourceName: src.config.name,
+          name,
+          destination: `${input.parentDirectory || 'C:\\Users\\you\\Documents\\BlockPilot Servers'}\\${folder}`,
+          mode: input.mode,
+          bytes,
+          files: input.mode === 'full' ? 4812 : 960,
+          freeBytes: 118_000_000_000,
+          needBytes: Math.ceil(bytes * 1.05) + 200 * 1024 * 1024,
+          worlds: input.mode === 'fresh' ? ['world', 'world_nether', 'world_the_end'] : [],
+          skipped: [],
+          running,
+          hotAvailable: running && !!src.state.rconConnected,
+          warnings: running && input.mode === 'full' && !src.state.rconConnected ? [L('Сервер запущен, а RCON не подключён: на время копирования его придётся остановить (с сохранением мира), потом он запустится снова.', 'The server is running without RCON: it has to be stopped for the copy (the world is saved) and is started again afterwards.')] : []
+        }
+      },
+      clone: async (id, input, taskId) => {
+        const src = get(id)
+        const steps = [L('Проверка', 'Checks'), L('Сохранение мира', 'Saving the world'), L('Копирование файлов', 'Copying files'), L('Настройка копии', 'Setting up the copy')]
+        mockClones.set(taskId, false)
+        const step = async (i: number, phase: string, p?: number, ms = 400) => {
+          if (mockClones.get(taskId)) {
+            mockClones.delete(taskId)
+            emit('progress', { taskId, phase: L('Ошибка', 'Error'), done: true, error: L('Копирование отменено', 'Copying cancelled'), step: i, steps })
+            throw new Error(L('Копирование отменено', 'Copying cancelled'))
+          }
+          emit('progress', { taskId, phase, progress: p, step: i, steps })
+          await wait(ms)
+        }
+        await step(0, L('Проверка места и папок…', 'Checking space and folders…'))
+        await step(1, input.mode === 'full' && src.state.status === 'online' ? L('Сохранение мира (save-off, save-all flush)…', 'Saving the world (save-off, save-all flush)…') : L('Мир не нужно сохранять', 'Nothing to save'))
+        for (let i = 0; i <= 10; i++) await step(2, L('Копирование файлов…', 'Copying files…'), i / 10, 300)
+        await step(3, L('Настройка копии: порты, RCON, пути…', 'Setting up the copy: ports, RCON, paths…'))
+        mockClones.delete(taskId)
+        const copyId = `s${Date.now()}`
+        const name = input.name.trim() || L(`${src.config.name} — копия`, `${src.config.name} — copy`)
+        const copy: ServerSummary = {
+          config: { ...src.config, id: copyId, name, directory: `C:\\Users\\you\\Documents\\BlockPilot Servers\\${name.replace(/\s*[—–]\s*/g, '-').replace(/\s+/g, '-')}`, openPortOnStart: false, tunnelAddress: undefined, schedule: undefined, autoRestart: false, createdAt: now(), clonedFrom: { id, name: src.config.name, at: now(), mode: input.mode } },
+          state: state(copyId, 'offline', 0, src.state.maxPlayers, 25570 + servers.length)
+        }
+        servers.push(copy)
+        players[copyId] = input.mode === 'full' ? (players[id] ?? []).map((p) => ({ ...p, online: false })) : []
+        mods[copyId] = [...(mods[id] ?? [])]
+        backups[copyId] = []
+        logs[copyId] = []
+        emit('servers:changed', [...servers])
+        emit('progress', { taskId, phase: L('Готово', 'Done'), progress: 1, done: true, step: steps.length, steps })
+        return copy
+      },
+      cancelClone: async (taskId) => {
+        if (mockClones.has(taskId)) mockClones.set(taskId, true)
+      },
       create: async (input, taskId) => {
         const steps = ['Java', L('Ядро сервера', 'Server core'), L('Настройка', 'Configuration'), L('Запуск', 'Start')]
         const phases: [number, string][] = [
@@ -671,7 +733,7 @@ export function createMockApi(): CraftApi {
           await wait(450)
         }
         const name = input.name || `${input.type[0].toUpperCase()}${input.type.slice(1)} ${input.version}`
-        const s = await api.servers.add({ name, directory: `C:\\Users\\you\\Documents\\BlockPilot Servers\\${name.replace(/\s+/g, '-')}`, jarFile: 'server.jar', javaPath: 'auto', memoryMaxGB: input.memoryMaxGB || 4, type: input.type, version: input.version, autoRcon: input.autoRcon, icon: input.icon })
+        const s = await api.servers.add({ name, directory: `C:\\Users\\you\\Documents\\BlockPilot Servers\\${name.replace(/\s*[—–]\s*/g, '-').replace(/\s+/g, '-')}`, jarFile: 'server.jar', javaPath: 'auto', memoryMaxGB: input.memoryMaxGB || 4, type: input.type, version: input.version, autoRcon: input.autoRcon, icon: input.icon })
         emit('progress', { taskId, phase: L('Готово', 'Done'), progress: 1, done: true, step: steps.length, steps })
         if (input.startAfter) void api.servers.start(s.config.id)
         return s

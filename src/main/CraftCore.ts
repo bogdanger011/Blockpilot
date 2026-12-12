@@ -2,9 +2,9 @@
 // (dialogs, shell, window) live in ipc.ts / index.ts, which lets tests drive the core directly.
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, readFile } from 'node:fs/promises'
-import { totalmem } from 'node:os'
-import { join } from 'node:path'
+import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
+import { homedir, totalmem } from 'node:os'
+import { dirname, join, resolve, sep } from 'node:path'
 import type {
   AdminLists,
   AppSettings,
@@ -16,6 +16,8 @@ import type {
   CatalogType,
   JavaInstall,
   CommandResult,
+  CloneInput,
+  ClonePlan,
   CraftEvents,
   CreateServerInput,
   GameruleValue,
@@ -36,6 +38,23 @@ import { TunnelService } from './core/TunnelService'
 import { ItemIcons } from './core/ItemIcons'
 import { Secrets } from './core/Secrets'
 import { geyserPort } from './core/NetworkHelper'
+import {
+  abortError,
+  assertWritable,
+  copyTree,
+  destinationProblem,
+  freeBytes,
+  freePort,
+  newRconPassword,
+  placeCopy,
+  retargetJar,
+  rewriteSourcePaths,
+  scanSource,
+  setGeyserPort,
+  spaceNeeded,
+  uniqueFolder,
+  writeIdentity
+} from './core/ServerClone'
 import { SleepService, normalizeSleep } from './core/SleepService'
 import { ensureFloodgateAuth } from './core/Bedrock'
 import { exportWorldToSaves, exportWorldZip, importWorld, readLevel, savesRoots } from './core/WorldTransfer'
@@ -253,6 +272,7 @@ export class CraftCore {
     })
     this.processes = new ServerProcessManager({
       stopTimeoutSec: () => this.settings.get().stopTimeoutSec,
+      startBlocked: (id) => (this.cloneLocked.has(id) ? tr(tr("Сервер сейчас копируется — запустите его, когда копирование закончится")) : undefined),
       onConfigChange: (cfg) => {
         void this.persistConfig(cfg)
         this.emitServers()
@@ -793,9 +813,245 @@ export class CraftCore {
     return backup
   }
 
+  // ------------------------------------------------------------ cloning (the file work is in ServerClone.ts)
+
+  private cloneJobs = new Map<string, AbortController>()
+  /** Originals being copied: not removed meanwhile; in 'stop' mode not started either (cloneLocked). */
+  private cloneSources = new Set<string>()
+  private cloneLocked = new Set<string>()
+
+  /** Folders a copy must never be written into or around: BlockPilot's own data (secrets, settings) and backups. */
+  private protectedDirs(): string[] {
+    return [this.opts.dataDir, this.backupRoot()]
+  }
+
+  /** Ports in use by registered servers (game, RCON, Bedrock), read from their files and runtime state. */
+  private async takenPorts(): Promise<{ game: Set<number>; rcon: Set<number>; bedrock: Set<number> }> {
+    const game = new Set<number>()
+    const rcon = new Set<number>()
+    const bedrock = new Set<number>()
+    for (const s of this.processes.all()) {
+      const props = await readPropertiesFile(join(s.dir, 'server.properties')).catch(() => ({}) as Record<string, string>)
+      game.add(Number(props['server-port'] || 25565))
+      if (props['rcon.port']) rcon.add(Number(props['rcon.port']))
+      if (s.config.rconPort) rcon.add(s.config.rconPort)
+      if (s.state.port) game.add(s.state.port)
+      const b = await geyserPort(s.dir)
+      if (b) bedrock.add(b)
+    }
+    return { game, rcon, bedrock }
+  }
+
+  /** What a copy would take and whether it can be made; nothing is written. */
+  async clonePlan(id: string, input: CloneInput): Promise<ClonePlan> {
+    const s = this.server(id)
+    const parent = resolve(input.parentDirectory?.trim() || this.defaultServersDir())
+    const name = input.name.trim() || tr(tr("{0} — копия"), s.config.name)
+    const destination = resolve(parent, input.folderName?.trim() || uniqueFolder(parent, name))
+    const warnings: string[] = []
+    let problem: string | undefined
+    try {
+      this.checkLicense(true)
+    } catch (e) {
+      problem = (e as Error).message
+    }
+    if (!existsSync(s.dir)) problem ??= tr(tr("Папка оригинала не найдена: {0}"), s.dir)
+    const launch = resolve(s.dir, s.config.jarFile)
+    if (!problem && !existsSync(launch)) problem = tr(tr("Файл запуска оригинала не найден: {0}"), s.config.jarFile)
+    problem ??=
+      (await destinationProblem(
+        s.dir,
+        destination,
+        this.processes.all().filter((x) => x !== s).map((x) => x.dir),
+        this.protectedDirs()
+      )) ?? undefined
+    const scan = problem && !existsSync(s.dir) ? { files: [], dirs: [], bytes: 0, skipped: [], worlds: [] } : await scanSource(s.dir, input.mode)
+    const free = await freeBytes(parent)
+    const need = spaceNeeded(scan.bytes)
+    const gb = (n: number) => (n / 1024 ** 3).toFixed(n < 10 * 1024 ** 3 ? 2 : 1)
+    if (!problem && free !== undefined && free < need) problem = tr(tr("Не хватает места на диске: нужно {0} ГБ, свободно {1} ГБ"), gb(need), gb(free))
+    const running = s.isRunning()
+    const hotAvailable = running && s.state.status === 'online' && s.rcon.connected
+    if (scan.skipped.some((x) => x.reason === 'symlink')) warnings.push(tr(tr("Символические ссылки не копируются: {0}"), scan.skipped.filter((x) => x.reason === 'symlink').map((x) => x.rel).slice(0, 5).join(', ')))
+    if (scan.skipped.some((x) => x.reason !== 'symlink')) warnings.push(tr(tr("Пропущено файлов, которые нельзя прочитать или скопировать: {0}"), scan.skipped.filter((x) => x.reason !== 'symlink').length))
+    if (running && input.mode === 'full' && !hotAvailable) warnings.push(tr(tr("Сервер запущен, а RCON не подключён: на время копирования его придётся остановить (с сохранением мира), потом он запустится снова.")))
+    if (input.mode === 'fresh' && scan.worlds.length === 0) warnings.push(tr(tr("Мир у оригинала не найден — копия всё равно создаст новый при первом запуске.")))
+    return {
+      sourceId: id,
+      sourceName: s.config.name,
+      name,
+      destination,
+      mode: input.mode,
+      bytes: scan.bytes,
+      files: scan.files.length,
+      freeBytes: free,
+      needBytes: need,
+      worlds: scan.worlds,
+      skipped: scan.skipped,
+      running,
+      hotAvailable,
+      problem,
+      warnings
+    }
+  }
+
+  cancelClone(taskId: string): void {
+    this.cloneJobs.get(taskId)?.abort()
+  }
+
+  /**
+   * Makes an independent copy of a server: own folder, id, ports and RCON secret, no inherited external
+   * integrations (tunnel address, UPnP, daily restart, sleep, auto backups). A running original is either
+   * copied consistently over RCON (save-off → save-all flush → copy → save-on) or stopped gracefully, copied
+   * and started again; without one of those the copy is refused rather than made from a world mid-write.
+   */
+  async cloneServer(id: string, input: CloneInput, taskId: string): Promise<ServerSummary> {
+    const s = this.server(id)
+    if (this.cloneJobs.has(taskId)) throw new Error(tr(tr("Это копирование уже идёт")))
+    if (this.cloneSources.has(id)) throw new Error(tr(tr("Этот сервер уже копируется")))
+    const steps = [tr(tr("Проверка")), tr(tr("Сохранение мира")), tr(tr("Копирование файлов")), tr(tr("Настройка копии"))]
+    let step = 0
+    const progress = (phase: string, p?: number) => this.opts.emit('progress', { taskId, phase, progress: p, step, steps })
+    const ctrl = new AbortController()
+    this.cloneJobs.set(taskId, ctrl)
+    this.cloneSources.add(id)
+    let tmp: string | undefined
+    let placed: string | undefined
+    let registered = false
+    let savingOff = false
+    let restartAfter = false
+    const checkAbort = () => {
+      if (ctrl.signal.aborted) throw abortError()
+    }
+    try {
+      progress(tr(tr("Проверка места и папок…")))
+      const plan = await this.clonePlan(id, input)
+      if (plan.problem) throw new Error(plan.problem)
+      await assertWritable(dirname(plan.destination))
+      checkAbort()
+
+      step = 1
+      if (s.isRunning() && input.mode === 'full') {
+        const how = input.whileRunning ?? (plan.hotAvailable ? 'hot' : undefined)
+        if (how === 'hot') {
+          if (!s.rcon.connected) throw new Error(tr(tr("[CLONE_STOP] RCON не подключён — копировать работающий сервер на ходу нельзя. Выберите «Остановить на время копирования».")))
+          progress(tr(tr("Сохранение мира (save-off, save-all flush)…")))
+          if ((await s.query('save-off', 15_000)) === null) throw new Error(tr(tr("[CLONE_STOP] Сервер не ответил на save-off по RCON. Выберите «Остановить на время копирования».")))
+          savingOff = true
+          s.systemLine(tr(tr("Копия сервера: автосохранение выключено на время копирования")))
+          if ((await s.query('save-all flush', 180_000)) === null) throw new Error(tr(tr("[CLONE_STOP] Сервер не подтвердил сохранение мира — копия могла бы получиться повреждённой. Выберите «Остановить на время копирования».")))
+        } else if (how === 'stop') {
+          progress(tr(tr("Остановка сервера (мир сохраняется)…")))
+          this.cloneLocked.add(id)
+          restartAfter = true
+          await this.stopServer(id)
+          await s.waitForExit()
+          if (s.isRunning()) throw new Error(tr(tr("Сервер не остановился — копирование отменено")))
+        } else {
+          throw new Error(tr(tr("[CLONE_STOP] Сервер запущен: выберите, копировать его на ходу (нужен RCON) или остановить на время копирования.")))
+        }
+      }
+      checkAbort()
+
+      step = 2
+      progress(tr(tr("Копирование файлов…")), 0)
+      const scan = await scanSource(s.dir, input.mode, ctrl.signal)
+      const copy = await copyTree(s.dir, plan.destination, scan, { signal: ctrl.signal, onProgress: (b, total) => progress(tr(tr("Копирование файлов…")), total ? b / total : 1) })
+      tmp = copy.dir
+      // the original goes back to normal as soon as its files are read
+      if (savingOff) {
+        await s.query('save-on')
+        savingOff = false
+      }
+
+      step = 3
+      progress(tr(tr("Настройка копии: порты, RCON, пути…")))
+      const taken = await this.takenPorts()
+      const gamePort = await freePort(25565, new Set([...taken.game, ...taken.rcon]))
+      const rconPort = await freePort(25575, new Set([...taken.game, ...taken.rcon, gamePort]))
+      const rconPassword = newRconPassword()
+      await writeIdentity(tmp, { gamePort, rconPort, rconPassword })
+      if (await geyserPort(tmp)) await setGeyserPort(tmp, await freePort(19132, new Set([...taken.bedrock, gamePort, rconPort])))
+      await rewriteSourcePaths(tmp, s.dir, plan.destination, scan.files)
+      checkAbort()
+      await placeCopy(tmp, plan.destination)
+      placed = plan.destination
+      tmp = undefined
+
+      this.checkLicense(true)
+      const src = s.config
+      const at = Date.now()
+      const swapDir = (text: string) => text.split(resolve(s.dir)).join(resolve(plan.destination))
+      const cfg: ServerConfig = this.normalize({
+        ...src,
+        id: randomUUID(),
+        name: plan.name,
+        directory: plan.destination,
+        jarFile: retargetJar(src.jarFile, s.dir),
+        jvmArgs: swapDir(src.jvmArgs ?? ''),
+        serverArgs: swapDir(src.serverArgs ?? 'nogui'),
+        rconPort,
+        rconPassword,
+        // a copy does not inherit the original's public identity or automation
+        autoRestart: false,
+        openPortOnStart: false,
+        tunnelAddress: undefined,
+        schedule: undefined,
+        sleep: src.sleep ? { ...src.sleep, enabled: false } : undefined,
+        backup: { ...src.backup, autoEnabled: false },
+        createdAt: at,
+        clonedFrom: { id: src.id, name: src.name, at, mode: input.mode }
+      })
+      await this.persistConfig(cfg)
+      registered = true
+      const copyServer = this.attach(cfg)
+      this.emitServers()
+      this.opts.emit('progress', { taskId, phase: tr(tr("Готово")), progress: 1, done: true, step: steps.length, steps })
+      return this.summary(copyServer)
+    } catch (err) {
+      // only what this operation created: the temporary folder, or the finished copy if it never got registered
+      if (tmp) await rm(tmp, { recursive: true, force: true }).catch(() => undefined)
+      if (placed && !registered) await rm(placed, { recursive: true, force: true }).catch(() => undefined)
+      const message = (err as Error).message
+      this.opts.emit('progress', { taskId, phase: tr(tr("Ошибка")), done: true, error: message.replace(/^\[[A-Z_]+\]\s*/, ''), step, steps })
+      if ((err as Error).name !== 'AbortError') this.opts.logger?.error(`Clone of ${s.config.name} failed`, err)
+      throw err
+    } finally {
+      if (savingOff && s.isRunning()) await s.query('save-on').catch(() => null)
+      this.cloneJobs.delete(taskId)
+      this.cloneSources.delete(id)
+      this.cloneLocked.delete(id)
+      if (restartAfter) await this.startServer(id, { skipModCheck: true }).catch((e) => s.systemLine(tr(tr("Не удалось снова запустить сервер после копирования: {0}"), (e as Error).message)))
+    }
+  }
+
+  /**
+   * Why a server's folder must not be moved to the trash: not a plain folder, a disk root, the home or
+   * BlockPilot's own folders, or shared with another registered server (a copy never deletes its original).
+   */
+  private async deletionProblem(s: ManagedServer): Promise<string | null> {
+    const { lstat } = await import('node:fs/promises')
+    const dir = resolve(s.dir)
+    const n = (p: string) => (process.platform === 'win32' || process.platform === 'darwin' ? resolve(p).toLowerCase() : resolve(p))
+    const inside = (a: string, b: string) => n(a) === n(b) || n(a).startsWith(n(b).endsWith(sep) ? n(b) : n(b) + sep)
+    const st = await lstat(dir).catch(() => null)
+    if (!st) return null
+    if (st.isSymbolicLink() || !st.isDirectory()) return tr(tr("Папка сервера — не обычная папка, удалять её файлы BlockPilot не будет"))
+    if (n(dirname(dir)) === n(dir)) return tr(tr("Папка сервера — корень диска, удалять её нельзя"))
+    for (const p of [homedir(), join(homedir(), 'Desktop'), join(homedir(), 'Documents')]) if (n(p) === n(dir)) return tr(tr("Это системная папка пользователя, удалять её нельзя"))
+    for (const p of this.protectedDirs()) if (inside(dir, p) || inside(p, dir)) return tr(tr("В этой папке данные BlockPilot, удалять её нельзя"))
+    for (const o of this.processes.all()) if (o !== s && (inside(dir, o.dir) || inside(o.dir, dir))) return tr(tr("Эту папку использует и сервер «{0}» — файлы не удалены, чтобы не повредить его"), o.config.name)
+    return null
+  }
+
   async removeServer(id: string, deleteFiles: boolean): Promise<void> {
     const s = this.server(id)
     if (s.isRunning()) throw new Error(tr(tr("Сначала остановите сервер")))
+    if (this.cloneSources.has(id)) throw new Error(tr(tr("С этого сервера сейчас делается копия — удалите его после окончания")))
+    if (deleteFiles) {
+      const problem = await this.deletionProblem(s)
+      if (problem) throw new Error(problem)
+    }
     await this.sleep.cancel(id)
     const dir = s.dir
     this.trackers.get(id)?.dispose()

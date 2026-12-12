@@ -28,6 +28,7 @@ import { ModDoctorDialog } from './dialogs/ModDoctorDialog'
 import { ToolsDialog } from './dialogs/ToolsDialog'
 import { WorldDialog } from './dialogs/WorldDialog'
 import { VpsDialog } from './dialogs/VpsDialog'
+import { CloneDialog } from './dialogs/CloneDialog'
 import { DiagnosisBanner } from './components/DiagnosisBanner'
 import { BanScreen, ConsentScreen } from './components/CloudGate'
 import { ConfirmDialog } from './dialogs/ConfirmDialog'
@@ -100,6 +101,8 @@ function Dialogs() {
       return <WorldDialog id={dialog.id} />
     case 'vps':
       return <VpsDialog />
+    case 'clone':
+      return <CloneDialog key={dialog.id} id={dialog.id} />
     case 'mods-doctor':
       return <ModDoctorDialog id={dialog.id} fromStart={dialog.fromStart} />
   }

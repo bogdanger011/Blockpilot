@@ -185,6 +185,9 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       inspectModpack: (path) => inspectMrpack(String(path)),
       searchModpacks: (query) => searchModpacks(String(query ?? '')),
       modpackVersions: (projectId) => modpackVersions(String(projectId)),
+      clonePlan: (id, input) => core.clonePlan(id, input),
+      clone: (id, input, taskId) => core.cloneServer(id, input, taskId).finally(syncCloud),
+      cancelClone: (taskId) => core.cancelClone(taskId),
       exportClientPack: async (id, address) => {
         const s = core.server(id)
         const safe = s.config.name.replace(/[<>:"/\\|?*]+/g, '').trim() || 'server'

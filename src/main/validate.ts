@@ -216,6 +216,14 @@ const PLAYER_ACTION = tagged({
   heal: { player: PLAYER }
 })
 
+const CLONE_INPUT = obj({
+  mode: oneOf('full', 'fresh'),
+  name: str({ max: 100 }),
+  parentDirectory: opt(PATH),
+  folderName: opt(str({ max: 255, pattern: /^[^/\\]*$/ })),
+  whileRunning: opt(oneOf('hot', 'stop'))
+})
+
 type Schemas = { [NS in Namespace]: { [M in keyof InvokeApi[NS]]: V[] } }
 
 export const SCHEMAS: Schemas = {
@@ -311,7 +319,10 @@ export const SCHEMAS: Schemas = {
     inspectModpack: [PATH],
     exportClientPack: [ID, opt(str({ max: 300 }))],
     searchModpacks: [SHORT],
-    modpackVersions: [PROJECT]
+    modpackVersions: [PROJECT],
+    clonePlan: [ID, CLONE_INPUT],
+    clone: [ID, CLONE_INPUT, TASK],
+    cancelClone: [TASK]
   },
   players: {
     list: [ID],

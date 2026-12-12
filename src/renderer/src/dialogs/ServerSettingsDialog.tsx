@@ -41,7 +41,9 @@ export function ServerSettingsDialog({ id }: { id: string }) {
             onClick={async () => {
               const r = await confirm({
                 title: t("Убрать «{0}» из BlockPilot?", cfg.name),
-                message: t("Сервер исчезнет из списка. Бэкапы останутся на диске."),
+                message: cfg.clonedFrom
+                  ? t("Копия исчезнет из списка. Её папка: {0}. Оригинал «{1}» и его файлы не затрагиваются.", cfg.directory, cfg.clonedFrom.name)
+                  : t("Сервер исчезнет из списка. Бэкапы останутся на диске."),
                 danger: true,
                 confirmLabel: t("Убрать"),
                 checkbox: { label: t("Также переместить папку сервера в корзину"), defaultChecked: false }
