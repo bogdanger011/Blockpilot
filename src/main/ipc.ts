@@ -14,7 +14,7 @@ import { detectAllJava, javaRequirement } from './core/JavaInstaller'
 import { inspectServerFolder } from './core/ServerDetector'
 import { catalogVersions } from './core/ServerCatalog'
 import { isExecutableFile, safeResolve } from './core/FileManager'
-import { inspectMrpack, searchModpacks } from './core/Modpack'
+import { inspectMrpack, modpackVersions, searchModpacks } from './core/Modpack'
 import { buildClientPack } from './core/ClientPack'
 import { curseForgeCategories, validateCurseForgeKey } from './core/CurseForge'
 import { CATEGORIES, catalogSources, featuredCollections, installFromCatalog, installedNames, isInstalled, searchCatalog } from './core/Catalog'
@@ -170,6 +170,7 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       create: (input, taskId) => core.createServer(input, taskId).finally(syncCloud),
       inspectModpack: (path) => inspectMrpack(String(path)),
       searchModpacks: (query) => searchModpacks(String(query ?? '')),
+      modpackVersions: (projectId) => modpackVersions(String(projectId)),
       exportClientPack: async (id, address) => {
         const s = core.server(id)
         const safe = s.config.name.replace(/[<>:"/\\|?*]+/g, '').trim() || 'server'

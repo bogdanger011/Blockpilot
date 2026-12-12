@@ -705,7 +705,7 @@ export class CraftCore {
       let packFiles = 0
       let loaderVersion: string | undefined
       if (pack) {
-        packPath = pack.path || (await downloadModpack(pack.projectId!, progress))
+        packPath = pack.path || (await downloadModpack(pack.projectId!, progress, pack.versionId))
         const info = await inspectMrpack(packPath)
         input = { ...input, type: info.type, version: info.mcVersion, name: input.name?.trim() || `${info.name} ${info.version}`.trim() }
         loaderVersion = info.loaderVersion

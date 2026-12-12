@@ -1,17 +1,46 @@
 // «Сборка»: a server from a Modrinth modpack — pick one from the catalog or open a .mrpack file.
 import { useEffect, useState } from 'react'
 import { Download, FileArchive, Package, Search, TriangleAlert } from 'lucide-react'
-import type { ModpackHit, ModpackInfo } from '@shared/types'
+import type { ModpackHit, ModpackInfo, ModpackVersion } from '@shared/types'
 import { api, errorMessage } from '../api'
 import { useApp } from '../store'
 import { compact, formatBytes } from '../lib/format'
-import { Badge, Button, Spinner, Toggle, cx } from '../components/ui'
+import { Badge, Button, Select, Spinner, Toggle, cx } from '../components/ui'
 import { EulaCheckbox, StepRow } from './AddServerDialog'
 import { t } from '@shared/i18n'
 
 type Choice = { kind: 'file'; path: string; info: ModpackInfo } | { kind: 'catalog'; hit: ModpackHit }
 
 const LOADER_LABEL: Record<string, string> = { fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', quilt: 'Quilt', vanilla: 'Vanilla' }
+
+const versionLabel = (v: ModpackVersion) =>
+  [v.versionNumber, `Minecraft ${v.gameVersions.join(', ')}`, v.loaders.map((l) => LOADER_LABEL[l] ?? l).join('/'), v.type === 'release' ? '' : v.type === 'beta' ? t("бета") : t("альфа")].filter(Boolean).join(' · ')
+
+/** Versions of the picked catalog pack; the newest release is preselected. */
+function useModpackVersions(projectId: string | undefined) {
+  const [versions, setVersions] = useState<ModpackVersion[] | null>(null)
+  const [versionId, setVersionId] = useState('')
+  const [error, setError] = useState('')
+  useEffect(() => {
+    setVersions(null)
+    setVersionId('')
+    setError('')
+    if (!projectId) return
+    let live = true
+    api.servers
+      .modpackVersions(projectId)
+      .then((list) => {
+        if (!live) return
+        setVersions(list)
+        setVersionId((list.find((v) => v.type === 'release') ?? list[0])?.id ?? '')
+      })
+      .catch((e) => live && setError(errorMessage(e)))
+    return () => {
+      live = false
+    }
+  }, [projectId])
+  return { versions, versionId, setVersionId, error }
+}
 
 export function ModpackForm({ onClose }: { onClose: () => void }) {
   const progressMap = useApp((s) => s.progress)
@@ -25,6 +54,7 @@ export function ModpackForm({ onClose }: { onClose: () => void }) {
   const [state, setState] = useState<'form' | 'installing' | 'error'>('form')
   const [error, setError] = useState('')
   const progress = taskId ? progressMap[taskId] : undefined
+  const packVersions = useModpackVersions(choice?.kind === 'catalog' ? choice.hit.projectId : undefined)
 
   useEffect(() => {
     const h = setTimeout(() => {
@@ -69,7 +99,7 @@ export function ModpackForm({ onClose }: { onClose: () => void }) {
           acceptEula: eula,
           autoRcon: true,
           startAfter: startAfter && eula,
-          modpack: choice.kind === 'file' ? { path: choice.path } : { projectId: choice.hit.projectId }
+          modpack: choice.kind === 'file' ? { path: choice.path } : { projectId: choice.hit.projectId, versionId: packVersions.versionId || undefined }
         },
         id
       )
@@ -185,8 +215,28 @@ export function ModpackForm({ onClose }: { onClose: () => void }) {
           <div className="text-[11.5px] text-ink-3">
             {choice.kind === 'file'
               ? t("{0} {1} · Minecraft {2} · модов на сервер: {3} (клиентских пропущено: {4}) · {5}", LOADER_LABEL[choice.info.type] ?? choice.info.type, choice.info.loaderVersion ?? '', choice.info.mcVersion, choice.info.serverFiles, choice.info.clientOnly, formatBytes(choice.info.sizeBytes))
-              : t("Будет установлена последняя версия сборки. Ядро, версия Minecraft, Java и память подберутся сами, клиентские моды на сервер не попадут.")}
+              : t("Ядро, версия Minecraft, Java и память подберутся под выбранную версию сборки, клиентские моды на сервер не попадут.")}
           </div>
+          {choice.kind === 'catalog' && (
+            <label className="block text-[12px]">
+              <span className="mb-1 block text-ink-3">{t("Версия сборки")}</span>
+              {packVersions.error ? (
+                <span className="text-[#fca5a5]">{packVersions.error}</span>
+              ) : !packVersions.versions ? (
+                <Spinner />
+              ) : packVersions.versions.length === 0 ? (
+                <span className="text-[#fca5a5]">{t("У этой сборки нет версии для Fabric/Forge/NeoForge")}</span>
+              ) : (
+                <Select value={packVersions.versionId} onChange={(e) => packVersions.setVersionId(e.target.value)}>
+                  {packVersions.versions.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {versionLabel(v)}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </label>
+          )}
           <EulaCheckbox checked={eula} onChange={setEula} note={t("(нужно для запуска)")} />
           <label className="flex items-center justify-between gap-3 text-[12.5px]">
             {t("Сразу запустить")}
@@ -199,7 +249,7 @@ export function ModpackForm({ onClose }: { onClose: () => void }) {
         <Button variant="ghost" onClick={onClose}>
           {t("Отмена")}
         </Button>
-        <Button variant="primary" icon={<Download className="size-4" />} disabled={!choice} onClick={() => void install()}>
+        <Button variant="primary" icon={<Download className="size-4" />} disabled={!choice || (choice.kind === 'catalog' && !packVersions.versionId)} onClick={() => void install()}>
           {t("Установить сборку")}
         </Button>
       </div>

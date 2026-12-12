@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { createWriteStream, existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import yazl from 'yazl'
-import { inspectMrpack, installMrpack, packTarget, type MrpackIndex } from '../src/main/core/Modpack'
+import { downloadModpack, inspectMrpack, installMrpack, modpackVersions, packTarget, type MrpackIndex } from '../src/main/core/Modpack'
+import { env } from '../src/main/core/env'
 
 function makePack(index: Partial<MrpackIndex>, extra: Record<string, string> = {}): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), 'mrpack-'))
@@ -84,4 +85,29 @@ describe.runIf(!!SRV && existsSync(SRV ?? ''))('client pack export (network)', (
     await installMrpack(out, dest, () => {})
     expect(readdirSync(join(dest, 'mods')).length).toBe(res.fromModrinth + res.bundled.length)
   }, 300_000)
+})
+
+describe('modpack versions', () => {
+  const realFetch = env.fetch
+  afterEach(() => (env.fetch = realFetch))
+  const ver = (id: string, loaders: string[], type = 'release', file = `${id}.mrpack`) => ({
+    id,
+    name: id,
+    version_number: id,
+    version_type: type,
+    game_versions: ['1.21.1'],
+    loaders,
+    date_published: '2026-01-01T00:00:00Z',
+    files: [{ url: `https://cdn.modrinth.com/${file}`, filename: file, primary: true, hashes: { sha512: 'x' } }]
+  })
+  const serve = (list: unknown[]) => (env.fetch = (async () => new Response(JSON.stringify(list))) as typeof fetch)
+
+  it('lists only versions that can run as a server', async () => {
+    serve([ver('b', ['fabric'], 'beta'), ver('q', ['quilt']), ver('zip', ['forge'], 'release', 'pack.zip'), ver('a', ['fabric', 'quilt'])])
+    expect(await modpackVersions('p')).toMatchObject([{ id: 'b', type: 'beta' }, { id: 'a', loaders: ['fabric'] }])
+  })
+  it('refuses a version that is not offered instead of installing another one', async () => {
+    serve([ver('a', ['fabric'])])
+    await expect(downloadModpack('p', () => {}, 'gone')).rejects.toThrow(/удалена/)
+  })
 })

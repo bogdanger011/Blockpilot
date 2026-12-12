@@ -638,6 +638,14 @@ export function createMockApi(): CraftApi {
         return { path: 'C:\\Users\\you\\Desktop\\Survival SMP.mrpack', fromModrinth: 6, bundled: [], skippedServerOnly: [], loader: 'fabric 0.16.14', minecraft: '1.21.1' }
       },
       inspectModpack: async () => ({ name: 'DuoSoul: Боёвка + Чилл', version: '1.0.1', type: 'fabric', mcVersion: '1.21.1', loaderVersion: '0.20.1', files: 54, serverFiles: 49, clientOnly: 5, sizeBytes: 137_000_000 }),
+      modpackVersions: async (projectId) => {
+        await wait(250)
+        const mc = projectId === 'fo' ? ['1.21.4', '1.21.1', '1.20.1'] : ['1.21.1', '1.20.1']
+        return mc.flatMap((v, i) => [
+          { id: `${projectId}-${v}-b`, name: `${7 - i}.1.0-beta`, versionNumber: `${7 - i}.1.0-beta`, gameVersions: [v], loaders: ['fabric'], type: 'beta' as const, published: '2026-11-20T00:00:00Z' },
+          { id: `${projectId}-${v}`, name: `${7 - i}.0.2`, versionNumber: `${7 - i}.0.2`, gameVersions: [v], loaders: v === '1.20.1' ? ['forge'] : ['fabric'], type: 'release' as const, published: '2026-10-01T00:00:00Z' }
+        ])
+      },
       searchModpacks: async (q) => {
         await wait(300)
         const all = [
