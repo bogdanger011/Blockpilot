@@ -267,6 +267,25 @@ describe('Friends: router port (UPnP)', () => {
     expect(mappings.size).toBe(0)
   })
 
+  it('a restart (RELOAD, settings change) keeps the port open: stopped → starting arrive back to back', async () => {
+    fakeInternet()
+    router.delayMs = 40
+    const n = net()
+    const { s, lines } = server({ autoOpen: true })
+    await n.onServerStarting(s)
+    expect([...mappings.keys()]).toEqual(['TCP:25565'])
+    // what a restart does: the exit event, then the new start, with no await in between
+    for (let i = 0; i < 3; i++) {
+      const stopped = n.onServerStopped(s)
+      const starting = n.onServerStarting(s)
+      await Promise.all([stopped, starting])
+      expect([...mappings.keys()]).toEqual(['TCP:25565'])
+    }
+    expect(lines.filter((l) => /Порт открыт/.test(l)).length).toBe(4)
+    await n.onServerStopped(s)
+    expect(mappings.size).toBe(0)
+  })
+
   it('closing on app exit removes our mappings', async () => {
     fakeInternet()
     const n = net()
