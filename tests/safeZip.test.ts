@@ -138,7 +138,7 @@ describe('extractZipSafe', () => {
     z.addBuffer(Buffer.from('two'), 'config/a.toml')
     z.end()
     const out = join(mkdtempSync(join(tmpdir(), 'bp-dup-')), 'dup.zip')
-    await new Promise((r) => z.outputStream.pipe(createWriteStream(out)).on('close', r))
+    await new Promise((r) => z.outputStream.pipe(createWriteStream(out)).on('close', () => r(undefined)))
     const d = dest()
     await expect(extractZipSafe(out, d)).rejects.toThrow(/дважды/)
     expect(files(d)).toEqual([])
