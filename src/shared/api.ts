@@ -22,6 +22,7 @@ import type {
   ModpackInfo,
   ModpackVersion,
   UpdateCenterStatus,
+  WatchdogStatus,
   UpdateCheck,
   UpdateHistoryEntry,
   CloneInput,
@@ -61,6 +62,7 @@ import type {
   ServerSummary,
   UpdateStatus
 } from './types'
+import type { AccessMe, AccessUser, AuditEntry, InviteCreated, InviteInfo, InviteInput, SessionInfo, UserPatch } from './access'
 
 export interface InvokeApi {
   app: {
@@ -267,6 +269,31 @@ export interface InvokeApi {
     check(sshPassword?: string): Promise<boolean>
     forget(): Promise<void>
   }
+  access: {
+    /** Who is signed in and what they may do (desktop: the one local user, everything). */
+    me(): Promise<AccessMe>
+    users(): Promise<AccessUser[]>
+    updateUser(id: string, patch: UserPatch): Promise<AccessUser>
+    removeUser(id: string): Promise<void>
+    /** A one-time invitation; the code is returned once. */
+    invite(input: InviteInput): Promise<InviteCreated>
+    invites(): Promise<InviteInfo[]>
+    revokeInvite(id: string): Promise<InviteInfo>
+    /** Owners: every session; others: their own. */
+    sessions(): Promise<SessionInfo[]>
+    endSession(id: string): Promise<void>
+    endUserSessions(userId: string): Promise<number>
+    audit(limit?: number, userId?: string, serverId?: string): Promise<AuditEntry[]>
+    changePassword(oldPassword: string, newPassword: string): Promise<void>
+  }
+  watchdog: {
+    /** Health, attempts, the next planned attempt and the history. */
+    status(id: string): Promise<WatchdogStatus>
+    /** Runs one health check now. */
+    check(id: string): Promise<WatchdogStatus>
+    /** Clears «attempts exhausted» (without starting the server). */
+    reset(id: string): Promise<WatchdogStatus>
+  }
   updates: {
     /** Update Center: last check, history, whether a transaction runs. */
     status(id: string): Promise<UpdateCenterStatus>
@@ -398,6 +425,8 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
   files: ['list', 'read', 'write', 'mkdir', 'createFile', 'remove', 'rename', 'reveal', 'openExternal', 'importFiles'],
   properties: ['get', 'save'],
   backups: ['list', 'status', 'createManual', 'runAutoNow', 'restore', 'remove', 'reveal', 'updateSettings'],
+  watchdog: ['status', 'check', 'reset'],
+  access: ['me', 'users', 'updateUser', 'removeUser', 'invite', 'invites', 'revokeInvite', 'sessions', 'endSession', 'endUserSessions', 'audit', 'changePassword'],
   updates: ['status', 'check', 'apply', 'rollback', 'setPinned'],
   world: ['localWorlds', 'importLocal', 'importPick', 'exportZip', 'exportToGame'],
   vps: ['status', 'install', 'password', 'resetPassword', 'openPanel', 'check', 'forget']

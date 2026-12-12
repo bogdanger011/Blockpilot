@@ -22,6 +22,7 @@ import { UpdatesTab } from './tabs/UpdatesTab'
 import { AddServerDialog } from './dialogs/AddServerDialog'
 import { ServerSettingsDialog } from './dialogs/ServerSettingsDialog'
 import { AppSettingsDialog } from './dialogs/AppSettingsDialog'
+import { UsersDialog } from './dialogs/UsersDialog'
 import { EulaDialog } from './dialogs/EulaDialog'
 import { ConnectDialog } from './dialogs/ConnectDialog'
 import { LimitDialog } from './dialogs/LimitDialog'
@@ -36,11 +37,16 @@ import { ConfirmDialog } from './dialogs/ConfirmDialog'
 import { PlayerDrawer } from './players/PlayerDrawer'
 import { PlayerActionDialog } from './players/PlayerActionDialog'
 import { t } from '@shared/i18n'
+import { useCan } from './access'
 
 function Content() {
   const server = useSelected()
   const tab = useApp((s) => s.tab)
   const openDialog = useApp((s) => s.openDialog)
+  const canCreate = useCan('server.create')
+  if (!server && !canCreate) {
+    return <EmptyState icon={<Server className="size-5" />} title={t("Пока нет доступных серверов")} text={t("Владелец панели ещё не открыл вам ни одного сервера.")} />
+  }
   if (!server) {
     return (
       <EmptyState
@@ -90,6 +96,8 @@ function Dialogs() {
       return <ServerSettingsDialog id={dialog.id} />
     case 'app-settings':
       return <AppSettingsDialog />
+    case 'users':
+      return <UsersDialog />
     case 'eula':
       return <EulaDialog id={dialog.id} />
     case 'connect':

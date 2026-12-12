@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ClipboardCopy, Download, FolderOpen, Languages, RefreshCw, ScrollText, Send, Settings, Star } from 'lucide-react'
+import { ClipboardCopy, Download, FolderOpen, Languages, RefreshCw, ScrollText, Send, Settings, Star, Users } from 'lucide-react'
 import type { AppSettings } from '@shared/types'
 import { api } from '../api'
 import { run, useApp } from '../store'
@@ -81,6 +81,7 @@ export function AppSettingsDialog() {
   const info = useApp((s) => s.info)
   const update = useApp((s) => s.update)
   const toast = useApp((s) => s.toast)
+  const me = useApp((s) => s.me)
   const [s, setS] = useState<AppSettings | null>(null)
   const [initialLang, setInitialLang] = useState<AppSettings['language']>('auto')
   useEffect(() => {
@@ -194,6 +195,20 @@ export function AppSettingsDialog() {
             <Toggle checked={s.confirmOnQuit} onChange={(v) => setS({ ...s, confirmOnQuit: v })} />
           </label>
         </div>
+
+        {me?.multiUser && (
+          <button
+            type="button"
+            className="flex w-full items-center gap-3 rounded-xl border border-line-soft bg-[#171a20] p-3 text-left hover:border-line"
+            onClick={() => useApp.getState().openDialog({ kind: 'users' })}
+          >
+            <Users className="size-5 text-brand" />
+            <span className="flex-1">
+              <span className="block text-[13px] font-semibold">{t("Пользователи и доступ")}</span>
+              <span className="block text-[11.5px] text-ink-3">{t("Пригласить друзей, роли и серверы, сессии, журнал действий")}</span>
+            </span>
+          </button>
+        )}
 
         <AccountSection />
 

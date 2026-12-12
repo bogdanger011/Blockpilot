@@ -67,6 +67,55 @@ export interface ServerConfig {
   clonedFrom?: { id: string; name: string; at: number; mode: CloneMode }
   /** Update Center: components kept at their current version (UpdateItem.key). */
   updatePins?: string[]
+  /** Health monitoring and recovery; absent = off (the classic autoRestart still applies). */
+  watchdog?: WatchdogSettings
+}
+
+/** notify = only tell the owner; once = one restart; multi = several, with exponential backoff. */
+export type WatchdogMode = 'notify' | 'once' | 'multi'
+
+export interface WatchdogSettings {
+  enabled: boolean
+  mode: WatchdogMode
+  /** Attempts before giving up (mode multi). */
+  maxAttempts: number
+  /** First wait before a restart; doubles each attempt up to maxDelaySec. */
+  baseDelaySec: number
+  maxDelaySec: number
+  /** After this long healthy, the attempt counter starts over. */
+  resetAfterMin: number
+  /** Seconds between health checks of a running server. */
+  checkIntervalSec: number
+  /** Failed checks in a row before a problem counts as real. */
+  confirmChecks: number
+  /** A start that has not printed "Done" after this long is hung. */
+  startTimeoutMin: number
+  /** Send Watchdog events to Telegram. */
+  telegram: boolean
+}
+
+export type WatchdogHealth = 'healthy' | 'starting' | 'unresponsive' | 'degraded' | 'crashed' | 'stopping' | 'sleeping' | 'recovering' | 'maintenance' | 'offline'
+
+export interface WatchdogEvent {
+  at: number
+  serverId: string
+  serverName: string
+  kind: 'problem' | 'recovering' | 'recovered' | 'failed' | 'exhausted' | 'check'
+  reason: string
+  attempt?: number
+  result?: string
+}
+
+export interface WatchdogStatus {
+  health: WatchdogHealth
+  /** Why the server is in this state (last failed check, maintenance operation…). */
+  reason?: string
+  attempts: number
+  /** Automatic recovery stopped until the owner starts the server or resets it. */
+  exhausted: boolean
+  nextAttemptAt?: number
+  lastCheckAt?: number
+  history: WatchdogEvent[]
 }
 
 export type UpdateCategory = 'core' | 'mods' | 'plugins' | 'tools' | 'bedrock'
@@ -299,6 +348,8 @@ export interface ServerRuntimeState {
   diagnosis?: CrashDiagnosis
   /** Stopped by sleep; the port is answered by BlockPilot and a join wakes it. */
   sleeping?: boolean
+  /** Watchdog health (only when the Watchdog is on for this server). */
+  health?: WatchdogHealth
 }
 
 export type ModIssueKind = 'missing' | 'version' | 'duplicate' | 'incompatible'

@@ -25,6 +25,9 @@ import { getLanguage } from '@shared/i18n'
 import { installFatalHandlers } from '../main/fatal'
 import { Auth, generatePassword } from './auth'
 import { WebHost, isLoopback, startWebServer } from './webServer'
+import { AuditLog } from './audit'
+import { accessApi } from './accessApi'
+import { withValidation } from '../main/validate'
 
 declare const __BP_VERSION__: string
 const VERSION = typeof __BP_VERSION__ === 'string' ? __BP_VERSION__ : '0.0.0-dev'
@@ -159,6 +162,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   if (problem) throw new Error(problem)
   mkdirSync(args.data, { recursive: true, mode: 0o700 })
   const auth = new Auth(join(args.data, 'web-auth.json'))
+  if (auth.migrated)
+    console.log(`Accounts: the panel password became the owner account «${auth.migrated.owner}» (sign in with the same password; the name may be left empty). Backup of the old file: ${auth.migrated.backup}`)
 
   if (args.resetPassword || args.setPassword) {
     const pw = args.setPassword ? await ask('New password (10+ characters): ', true) : generatePassword()
@@ -223,6 +228,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   cloud.startAuto(() => c.processes.all().length)
   const updater = { status: { state: 'dev', currentVersion: VERSION } as UpdateStatus, check: async () => updater.status }
   const api = buildApi(c, host, { logger, updater, installUpdate: async () => undefined, cloud, botUsername: import.meta.env.MAIN_VITE_TELEGRAM_BOT ?? '' })
+  // users, invitations, sessions and the journal of the web panel (one Headless, several people)
+  const audit = new AuditLog(join(args.data, 'web-audit.jsonl'))
+  api.access = withValidation({ access: accessApi(auth, audit) } as unknown as typeof api).access
 
   // ---- keep servers running across reboots: remember which ones the owner left running
   const runFile = join(args.data, 'web-running.json')
@@ -246,7 +254,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     api,
     host_: host,
     lang: getLanguage,
-    closing: () => guard.stopping
+    closing: () => guard.stopping,
+    audit
   })
   setInterval(() => void host.cleanup(), 3600_000).unref()
   void host.cleanup()

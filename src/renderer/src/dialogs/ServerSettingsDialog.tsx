@@ -12,6 +12,7 @@ import { cx } from '../components/ui'
 import { t } from '@shared/i18n'
 import { ScheduleSection } from './ScheduleSection'
 import { SleepSection } from './SleepSection'
+import { WatchdogSection } from './WatchdogSection'
 
 export function ServerSettingsDialog({ id }: { id: string }) {
   const server = useApp((s) => s.servers.find((x) => x.config.id === id))
@@ -158,6 +159,7 @@ export function ServerSettingsDialog({ id }: { id: string }) {
         </div>
         <SleepSection value={cfg.sleep} onChange={(v) => set('sleep', v)} />
         <ScheduleSection value={cfg.schedule} onChange={(v) => set('schedule', v)} />
+        <WatchdogSection id={id} value={cfg.watchdog} onChange={(v) => set('watchdog', v)} />
       </div>
     </Modal>
   )

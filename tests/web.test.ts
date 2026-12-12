@@ -144,7 +144,7 @@ describe('web server', () => {
   it('uploads files and offers downloads only from allowed folders', async () => {
     const up = await fetch(base + '/api/upload', { method: 'POST', headers: { 'x-blockpilot': '1', 'x-file-name': encodeURIComponent('../../evil mod.jar'), cookie }, body: 'JARBYTES' })
     const { path } = (await up.json()) as { path: string }
-    expect(path.startsWith(join(dir, 'web-uploads'))).toBe(true)
+    expect(path.startsWith(join(dir, 'web-uploads', auth.users()[0].id))).toBe(true)
     expect(path.endsWith('evil mod.jar')).toBe(true)
     expect(existsSync(path)).toBe(true)
 
@@ -159,7 +159,7 @@ describe('web server', () => {
       }
     }).catch(() => undefined)
     await new Promise((r) => setTimeout(r, 100))
-    await call('world', 'exportZip')
+    await call('world', 'exportZip', ['s1'])
     await new Promise((r) => setTimeout(r, 100))
     const ev = events.join('')
     const url = /"url":"([^"]+)"/.exec(ev)?.[1]

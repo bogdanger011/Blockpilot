@@ -58,6 +58,11 @@ interface Sidecar {
 export class BackupManager extends EventEmitter {
   private targets = new Map<string, BackupTarget>()
   private running = new Map<string, { type: BackupType; phase: string; progress: number }>()
+
+  /** A backup or a restore of this server is in progress. */
+  isBusy(id: string): boolean {
+    return this.running.has(id)
+  }
   private nextAutoAt = new Map<string, number>()
   private lastAutoAt = new Map<string, number>()
   private lastError = new Map<string, string>()

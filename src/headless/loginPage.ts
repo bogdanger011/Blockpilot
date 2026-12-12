@@ -4,9 +4,23 @@ const TEXT = {
   ru: {
     title: 'Вход в BlockPilot',
     sub: 'Панель управления серверами Minecraft',
+    username: 'Имя пользователя',
+    userHint: 'Владелец может оставить пустым',
     password: 'Пароль',
     login: 'Войти',
-    wrong: 'Неверный пароль',
+    wrong: 'Неверное имя или пароль',
+    disabled: 'Доступ отключён владельцем панели',
+    haveInvite: 'У меня есть приглашение',
+    haveAccount: 'Уже есть учётная запись — войти',
+    regTitle: 'Регистрация по приглашению',
+    code: 'Код приглашения',
+    displayName: 'Как вас показывать (необязательно)',
+    newPassword: 'Пароль (не меньше 10 символов)',
+    repeat: 'Повторите пароль',
+    register: 'Создать учётную запись',
+    mismatch: 'Пароли не совпадают',
+    badInvite: 'Код неверный, уже использован, отозван или истёк',
+    taken: 'Это имя уже занято',
     rate: 'Слишком много попыток. Подождите {0} с.',
     error: 'Не удалось войти: {0}',
     hint: 'Пароль показан в консоли при первом запуске. Забыли — запустите на сервере: blockpilot-server --reset-password'
@@ -14,9 +28,23 @@ const TEXT = {
   en: {
     title: 'Sign in to BlockPilot',
     sub: 'Minecraft server control panel',
+    username: 'Username',
+    userHint: 'The owner may leave it empty',
     password: 'Password',
     login: 'Sign in',
-    wrong: 'Wrong password',
+    wrong: 'Wrong username or password',
+    disabled: 'Access was switched off by the panel owner',
+    haveInvite: 'I have an invitation',
+    haveAccount: 'I already have an account — sign in',
+    regTitle: 'Sign up with an invitation',
+    code: 'Invitation code',
+    displayName: 'Display name (optional)',
+    newPassword: 'Password (10+ characters)',
+    repeat: 'Repeat the password',
+    register: 'Create the account',
+    mismatch: 'The passwords differ',
+    badInvite: 'The code is wrong, used, revoked or expired',
+    taken: 'This username is taken',
     rate: 'Too many attempts. Wait {0} s.',
     error: 'Could not sign in: {0}',
     hint: 'The password was printed in the console on the first start. Forgot it? Run on the server: blockpilot-server --reset-password'
@@ -36,34 +64,83 @@ export function LOGIN_HTML(lang: 'ru' | 'en'): string {
 <link rel="stylesheet" href="/login.css" />
 </head>
 <body>
-<form id="f" class="card" data-wrong="${esc(x.wrong)}" data-rate="${esc(x.rate)}" data-error="${esc(x.error)}">
+<div class="card" id="card" data-wrong="${esc(x.wrong)}" data-rate="${esc(x.rate)}" data-error="${esc(x.error)}" data-disabled="${esc(x.disabled)}" data-mismatch="${esc(x.mismatch)}" data-bad-invite="${esc(x.badInvite)}" data-taken="${esc(x.taken)}">
   <div class="logo"><span class="cube"></span><b>BlockPilot</b></div>
-  <h1>${esc(x.title)}</h1>
-  <p class="sub">${esc(x.sub)}</p>
-  <label for="p">${esc(x.password)}</label>
-  <input id="p" name="password" type="password" autocomplete="current-password" autofocus required maxlength="200" />
-  <button id="b" type="submit">${esc(x.login)}</button>
-  <p id="e" class="err" role="alert"></p>
-  <p class="hint">${esc(x.hint)}</p>
-</form>
+  <form id="f">
+    <h1>${esc(x.title)}</h1>
+    <p class="sub">${esc(x.sub)}</p>
+    <label for="u">${esc(x.username)} <span class="opt">· ${esc(x.userHint)}</span></label>
+    <input id="u" name="username" autocomplete="username" maxlength="32" autocapitalize="off" spellcheck="false" />
+    <label for="p">${esc(x.password)}</label>
+    <input id="p" name="password" type="password" autocomplete="current-password" autofocus required maxlength="200" />
+    <button id="b" type="submit">${esc(x.login)}</button>
+    <p id="e" class="err" role="alert"></p>
+    <p class="hint">${esc(x.hint)}</p>
+    <a href="#invite" id="toReg" class="switch">${esc(x.haveInvite)}</a>
+  </form>
+  <form id="r" hidden>
+    <h1>${esc(x.regTitle)}</h1>
+    <label for="rc">${esc(x.code)}</label>
+    <input id="rc" name="code" required maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="BP-XXXXX-XXXXX-XXXXX-XXXXX" />
+    <label for="ru">${esc(x.username)}</label>
+    <input id="ru" name="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_.\\-]{3,32}" autocomplete="username" autocapitalize="off" spellcheck="false" />
+    <label for="rd">${esc(x.displayName)}</label>
+    <input id="rd" name="displayName" maxlength="40" autocomplete="nickname" />
+    <label for="rp">${esc(x.newPassword)}</label>
+    <input id="rp" type="password" required minlength="10" maxlength="200" autocomplete="new-password" />
+    <label for="rp2">${esc(x.repeat)}</label>
+    <input id="rp2" type="password" required minlength="10" maxlength="200" autocomplete="new-password" />
+    <button id="rb" type="submit">${esc(x.register)}</button>
+    <p id="re" class="err" role="alert"></p>
+    <a href="#" id="toLogin" class="switch">${esc(x.haveAccount)}</a>
+  </form>
+</div>
 <script src="/login.js"></script>
 </body>
 </html>`
 }
 
 export const LOGIN_JS = `(() => {
-  const f = document.getElementById('f'), p = document.getElementById('p'), b = document.getElementById('b'), e = document.getElementById('e')
+  const $ = (id) => document.getElementById(id)
+  const card = $('card'), f = $('f'), r = $('r')
+  const show = (reg) => { f.hidden = reg; r.hidden = !reg; (reg ? $('rc') : $('p')).focus() }
+  $('toReg').addEventListener('click', (ev) => { ev.preventDefault(); show(true) })
+  $('toLogin').addEventListener('click', (ev) => { ev.preventDefault(); show(false) })
+  if (location.hash === '#invite') show(true)
+  const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-blockpilot': '1' }, body: JSON.stringify(body) })
+  const why = (res, j) => res.status === 429 ? card.dataset.rate.replace('{0}', j.retryAfter || 60)
+    : res.status === 401 ? card.dataset.wrong
+    : res.status === 403 && j.error === 'disabled' ? card.dataset.disabled
+    : j.error === 'invite' ? card.dataset.badInvite
+    : j.error === 'taken' ? card.dataset.taken
+    : card.dataset.error.replace('{0}', j.message || j.error || res.status)
   f.addEventListener('submit', async (ev) => {
     ev.preventDefault()
+    const b = $('b'), e = $('e')
     b.disabled = true; e.textContent = ''
     try {
-      const r = await fetch('/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-blockpilot': '1' }, body: JSON.stringify({ password: p.value }) })
-      const j = await r.json().catch(() => ({}))
-      if (r.ok) { location.replace('/'); return }
-      e.textContent = r.status === 429 ? f.dataset.rate.replace('{0}', j.retryAfter || 60) : r.status === 401 ? f.dataset.wrong : f.dataset.error.replace('{0}', j.error || r.status)
-      p.select()
+      const res = await post('/auth/login', { username: $('u').value.trim(), password: $('p').value })
+      const j = await res.json().catch(() => ({}))
+      if (res.ok) { location.replace('/'); return }
+      e.textContent = why(res, j)
+      $('p').select()
     } catch (err) {
-      e.textContent = f.dataset.error.replace('{0}', err.message)
+      e.textContent = card.dataset.error.replace('{0}', err.message)
+    } finally { b.disabled = false }
+  })
+  r.addEventListener('submit', async (ev) => {
+    ev.preventDefault()
+    const b = $('rb'), e = $('re')
+    e.textContent = ''
+    if ($('rp').value !== $('rp2').value) { e.textContent = card.dataset.mismatch; return }
+    b.disabled = true
+    try {
+      const res = await post('/auth/register', { code: $('rc').value, username: $('ru').value.trim(), displayName: $('rd').value.trim(), password: $('rp').value })
+      const j = await res.json().catch(() => ({}))
+      if (res.ok) { location.replace('/'); return }
+      e.textContent = why(res, j)
+    } catch (err) {
+      e.textContent = card.dataset.error.replace('{0}', err.message)
     } finally { b.disabled = false }
   })
 })()
@@ -81,5 +158,5 @@ input{width:100%;height:40px;border-radius:10px;border:1px solid #333944;backgro
 input:focus{border-color:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.18)}
 button{margin-top:14px;width:100%;height:40px;border:0;border-radius:10px;background:#22c55e;color:#052e12;font-weight:600;font-size:14px;cursor:pointer}
 button:disabled{opacity:.6}.err{color:#f87171;min-height:20px;margin:10px 0 0}
-.hint{color:#6b7280;font-size:12px;margin:8px 0 0}
+.hint{color:#6b7280;font-size:12px;margin:8px 0 0}\nlabel+input,input+label{margin-top:0}input{margin-bottom:12px}.opt{color:#6b7280}\n.switch{display:block;margin-top:14px;color:#4ade80;font-size:13px;text-decoration:none}.switch:hover{text-decoration:underline}[hidden]{display:none}
 `

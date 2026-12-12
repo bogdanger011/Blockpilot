@@ -26,6 +26,7 @@ import type {
   ServerConfig,
   ServerSummary,
   ServerType,
+  WatchdogStatus,
   UpdateCenterStatus,
   UpdateHistoryEntry
 } from '@shared/types'
@@ -41,6 +42,7 @@ import { ItemIcons } from './core/ItemIcons'
 import { Secrets } from './core/Secrets'
 import { geyserPort } from './core/NetworkHelper'
 import { UpdateCenter, type UpdateHost, type UpdateServer } from './core/UpdateCenter'
+import { Watchdog } from './core/Watchdog'
 import {
   abortError,
   assertWritable,
@@ -208,6 +210,9 @@ export class CraftCore {
   readonly mods = new ModManager()
   readonly doctor = new ModFixer(this.mods)
   readonly updates: UpdateCenter
+  readonly watchdog: Watchdog
+  /** Scheduled / Telegram restarts in progress: the Watchdog leaves those servers alone. */
+  private plannedRestart = new Set<string>()
   /** Servers whose program files are being replaced right now: they must not start. */
   private updateLocked = new Set<string>()
   /** Interrupted updates are undone before any server starts. */
@@ -239,6 +244,14 @@ export class CraftCore {
     this.serversStore = new JsonStore<ServersFile>(join(opts.dataDir, 'servers.json'), { servers: [] })
     this.geo.enabled = this.settings.get().geoIpEnabled
     this.updates = new UpdateCenter(this.mods, join(opts.dataDir, 'updates'))
+    this.watchdog = new Watchdog({
+      dataDir: opts.dataDir,
+      start: (id) => this.startServer(id, { skipModCheck: true, by: 'watchdog' }),
+      maintenance: (id) => this.maintenanceOf(id),
+      isSleeping: (id) => this.sleep?.isSleeping(id) ?? false,
+      notify: (text, kind) => this.telegram.notify(escapeHtml(text), kind),
+      log: (id, line) => this.processes.all().find((s) => s.id === id)?.systemLine(line)
+    })
     this.itemIcons = new ItemIcons(join(opts.dataDir, 'item-icons'))
     this.secrets = new Secrets(join(opts.dataDir, 'secrets.json'), opts.protect)
     this.tunnel = new TunnelService(join(opts.dataDir, 'tools'), this.secrets, { openUrl: opts.openUrl })
@@ -249,11 +262,12 @@ export class CraftCore {
         servers: () => this.processes.all().map((s) => ({ id: s.id, name: s.config.name, status: s.state.status, players: s.state.playersOnline, maxPlayers: s.state.maxPlayers })),
         start: (id) => this.startServer(id),
         stop: (id) => this.stopServer(id),
-        restart: async (id) => {
-          const s = this.server(id)
-          if (s.isRunning()) await s.stop()
-          await this.startServer(id, { skipModCheck: true })
-        }
+        restart: (id) =>
+          this.planned(id, async () => {
+            const s = this.server(id)
+            if (s.isRunning()) await s.stop()
+            await this.startServer(id, { skipModCheck: true })
+          })
       },
       opts.protect
     )
@@ -264,11 +278,12 @@ export class CraftCore {
       say: async (id, text) => void (await this.server(id).silent(`say ${text}`)),
       command: async (id, command) => void (await this.server(id).silent(command)),
       backup: async (id) => void (await this.backups.createBackup(id, 'auto', 'before scheduled restart')),
-      restart: async (id) => {
-        const s = this.server(id)
-        await s.stop()
-        await this.startServer(id, { skipModCheck: true })
-      },
+      restart: (id) =>
+        this.planned(id, async () => {
+          const s = this.server(id)
+          await s.stop()
+          await this.startServer(id, { skipModCheck: true })
+        }),
       log: (id, text) => this.processes.all().find((s) => s.id === id)?.systemLine(text)
     })
     this.scheduler.start()
@@ -281,6 +296,7 @@ export class CraftCore {
     })
     this.processes = new ServerProcessManager({
       stopTimeoutSec: () => this.settings.get().stopTimeoutSec,
+      crashHandled: (id) => this.watchdog.handlesCrashes(this.server(id)),
       startBlocked: (id) =>
         this.cloneLocked.has(id)
           ? tr(tr("Сервер сейчас копируется — запустите его, когда копирование закончится"))
@@ -353,6 +369,7 @@ export class CraftCore {
 
   private attach(cfg: ServerConfig): ManagedServer {
     const s = this.processes.add(cfg)
+    void this.watchdog.watch(s)
     const tracker = new PlayerTracker(s, {
       geo: this.geo,
       historyFile: join(this.opts.dataDir, 'players', `${cfg.id}.json`),
@@ -463,8 +480,9 @@ export class CraftCore {
   }
 
   /** Start with a licence check (bans block starting servers) and a mod check for modded servers. */
-  async startServer(id: string, opts: { skipModCheck?: boolean } = {}): Promise<void> {
+  async startServer(id: string, opts: { skipModCheck?: boolean; by?: 'user' | 'watchdog' } = {}): Promise<void> {
     await this.recovered
+    if (opts.by !== 'watchdog') this.watchdog.onManualStart(id)
     this.checkLicense(false)
     const s = this.server(id)
     if (!opts.skipModCheck && !s.isRunning() && loaderOf(s.config.type) !== 'none') {
@@ -480,6 +498,8 @@ export class CraftCore {
   /** Stop; for a sleeping server this means "stop waiting for players" (closes the port too). */
   async stopServer(id: string): Promise<void> {
     const s = this.server(id)
+    // a manual stop always wins over automatic recovery
+    this.watchdog.onManualStop(id)
     if (await this.sleep.cancel(id)) {
       await this.network.onServerStopped(s)
       return
@@ -813,6 +833,7 @@ export class CraftCore {
     if (next.directory !== s.config.directory && s.isRunning()) throw new Error(tr(tr("Остановите сервер, чтобы сменить папку")))
     s.config = next
     await this.persistConfig(next)
+    this.watchdog.reconfigure(id)
     if (!next.sleep?.enabled && this.sleep.isSleeping(id) && (await this.sleep.cancel(id))) await this.network.onServerStopped(s)
     this.backups.reschedule(id)
     void s.refreshStaticInfo()
@@ -827,6 +848,39 @@ export class CraftCore {
     backup.maxAutoBackups = Math.max(1, Math.min(100, Math.round(backup.maxAutoBackups)))
     await this.updateServer(id, { backup })
     return backup
+  }
+
+  // ------------------------------------------------------------ Watchdog (Watchdog.ts)
+
+  /** The operation that owns a server right now; the Watchdog stays out of its way (Maintenance). */
+  maintenanceOf(id: string): string | undefined {
+    if (this.cloneSources.has(id) || this.cloneLocked.has(id)) return tr(tr("копирование сервера"))
+    if (this.updates.isBusy(id) || this.updateLocked.has(id)) return tr(tr("обновление"))
+    if (this.backups.isBusy(id)) return tr(tr("бэкап"))
+    if (this.plannedRestart.has(id)) return tr(tr("плановый перезапуск"))
+    return undefined
+  }
+
+  private async planned(id: string, fn: () => Promise<void>): Promise<void> {
+    this.plannedRestart.add(id)
+    try {
+      await fn()
+    } finally {
+      this.plannedRestart.delete(id)
+    }
+  }
+
+  watchdogStatus(id: string): Promise<WatchdogStatus> {
+    return this.watchdog.status(id)
+  }
+
+  watchdogCheck(id: string): Promise<WatchdogStatus> {
+    return this.watchdog.check(id)
+  }
+
+  watchdogReset(id: string): Promise<WatchdogStatus> {
+    this.watchdog.reset(id)
+    return this.watchdog.status(id)
   }
 
   // ------------------------------------------------------------ Update Center (UpdateCenter.ts)
@@ -1176,6 +1230,7 @@ export class CraftCore {
     const dir = s.dir
     this.trackers.get(id)?.dispose()
     this.trackers.delete(id)
+    this.watchdog.unwatch(id)
     this.monitor.untrack(id)
     this.backups.unregister(id)
     this.processes.remove(id)
@@ -1246,6 +1301,7 @@ export class CraftCore {
 
   private async doShutdown(): Promise<void> {
     this.processes.closing = true
+    this.watchdog.dispose()
     await this.sleep.dispose()
     this.tunnel.stop()
     this.telegram.stopPolling()

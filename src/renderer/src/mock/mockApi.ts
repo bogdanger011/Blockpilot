@@ -1,10 +1,13 @@
 // In-memory mock of the whole backend — used when the UI is opened in a plain browser (`npm run demo`).
 // All data here is sample data; nothing touches the disk.
+import { PERMISSIONS } from '@shared/access'
 import { dateLocale, getLanguage, resolveLanguage, t } from '@shared/i18n'
 
 import type { CraftApi } from '@shared/api'
 import type {
   BedrockStatus,
+  WatchdogEvent,
+  WatchdogStatus,
   UpdateCheck,
   UpdateHistoryEntry,
   UpdateItem,
@@ -1068,6 +1071,51 @@ export function createMockApi(): CraftApi {
         mockVps.password = undefined
       }
     },
+    access: {
+      me: async () => ({ multiUser: false, id: 'local', username: 'local', displayName: '', role: 'owner' as const, servers: '*' as const, extra: [], revoked: [], permissions: [...PERMISSIONS] }),
+      users: async () => [],
+      updateUser: async () => {
+        throw new Error(L('Только в режиме 24/7', 'Only in the 24/7 mode'))
+      },
+      removeUser: async () => undefined,
+      invite: async () => {
+        throw new Error(L('Только в режиме 24/7', 'Only in the 24/7 mode'))
+      },
+      invites: async () => [],
+      revokeInvite: async () => {
+        throw new Error(L('Только в режиме 24/7', 'Only in the 24/7 mode'))
+      },
+      sessions: async () => [],
+      endSession: async () => undefined,
+      endUserSessions: async () => 0,
+      audit: async () => [],
+      changePassword: async () => undefined
+    },
+    watchdog: (() => {
+      const hist = (id: string): WatchdogEvent[] => {
+        const s = get(id)
+        if (!s.config.watchdog?.enabled) return []
+        const n = s.config.name
+        return [
+          { at: now() - 3600_000, serverId: id, serverName: n, kind: 'recovered', reason: L('сервер не отвечает на порту — 3 проверок подряд', 'the server does not answer on its port — 3 checks in a row'), attempt: 1 },
+          { at: now() - 3610_000, serverId: id, serverName: n, kind: 'recovering', reason: L('сервер не отвечает на порту', 'the server does not answer on its port'), attempt: 1 },
+          { at: now() - 3620_000, serverId: id, serverName: n, kind: 'problem', reason: L('сервер не отвечает на порту — 3 проверок подряд', 'the server does not answer on its port — 3 checks in a row') }
+        ]
+      }
+      const status = (id: string): WatchdogStatus => {
+        const s = get(id)
+        const st = s.state.status
+        return { health: s.state.health ?? (st === 'online' ? 'healthy' : st === 'starting' ? 'starting' : st === 'crashed' ? 'crashed' : 'offline'), attempts: 0, exhausted: false, lastCheckAt: now(), history: hist(id) }
+      }
+      return {
+        status: async (id: string) => status(id),
+        check: async (id: string) => {
+          await wait(700)
+          return status(id)
+        },
+        reset: async (id: string) => status(id)
+      }
+    })(),
     updates: (() => {
       // demo: a Paper build, two Modrinth mods/plugins, spark, Geyser — answers like the real sources
       const state = new Map<string, { check?: UpdateCheck; history: UpdateHistoryEntry[]; pins: string[] }>()
