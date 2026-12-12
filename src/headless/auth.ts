@@ -7,7 +7,7 @@
 // owner account «owner» (signing in with the password alone keeps working), its sessions stay valid,
 // and the original file is kept as a backup.
 import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto'
-import { chmodSync, copyFileSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, copyFileSync, fstatSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import {
   OWNER_ONLY,
   PERMISSIONS,
@@ -161,15 +161,21 @@ export class Auth {
 
   /** `--reset-password` in another process rewrites the file: pick it up. */
   private reload(): void {
-    // one read of the file: no check-then-use window
+    // one open file: its time and its contents come from the same descriptor (no check-then-use window)
+    let fd: number
+    try {
+      fd = openSync(this.file, 'r')
+    } catch {
+      return // not created yet
+    }
     let text: string
     let m: number
     try {
-      m = statSync(this.file).mtimeMs
+      m = fstatSync(fd).mtimeMs
       if (m === this.mtime) return
-      text = readFileSync(this.file, 'utf8')
-    } catch {
-      return // not created yet
+      text = readFileSync(fd, 'utf8')
+    } finally {
+      closeSync(fd)
     }
     const raw = JSON.parse(text) as Partial<AuthFileV2> & Partial<AuthFileV1>
     if (raw.version === 2) {
