@@ -78,6 +78,8 @@ export interface ManagedServerDeps {
   stopTimeoutSec: () => number
   /** The app is shutting down: no new server processes. */
   closing?: () => boolean
+  /** A reason this server must not start right now (it is being copied). */
+  startBlocked?: () => string | undefined
   allocRconPort: (self: ManagedServer) => Promise<number>
   onConfigChange: (cfg: ServerConfig) => void
 }
@@ -320,6 +322,8 @@ export class ManagedServer extends EventEmitter {
   async start(): Promise<void> {
     if (this.deps.closing?.()) throw new CraftError('CLOSING', t("BlockPilot закрывается — серверы сейчас не запускаются"))
     if (this.isRunning()) throw new CraftError('RUNNING', t("Сервер уже запущен"))
+    const blocked = this.deps.startBlocked?.()
+    if (blocked) throw new CraftError('INVALID', blocked)
     const cfg = this.config
     if (!existsSync(cfg.directory)) throw new CraftError('NOT_FOUND', t("Папка сервера не найдена: {0}", cfg.directory))
     const launchFile = isAbsolute(cfg.jarFile) ? cfg.jarFile : resolve(cfg.directory, cfg.jarFile)
@@ -561,6 +565,7 @@ export class ManagedServer extends EventEmitter {
 
 export interface ProcessManagerOptions {
   stopTimeoutSec: () => number
+  startBlocked?: (id: string) => string | undefined
   onConfigChange: (cfg: ServerConfig) => void
 }
 
@@ -579,6 +584,7 @@ export class ServerProcessManager extends EventEmitter {
     const s = new ManagedServer(config, {
       stopTimeoutSec: this.opts.stopTimeoutSec,
       closing: () => this.closing,
+      startBlocked: () => this.opts.startBlocked?.(config.id),
       onConfigChange: this.opts.onConfigChange,
       allocRconPort: (self) => this.allocRconPort(self)
     })

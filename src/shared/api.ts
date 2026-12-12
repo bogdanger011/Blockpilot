@@ -21,6 +21,8 @@ import type {
   ModpackHit,
   ModpackInfo,
   ModpackVersion,
+  CloneInput,
+  ClonePlan,
   ModDoctorReport,
   ModFixResult,
   LocalAddress,
@@ -115,6 +117,11 @@ export interface InvokeApi {
     searchModpacks(query: string): Promise<ModpackHit[]>
     /** Versions of a catalog modpack that can run as a server, newest first. */
     modpackVersions(projectId: string): Promise<ModpackVersion[]>
+    /** «Создать копию»: what the copy would take and whether it can be made (nothing is written). */
+    clonePlan(id: string, input: CloneInput): Promise<ClonePlan>
+    /** Makes an independent copy; progress comes as `progress` events with this taskId. */
+    clone(id: string, input: CloneInput, taskId: string): Promise<ServerSummary>
+    cancelClone(taskId: string): Promise<void>
   }
   players: {
     list(id: string): Promise<PlayerInfo[]>
@@ -341,6 +348,9 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
     'inspectModpack',
     'searchModpacks',
     'modpackVersions',
+    'clonePlan',
+    'clone',
+    'cancelClone',
     'exportClientPack'
   ],
   players: ['list', 'inventory', 'action', 'itemIcons'],
