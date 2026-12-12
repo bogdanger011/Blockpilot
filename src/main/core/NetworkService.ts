@@ -250,11 +250,15 @@ export class NetworkService {
     }
   }
 
-  async onServerStopped(s: ManagedServer): Promise<void> {
-    // wait for an "open" still in flight: it may be about to add the mapping this has to remove
-    await this.queue.get(s.id)
-    if (!this.mapped.has(s.id)) return
-    await this.closePort(s).catch(() => undefined)
+  /**
+   * Queued at once, without awaiting anything first: an "open" already in flight finishes before it (so a quick
+   * start → stop leaves nothing open), and the "open" of a restart, which comes right after the stop, runs after
+   * it (so a restart does not end with the port closed under a running server).
+   */
+  onServerStopped(s: ManagedServer): Promise<void> {
+    return this.serial(s.id, async () => {
+      if (this.mapped.has(s.id)) await this.doClose(s)
+    }).catch(() => undefined)
   }
 
   async allowFirewall(s: ManagedServer): Promise<void> {
