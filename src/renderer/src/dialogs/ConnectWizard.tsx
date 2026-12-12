@@ -9,7 +9,7 @@ import { run, useApp } from '../store'
 import { copyText } from '../lib/storage'
 import { Button, cx } from '../components/ui'
 import { t } from '@shared/i18n'
-import { Link, TunnelPanel } from './ConnectDialog'
+import { Link, TunnelPanel } from './TunnelPanel'
 import { routerGuide } from '@shared/routers'
 
 export type PlanId = 'port' | 'tunnel' | 'radmin' | 'cloud'
@@ -74,12 +74,16 @@ function AddressBox({ address }: { address: string }) {
   )
 }
 
+/** Right after start() the store may still say "offline": that only counts as a failure once the server has left it. */
 const waitOnline = async (id: string, ms = 180_000): Promise<boolean> => {
   const t0 = Date.now()
+  let started = false
   while (Date.now() - t0 < ms) {
     const st = useApp.getState().servers.find((s) => s.config.id === id)?.state.status
     if (st === 'online') return true
-    if (st === 'crashed' || st === 'offline') return false
+    if (st === 'crashed') return false
+    if (st === 'offline' && (started || Date.now() - t0 > 15_000)) return false
+    if (st && st !== 'offline') started = true
     await new Promise((r) => setTimeout(r, 700))
   }
   return false
@@ -241,7 +245,7 @@ function PortPlan({ id, r, setR, onNext, onDone }: { id: string; r: NetworkRepor
         {r.firewall !== 'not-windows' && (
           <Step state={busy === 'fw' ? 'run' : r.firewall === 'ok' ? 'ok' : 'todo'} title={t("Разрешить порт {0} в брандмауэре Windows", port)} text={r.firewall === 'ok' ? undefined : t("Windows спросит права администратора — нажмите «Да».")} />
         )}
-        {r.firewall !== 'not-windows' && (
+        {r.firewall !== 'not-windows' && r.javaBlocked && (
           <Step state={busy === 'java' ? 'run' : javaBlocked ? 'todo' : 'ok'} title={javaBlocked ? t("Снять запрет Java в брандмауэре") : t("Java не заблокирована в брандмауэре")} text={javaBlocked ? t("Windows блокирует Java: так бывает, если на её вопрос когда-то нажали «Отмена».") : undefined} />
         )}
         <Step
