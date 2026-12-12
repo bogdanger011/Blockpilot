@@ -17,7 +17,7 @@ import { api, errorMessage } from './api'
 import { readStore, writeStore } from './lib/storage'
 import { t } from '@shared/i18n'
 
-export type TabId = 'dashboard' | 'console' | 'players' | 'mods' | 'files' | 'properties' | 'admin' | 'backups'
+export type TabId = 'dashboard' | 'console' | 'players' | 'mods' | 'files' | 'properties' | 'admin' | 'backups' | 'updates'
 
 export interface Toast extends ToastEvent {
   id: number

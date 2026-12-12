@@ -65,6 +65,68 @@ export interface ServerConfig {
   sleep?: SleepSettings
   /** This server is a copy made with «Создать копию» (BlockPilot keeps no other link to the original). */
   clonedFrom?: { id: string; name: string; at: number; mode: CloneMode }
+  /** Update Center: components kept at their current version (UpdateItem.key). */
+  updatePins?: string[]
+}
+
+export type UpdateCategory = 'core' | 'mods' | 'plugins' | 'tools' | 'bedrock'
+
+/** One component of a server as the Update Center sees it. */
+export interface UpdateItem {
+  /** Stable id (pinning, selection): 'core', 'bedrock:geyser', 'mods/<file>', … */
+  key: string
+  category: UpdateCategory
+  name: string
+  /** The file in the server folder (relative), when the component is one file. */
+  file?: string
+  currentVersion?: string
+  availableVersion?: string
+  /** Where the update comes from: Modrinth, PaperMC, PurpurMC, GeyserMC, Mojang… */
+  source: string
+  /** Minecraft version and loader the offered version is made for. */
+  compatibility: string
+  /**
+   * update = a compatible newer version; latest = nothing newer; manual = newer exists but cannot be applied
+   * safely in place (new Minecraft version, loader installer) — test it on a copy; unknown = the source cannot
+   * be checked (file not from a known catalog).
+   */
+  status: 'update' | 'latest' | 'manual' | 'unknown'
+  /** Required dependencies of the new version that are not installed. */
+  missingDependencies: string[]
+  warnings: string[]
+  pinned: boolean
+  /** Included in «Обновить всё совместимое». */
+  auto: boolean
+  /** The source publishes a checksum for the download. */
+  checksum?: 'sha512' | 'sha256' | 'sha1' | 'md5'
+}
+
+export interface UpdateCheck {
+  serverId: string
+  checkedAt: number
+  items: UpdateItem[]
+  /** Sources that could not be reached: their components are shown as unknown, not as up to date. */
+  errors: { source: string; message: string }[]
+}
+
+export interface UpdateHistoryEntry {
+  id: string
+  at: number
+  kind: 'update' | 'rollback'
+  result: 'ok' | 'rolled-back' | 'failed'
+  items: { key: string; name: string; from?: string; to?: string; verified: 'sha512' | 'sha256' | 'sha1' | 'md5' | 'none' }[]
+  /** World backup made before the update (BackupManager id) — restoring it is a separate step. */
+  backupId?: string
+  /** The previous program files are kept: this entry can be rolled back. */
+  canRollback: boolean
+  message?: string
+}
+
+export interface UpdateCenterStatus {
+  check?: UpdateCheck
+  history: UpdateHistoryEntry[]
+  /** A transaction is running for this server. */
+  busy: boolean
 }
 
 /** full = everything incl. worlds and player data; fresh = core, mods, plugins, configs — a new world on start. */
@@ -444,6 +506,10 @@ export interface ModUpdateInfo {
   fileName: string
   url: string
   sha1?: string
+  /** Modrinth projects the new version requires. */
+  requires?: string[]
+  gameVersions?: string[]
+  loaders?: string[]
 }
 
 export interface ModInfo {

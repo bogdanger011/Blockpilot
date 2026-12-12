@@ -25,7 +25,9 @@ import type {
   PlayerAction,
   ServerConfig,
   ServerSummary,
-  ServerType
+  ServerType,
+  UpdateCenterStatus,
+  UpdateHistoryEntry
 } from '@shared/types'
 import { DEFAULT_BACKUP_SETTINGS, isPluginServer } from '@shared/minecraft'
 import { JsonStore } from './core/Store'
@@ -38,6 +40,7 @@ import { TunnelService } from './core/TunnelService'
 import { ItemIcons } from './core/ItemIcons'
 import { Secrets } from './core/Secrets'
 import { geyserPort } from './core/NetworkHelper'
+import { UpdateCenter, type UpdateHost, type UpdateServer } from './core/UpdateCenter'
 import {
   abortError,
   assertWritable,
@@ -204,6 +207,11 @@ export class CraftCore {
   readonly monitor = new ResourceMonitor()
   readonly mods = new ModManager()
   readonly doctor = new ModFixer(this.mods)
+  readonly updates: UpdateCenter
+  /** Servers whose program files are being replaced right now: they must not start. */
+  private updateLocked = new Set<string>()
+  /** Interrupted updates are undone before any server starts. */
+  private recovered: Promise<void> = Promise.resolve()
   readonly tunnel: TunnelService
   readonly itemIcons: ItemIcons
   readonly secrets: Secrets
@@ -230,6 +238,7 @@ export class CraftCore {
     this.settings = new JsonStore<AppSettings>(join(opts.dataDir, 'settings.json'), DEFAULT_SETTINGS)
     this.serversStore = new JsonStore<ServersFile>(join(opts.dataDir, 'servers.json'), { servers: [] })
     this.geo.enabled = this.settings.get().geoIpEnabled
+    this.updates = new UpdateCenter(this.mods, join(opts.dataDir, 'updates'))
     this.itemIcons = new ItemIcons(join(opts.dataDir, 'item-icons'))
     this.secrets = new Secrets(join(opts.dataDir, 'secrets.json'), opts.protect)
     this.tunnel = new TunnelService(join(opts.dataDir, 'tools'), this.secrets, { openUrl: opts.openUrl })
@@ -272,7 +281,12 @@ export class CraftCore {
     })
     this.processes = new ServerProcessManager({
       stopTimeoutSec: () => this.settings.get().stopTimeoutSec,
-      startBlocked: (id) => (this.cloneLocked.has(id) ? tr(tr("Сервер сейчас копируется — запустите его, когда копирование закончится")) : undefined),
+      startBlocked: (id) =>
+        this.cloneLocked.has(id)
+          ? tr(tr("Сервер сейчас копируется — запустите его, когда копирование закончится"))
+          : this.updateLocked.has(id)
+            ? tr(tr("Идёт обновление сервера — он запустится сам, когда файлы будут заменены"))
+            : undefined,
       onConfigChange: (cfg) => {
         void this.persistConfig(cfg)
         this.emitServers()
@@ -285,6 +299,7 @@ export class CraftCore {
     this.backups.on('status', (st) => opts.emit('backup:status', st))
     this.backups.on('changed', (id: string) => opts.emit('backups:changed', { serverId: id }))
     for (const cfg of this.serversStore.get().servers) this.attach(this.normalize(cfg))
+    this.recovered = this.recoverUpdates()
     this.sleep = new SleepService({
       servers: () =>
         this.processes.all().map((s) => ({ id: s.id, name: s.config.name, sleep: s.config.sleep, status: s.state.status, players: s.state.playersOnline, maxPlayers: s.state.maxPlayers })),
@@ -449,6 +464,7 @@ export class CraftCore {
 
   /** Start with a licence check (bans block starting servers) and a mod check for modded servers. */
   async startServer(id: string, opts: { skipModCheck?: boolean } = {}): Promise<void> {
+    await this.recovered
     this.checkLicense(false)
     const s = this.server(id)
     if (!opts.skipModCheck && !s.isRunning() && loaderOf(s.config.type) !== 'none') {
@@ -811,6 +827,110 @@ export class CraftCore {
     backup.maxAutoBackups = Math.max(1, Math.min(100, Math.round(backup.maxAutoBackups)))
     await this.updateServer(id, { backup })
     return backup
+  }
+
+  // ------------------------------------------------------------ Update Center (UpdateCenter.ts)
+
+  private async recoverUpdates(): Promise<void> {
+    for (const s of this.processes.all()) {
+      const note = await this.updates.recover(s.dir, (jar) => this.updateServer(s.id, { jarFile: jar }).then(() => undefined)).catch((e: Error) => tr(tr("Не удалось откатить прерванное обновление: {0}"), e.message))
+      if (note) {
+        this.opts.logger?.warn(`${s.config.name}: ${note}`)
+        s.systemLine(note)
+      }
+    }
+  }
+
+  private updateRef(id: string): UpdateServer {
+    const s = this.server(id)
+    return { ...this.modRef(id), id, name: s.config.name, jarFile: s.config.jarFile, pins: s.config.updatePins ?? [] }
+  }
+
+  private updateHost(id: string, taskId: string, steps: string[]): UpdateHost {
+    const s = this.server(id)
+    return {
+      stop: async () => {
+        await this.stopServer(id)
+        await s.waitForExit()
+        this.updateLocked.add(id)
+      },
+      start: async () => {
+        this.updateLocked.delete(id)
+        await this.startServer(id, { skipModCheck: true })
+      },
+      waitOnline: (ms) =>
+        new Promise((resolve) => {
+          const t0 = Date.now()
+          const tick = () => {
+            const st = s.state.status
+            if (st === 'online') return resolve(true)
+            if (st === 'crashed' || (st === 'offline' && Date.now() - t0 > 3000) || Date.now() - t0 > ms) return resolve(false)
+            setTimeout(tick, 500)
+          }
+          tick()
+        }),
+      backup: async (comment) => (await this.backups.createBackup(id, 'manual', comment)).id,
+      doctor: async () => {
+        if (loaderOf(s.config.type) === 'none') return null
+        const report = await this.doctor.report(this.modRef(id)).catch(() => null)
+        return report && report.issues.some((i) => i.severity === 'error') ? summarize(report) : null
+      },
+      setJarFile: async (jarFile) => void (await this.updateServer(id, { jarFile })),
+      freeBytes: (dir) => freeBytes(dir),
+      notify: (text, ok) => void this.telegram.notify(escapeHtml(text), ok ? 'startStop' : 'crash'),
+      log: (line) => s.systemLine(line),
+      progress: (phase, step, p) => this.opts.emit('progress', { taskId, phase, progress: p, step, steps })
+    }
+  }
+
+  async updateStatus(id: string): Promise<UpdateCenterStatus> {
+    const s = this.server(id)
+    return { check: this.updates.lastCheck(id), history: await this.updates.historyFor(id, s.dir), busy: this.updates.isBusy(id) }
+  }
+
+  checkUpdates(id: string) {
+    return this.updates.check(this.updateRef(id))
+  }
+
+  /** Runs one update transaction; progress as `progress` events, the history entry as the result. */
+  async applyUpdates(id: string, keys: string[], taskId: string): Promise<UpdateHistoryEntry> {
+    this.checkLicense(false)
+    const steps = [tr(tr("Проверка")), tr(tr("Резервная копия")), tr(tr("Загрузка")), tr(tr("Остановка")), tr(tr("Замена файлов")), tr(tr("Запуск и проверка"))]
+    try {
+      const entry = await this.updates.apply(this.updateRef(id), keys, this.updateHost(id, taskId, steps))
+      this.opts.emit('progress', { taskId, phase: tr(tr("Готово")), progress: 1, done: true, step: steps.length, steps })
+      this.emitServers()
+      return entry
+    } catch (err) {
+      this.opts.emit('progress', { taskId, phase: tr(tr("Ошибка")), done: true, error: (err as Error).message, steps })
+      this.emitServers()
+      throw err
+    } finally {
+      this.updateLocked.delete(id)
+    }
+  }
+
+  async rollbackUpdate(id: string, txId: string, taskId: string): Promise<UpdateHistoryEntry> {
+    const steps = [tr(tr("Остановка")), tr(tr("Возврат файлов"))]
+    try {
+      const entry = await this.updates.rollback(this.updateRef(id), txId, this.updateHost(id, taskId, steps))
+      this.opts.emit('progress', { taskId, phase: tr(tr("Готово")), progress: 1, done: true, step: steps.length, steps })
+      this.emitServers()
+      return entry
+    } catch (err) {
+      this.opts.emit('progress', { taskId, phase: tr(tr("Ошибка")), done: true, error: (err as Error).message, steps })
+      throw err
+    } finally {
+      this.updateLocked.delete(id)
+    }
+  }
+
+  async setUpdatePinned(id: string, key: string, pinned: boolean): Promise<string[]> {
+    const pins = new Set(this.server(id).config.updatePins ?? [])
+    if (pinned) pins.add(key)
+    else pins.delete(key)
+    await this.updateServer(id, { updatePins: [...pins].slice(0, 500) })
+    return [...pins]
   }
 
   // ------------------------------------------------------------ cloning (the file work is in ServerClone.ts)

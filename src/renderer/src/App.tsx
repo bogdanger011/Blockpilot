@@ -18,6 +18,7 @@ import { FilesTab } from './tabs/FilesTab'
 import { PropertiesTab } from './tabs/PropertiesTab'
 import { AdminTab } from './tabs/AdminTab'
 import { BackupsTab } from './tabs/BackupsTab'
+import { UpdatesTab } from './tabs/UpdatesTab'
 import { AddServerDialog } from './dialogs/AddServerDialog'
 import { ServerSettingsDialog } from './dialogs/ServerSettingsDialog'
 import { AppSettingsDialog } from './dialogs/AppSettingsDialog'
@@ -71,6 +72,7 @@ function Content() {
         {tab === 'properties' && <PropertiesTab serverId={id} />}
         {tab === 'admin' && <AdminTab serverId={id} />}
         {tab === 'backups' && <BackupsTab serverId={id} />}
+        {tab === 'updates' && <UpdatesTab serverId={id} />}
       </div>
       <PlayerDrawer serverId={id} />
       <PlayerActionDialog serverId={id} />

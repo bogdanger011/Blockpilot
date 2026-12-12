@@ -5,6 +5,9 @@ import { dateLocale, getLanguage, resolveLanguage, t } from '@shared/i18n'
 import type { CraftApi } from '@shared/api'
 import type {
   BedrockStatus,
+  UpdateCheck,
+  UpdateHistoryEntry,
+  UpdateItem,
   VpsSaved,
   LocalWorld,
   AppSettings,
@@ -1065,6 +1068,66 @@ export function createMockApi(): CraftApi {
         mockVps.password = undefined
       }
     },
+    updates: (() => {
+      // demo: a Paper build, two Modrinth mods/plugins, spark, Geyser — answers like the real sources
+      const state = new Map<string, { check?: UpdateCheck; history: UpdateHistoryEntry[]; pins: string[] }>()
+      const of = (id: string) => (state.has(id) ? state.get(id)! : (state.set(id, { history: [], pins: [] }), state.get(id)!))
+      const items = (id: string): UpdateItem[] => {
+        const s = get(id)
+        const v = s.config.version
+        const pins = of(id).pins
+        const plugins = s.config.type === 'paper' || s.config.type === 'purpur'
+        const list: UpdateItem[] = [
+          plugins
+            ? { key: 'core', category: 'core', name: s.config.type === 'paper' ? 'Paper' : 'Purpur', file: s.config.jarFile, currentVersion: `${v} #118`, availableVersion: `${v} #121`, source: s.config.type === 'paper' ? 'PaperMC' : 'PurpurMC', compatibility: `Minecraft ${v}`, status: 'update', missingDependencies: [], warnings: [], pinned: false, auto: false, checksum: s.config.type === 'paper' ? 'sha256' : 'md5' }
+            : { key: 'core', category: 'core', name: s.config.type === 'fabric' ? 'Fabric' : 'Vanilla', file: s.config.jarFile, currentVersion: v, availableVersion: '1.21.11', source: 'Mojang', compatibility: `Minecraft ${v}`, status: 'manual', missingDependencies: [], warnings: [L('Новая версия Minecraft меняет формат мира и требует совместимых модов. Сначала проверьте её на копии сервера.', 'A new Minecraft version changes the world format and needs compatible mods. Test it on a copy of the server first.')], pinned: false, auto: false },
+          { key: `${plugins ? 'plugins' : 'mods'}/${plugins ? 'EssentialsX-2.20.1.jar' : 'lithium-0.13.0.jar'}`, category: plugins ? 'plugins' : 'mods', name: plugins ? 'EssentialsX' : 'Lithium', currentVersion: plugins ? '2.20.1' : '0.13.0', availableVersion: plugins ? '2.21.0' : '0.13.1', source: 'Modrinth', compatibility: `Minecraft ${v} · ${plugins ? 'paper' : 'fabric'}`, status: 'update', missingDependencies: [], warnings: [], pinned: false, auto: false, checksum: 'sha1' },
+          { key: `${plugins ? 'plugins' : 'mods'}/${plugins ? 'Chunky-1.4.10.jar' : 'sodium-0.6.0.jar'}`, category: plugins ? 'tools' : 'mods', name: plugins ? 'Chunky' : 'Sodium', currentVersion: plugins ? '1.4.10' : '0.6.0', availableVersion: plugins ? '1.4.28' : '0.6.5', source: 'Modrinth', compatibility: `Minecraft ${v}`, status: 'update', missingDependencies: plugins ? [] : ['Fabric API'], warnings: [], pinned: false, auto: false, checksum: 'sha1' },
+          { key: `${plugins ? 'plugins' : 'mods'}/spark.jar`, category: 'tools', name: 'spark', currentVersion: '1.10.124', source: 'Modrinth', compatibility: `Minecraft ${v}`, status: 'latest', missingDependencies: [], warnings: [], pinned: false, auto: false },
+          ...(plugins ? [{ key: 'bedrock:geyser', category: 'bedrock' as const, name: 'Geyser', file: 'plugins/Geyser-Spigot.jar', currentVersion: '#801', availableVersion: '2.6.2 #812', source: 'GeyserMC', compatibility: L('Последняя версия Minecraft (старым серверам нужен ViaVersion)', 'The latest Minecraft version (older servers need ViaVersion)'), status: 'update' as const, missingDependencies: [], warnings: [], pinned: false, auto: false, checksum: 'sha256' as const }] : [])
+        ]
+        return list.map((i) => ({ ...i, pinned: pins.includes(i.key), auto: i.status === 'update' && !pins.includes(i.key) && i.missingDependencies.length === 0 }))
+      }
+      const steps = [L('Проверка', 'Checks'), L('Резервная копия', 'Backup'), L('Загрузка', 'Download'), L('Остановка', 'Stop'), L('Замена файлов', 'Replacing files'), L('Запуск и проверка', 'Start and check')]
+      return {
+        status: async (id: string) => ({ check: of(id).check, history: of(id).history, busy: false }),
+        check: async (id: string) => {
+          await wait(900)
+          of(id).check = { serverId: id, checkedAt: now(), items: items(id), errors: [] }
+          return of(id).check!
+        },
+        apply: async (id: string, keys: string[], taskId: string) => {
+          const st = of(id)
+          const chosen = (st.check?.items ?? []).filter((i) => keys.includes(i.key))
+          const phases = [L('Проверка места на диске…', 'Checking disk space…'), L('Резервная копия мира…', 'World backup…'), L('Загрузка и проверка контрольных сумм…', 'Downloading and checking checksums…'), L('Остановка сервера…', 'Stopping the server…'), L('Замена файлов…', 'Replacing files…'), L('Запуск сервера и проверка…', 'Starting the server and checking…')]
+          for (let i = 0; i < phases.length; i++) {
+            emit('progress', { taskId, phase: phases[i], step: i, steps })
+            await wait(600)
+          }
+          const entry: UpdateHistoryEntry = { id: `tx-${now()}`, at: now(), kind: 'update', result: 'ok', items: chosen.map((i) => ({ key: i.key, name: i.name, from: i.currentVersion, to: i.availableVersion, verified: i.checksum ?? 'none' })), backupId: 'manual/manual-demo.zip', canRollback: true }
+          st.history.unshift(entry)
+          st.check = { serverId: id, checkedAt: now(), items: (st.check?.items ?? []).map((i) => (keys.includes(i.key) ? { ...i, currentVersion: i.availableVersion, status: 'latest' as const, auto: false } : i)), errors: [] }
+          emit('progress', { taskId, phase: L('Готово', 'Done'), progress: 1, done: true, step: steps.length, steps })
+          return entry
+        },
+        rollback: async (id: string, txId: string, taskId: string) => {
+          const st = of(id)
+          const h = st.history.find((x) => x.id === txId)!
+          emit('progress', { taskId, phase: L('Возвращаю прежние версии…', 'Restoring the previous versions…'), step: 1, steps: [L('Остановка', 'Stop'), L('Возврат файлов', 'Restoring files')] })
+          await wait(900)
+          h.canRollback = false
+          const entry: UpdateHistoryEntry = { id: `${txId}-rollback`, at: now(), kind: 'rollback', result: 'ok', items: h.items.map((i) => ({ ...i, from: i.to, to: i.from })), canRollback: false }
+          st.history.unshift(entry)
+          emit('progress', { taskId, phase: L('Готово', 'Done'), progress: 1, done: true, step: 2, steps: [L('Остановка', 'Stop'), L('Возврат файлов', 'Restoring files')] })
+          return entry
+        },
+        setPinned: async (id: string, key: string, pinned: boolean) => {
+          const st = of(id)
+          st.pins = pinned ? [...new Set([...st.pins, key])] : st.pins.filter((k) => k !== key)
+          return st.pins
+        }
+      }
+    })(),
     world: {
       localWorlds: async () => {
         await wait(400)

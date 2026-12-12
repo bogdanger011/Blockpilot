@@ -21,6 +21,9 @@ import type {
   ModpackHit,
   ModpackInfo,
   ModpackVersion,
+  UpdateCenterStatus,
+  UpdateCheck,
+  UpdateHistoryEntry,
   CloneInput,
   ClonePlan,
   ModDoctorReport,
@@ -264,6 +267,18 @@ export interface InvokeApi {
     check(sshPassword?: string): Promise<boolean>
     forget(): Promise<void>
   }
+  updates: {
+    /** Update Center: last check, history, whether a transaction runs. */
+    status(id: string): Promise<UpdateCenterStatus>
+    /** Asks the official sources what is newer for this server. */
+    check(id: string): Promise<UpdateCheck>
+    /** One safe transaction (backup → download → stop → swap → start → verify, rollback on failure). */
+    apply(id: string, keys: string[], taskId: string): Promise<UpdateHistoryEntry>
+    /** Puts back the program files an update replaced (the world is not touched). */
+    rollback(id: string, txId: string, taskId: string): Promise<UpdateHistoryEntry>
+    /** Keep a component at its current version; returns the server's pins. */
+    setPinned(id: string, key: string, pinned: boolean): Promise<string[]>
+  }
   world: {
     /** Singleplayer worlds found in the launchers on this computer (official, Prism, Modrinth App, CurseForge). */
     localWorlds(): Promise<LocalWorld[]>
@@ -383,6 +398,7 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
   files: ['list', 'read', 'write', 'mkdir', 'createFile', 'remove', 'rename', 'reveal', 'openExternal', 'importFiles'],
   properties: ['get', 'save'],
   backups: ['list', 'status', 'createManual', 'runAutoNow', 'restore', 'remove', 'reveal', 'updateSettings'],
+  updates: ['status', 'check', 'apply', 'rollback', 'setPinned'],
   world: ['localWorlds', 'importLocal', 'importPick', 'exportZip', 'exportToGame'],
   vps: ['status', 'install', 'password', 'resetPassword', 'openPanel', 'check', 'forget']
 }
