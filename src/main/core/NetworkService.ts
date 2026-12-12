@@ -10,7 +10,9 @@ import {
   firewallRuleExists,
   geyserPort,
   javaBlockRules,
+  probeRouter,
   unblockJava,
+  upstreamDevice,
   lanIpFor,
   vpnAddresses,
   publicIp,
@@ -22,6 +24,7 @@ import {
   type UpnpGateway
 } from './NetworkHelper'
 import { t } from '@shared/i18n'
+import { detectRouterVendor } from '@shared/routers'
 
 function upnpMessage(err: unknown): string {
   if (err instanceof UpnpError) {
@@ -32,18 +35,43 @@ function upnpMessage(err: unknown): string {
   return (err as Error).message
 }
 
+const sameSubnet24 = (a: string, b: string) => a.split('.').slice(0, 3).join('.') === b.split('.').slice(0, 3).join('.')
+
+export interface NetworkDeps {
+  route: typeof defaultGateway
+  probe: typeof probeRouter
+  upstream: typeof upstreamDevice
+}
+
 export class NetworkService {
-  private gw: { at: number; value: UpnpGateway | null } | null = null
+  private gw: { at: number; value: UpnpGateway | null; ignored?: string } | null = null
   /** Mappings this app created: serverId → ports. */
   private mapped = new Map<string, { port: number; bedrock?: number }>()
+  private upstreamCache = new Map<string, string | undefined>()
+  private deps: NetworkDeps
 
-  constructor(private discover: typeof discoverGateway = discoverGateway) {}
+  constructor(
+    private discover: typeof discoverGateway = discoverGateway,
+    deps: Partial<NetworkDeps> = {}
+  ) {
+    this.deps = { route: defaultGateway, probe: probeRouter, upstream: upstreamDevice, ...deps }
+  }
 
+  /**
+   * The router's UPnP service. Prefers the default gateway; another UPnP device on the same LAN
+   * (mesh node, TV box, second router) is ignored — a port opened there never reaches this computer.
+   */
   async gateway(force = false): Promise<UpnpGateway | null> {
     const ttl = this.gw?.value ? 5 * 60_000 : 60_000
     if (!force && this.gw && Date.now() - this.gw.at < ttl) return this.gw.value
-    const value = await this.discover({ timeoutMs: 3500 })
-    this.gw = { at: Date.now(), value }
+    const route = await this.deps.route()
+    let value = await this.discover({ timeoutMs: 3500, prefer: route })
+    let ignored: string | undefined
+    if (value && route && value.host !== route && sameSubnet24(value.host, route)) {
+      ignored = `${value.friendlyName ?? value.modelName ?? t("устройство")} (${value.host})`
+      value = null
+    }
+    this.gw = { at: Date.now(), value, ignored }
     return value
   }
 
@@ -54,10 +82,14 @@ export class NetworkService {
 
   async diagnose(s: ManagedServer, forceDiscover = false): Promise<NetworkReport> {
     const { port, bindIp } = await this.port(s)
-    const [gw, pub, routeGw, bedrockPort] = await Promise.all([this.gateway(forceDiscover), publicIp(), defaultGateway(), geyserPort(s.dir)])
-    const gatewayIp = gw?.host ?? routeGw
+    const [gw, pub, routeGw, bedrockPort] = await Promise.all([this.gateway(forceDiscover), publicIp(), this.deps.route(), geyserPort(s.dir)])
+    // the default route is the router's address; the UPnP host is only a fallback (no default route found)
+    const gatewayIp = routeGw ?? gw?.host
     const lanIp = lanIpFor(gatewayIp)
-    const upnp: NetworkReport['upnp'] = { available: !!gw, routerName: gw?.friendlyName, mapped: false }
+    const upnp: NetworkReport['upnp'] = { available: !!gw, routerName: gw?.friendlyName, mapped: false, ignored: this.gw?.ignored }
+    let vendor = gw ? detectRouterVendor([gw.manufacturer, gw.modelName, gw.friendlyName].filter(Boolean).join(' '), gatewayIp) : undefined
+    if (!vendor && gatewayIp) vendor = detectRouterVendor((await this.deps.probe(gatewayIp).catch(() => undefined)) ?? '', gatewayIp)
+    const router: NetworkReport['router'] = { vendor, model: [gw?.manufacturer, gw?.modelName].filter(Boolean).join(' ') || gw?.friendlyName }
     if (gw) {
       try {
         upnp.wanIp = await upnpExternalIp(gw)
@@ -75,6 +107,12 @@ export class NetworkService {
       }
     }
     const [fw, javaBlocked] = await Promise.all([firewallRuleExists(port), javaBlockRules()])
+    const nat = classifyNat(upnp.wanIp, pub)
+    let upstreamIp: string | undefined
+    if (nat === 'double-nat' && gatewayIp) {
+      if (!this.upstreamCache.has(gatewayIp)) this.upstreamCache.set(gatewayIp, await this.deps.upstream(gatewayIp).catch(() => undefined))
+      upstreamIp = this.upstreamCache.get(gatewayIp)
+    }
     return {
       serverId: s.id,
       running: s.isRunning(),
@@ -85,7 +123,9 @@ export class NetworkService {
       gatewayIp,
       publicIp: pub,
       upnp,
-      nat: classifyNat(upnp.wanIp, pub),
+      nat,
+      router,
+      upstreamIp,
       firewall: fw === null ? 'not-windows' : fw ? 'ok' : 'missing',
       javaBlocked: javaBlocked ?? undefined,
       bedrockPort,

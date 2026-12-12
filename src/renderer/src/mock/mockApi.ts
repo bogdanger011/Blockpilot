@@ -28,7 +28,7 @@ import { DEFAULT_BACKUP_SETTINGS, recommendedJavaFor } from '@shared/minecraft'
 
 /** Demo sample data in the current UI language. */
 const L = (ru: string, en: string): string => (getLanguage() === 'en' ? en : ru)
-/** Demo scenarios from the URL: #consent, #banned, #cgnat, #modcrash, #javablock, #portfail, #noupnp (combinable with the language: #banned&en). */
+/** Demo scenarios from the URL: #consent, #banned, #cgnat, #modcrash, #javablock, #portfail, #noupnp, #doublenat (combinable with the language: #banned&en). */
 const demoFlag = (name: string): boolean => location.hash.slice(1).split(/[&,]/).includes(name)
 
 type Listener = (payload: unknown) => void
@@ -436,7 +436,7 @@ export function createMockApi(): CraftApi {
     installId: '23fc15fc-0000-4000-8000-000000000000',
     lastSync: now()
   }
-  const netState = { mapped: false, firewall: false, auto: false, javaBlocked: demoFlag('javablock') }
+  const netState = { mapped: false, firewall: false, auto: false, javaBlocked: demoFlag('javablock'), upnpOn: !demoFlag('noupnp'), scans: 0 }
   const netReport = (id: string): NetworkReport => ({
     serverId: id,
     running: get(id).state.status !== 'offline',
@@ -446,8 +446,10 @@ export function createMockApi(): CraftApi {
     vpnAddresses: [{ kind: 'vpn', name: 'Radmin VPN', address: '26.173.96.87' }],
     gatewayIp: '192.168.1.1',
     publicIp: '95.24.10.7',
-    upnp: { available: !demoFlag('noupnp'), routerName: 'Keenetic Viva', wanIp: demoFlag('cgnat') ? '100.72.14.3' : '95.24.10.7', mapped: netState.mapped },
-    nat: demoFlag('cgnat') ? 'cgnat' : 'public',
+    upnp: { available: netState.upnpOn, routerName: 'Keenetic Viva', wanIp: demoFlag('cgnat') ? '100.72.14.3' : demoFlag('doublenat') ? '192.168.100.5' : '95.24.10.7', mapped: netState.mapped },
+    nat: demoFlag('cgnat') ? 'cgnat' : demoFlag('doublenat') ? 'double-nat' : 'public',
+    router: { vendor: 'keenetic', model: 'Keenetic Viva' },
+    upstreamIp: demoFlag('doublenat') ? '192.168.100.1' : undefined,
     firewall: netState.firewall ? 'ok' : 'missing',
     javaBlocked: netState.javaBlocked ? ['Java(TM) Platform SE binary'] : [],
     autoOpen: netState.auto
@@ -800,6 +802,8 @@ export function createMockApi(): CraftApi {
       addresses: async () => ({ lan: '192.168.1.42', vpn: [{ kind: 'vpn' as const, name: 'Radmin VPN', address: '26.173.96.87' }] }),
       diagnose: async (id) => {
         await wait(900)
+        // #noupnp: the second scan pretends the player has just switched UPnP on in the router
+        if (netState.scans++ > 0) netState.upnpOn = true
         return netReport(id)
       },
       openPort: async (id) => {

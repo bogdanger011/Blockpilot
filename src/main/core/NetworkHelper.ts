@@ -98,12 +98,27 @@ function run(cmd: string, args: string[], timeout = 8000): Promise<{ code: numbe
   })
 }
 
+/**
+ * Default gateway from `route print -4 0.0.0.0` (Windows). There can be several default routes (Radmin VPN,
+ * Hamachi, VPN clients, Hyper-V): take the one with the lowest metric on a real Wi‑Fi/Ethernet adapter.
+ * `adapters` maps an interface address to the adapter name (from os.networkInterfaces()).
+ */
+export function parseRoutePrint(out: string, adapters: Map<string, string>): string | undefined {
+  const routes: { gw: string; iface: string; metric: number }[] = []
+  for (const m of out.matchAll(/^\s*0\.0\.0\.0\s+0\.0\.0\.0\s+(\d+\.\d+\.\d+\.\d+)\s+(\d+\.\d+\.\d+\.\d+)\s+(\d+)/gm))
+    routes.push({ gw: m[1], iface: m[2], metric: Number(m[3]) })
+  const real = routes.filter((r) => !isVirtualAdapter(adapters.get(r.iface) ?? '', r.iface) && !isVirtualAdapter('', r.gw))
+  const best = (list: typeof routes) => [...list].sort((a, b) => a.metric - b.metric)[0]?.gw
+  return best(real) ?? best(routes)
+}
+
 export async function defaultGateway(): Promise<string | undefined> {
   try {
     if (process.platform === 'win32') {
       const { out } = await run('route', ['print', '-4', '0.0.0.0'])
-      const m = /^\s*0\.0\.0\.0\s+0\.0\.0\.0\s+(\d+\.\d+\.\d+\.\d+)\s+\d+\.\d+\.\d+\.\d+/m.exec(out)
-      return m?.[1]
+      const adapters = new Map<string, string>()
+      for (const [name, list] of Object.entries(networkInterfaces())) for (const ni of list ?? []) if (ni.family === 'IPv4') adapters.set(ni.address, name)
+      return parseRoutePrint(out, adapters)
     }
     if (process.platform === 'darwin') {
       const { out } = await run('route', ['-n', 'get', 'default'])
@@ -135,6 +150,8 @@ export interface UpnpGateway {
   serviceType: string
   host: string
   friendlyName?: string
+  manufacturer?: string
+  modelName?: string
 }
 
 export class UpnpError extends Error {
@@ -179,18 +196,30 @@ export function parseDeviceDescription(xml: string, location: string): Omit<Upnp
     const control = tag(s, 'controlURL')
     if (!type || !control || !/WAN(IP|PPP)Connection/i.test(type)) continue
     const base = tag(xml, 'URLBase') || location
-    return { location, serviceType: type, controlUrl: new URL(control, base).toString(), friendlyName: tag(xml, 'friendlyName') }
+    return {
+      location,
+      serviceType: type,
+      controlUrl: new URL(control, base).toString(),
+      friendlyName: tag(xml, 'friendlyName'),
+      manufacturer: tag(xml, 'manufacturer'),
+      modelName: tag(xml, 'modelName')
+    }
   }
   return null
 }
 
-/** SSDP discovery of the router. `target` overrides the multicast address (tests). */
-export function discoverGateway(opts: { timeoutMs?: number; target?: { host: string; port: number } } = {}): Promise<UpnpGateway | null> {
+/**
+ * SSDP discovery of the router. `target` overrides the multicast address (tests).
+ * `prefer` = the default gateway: other devices on the LAN also answer (mesh nodes, TV boxes, a second
+ * router), and a port opened on them is useless, so the gateway wins whenever it answers in time.
+ */
+export function discoverGateway(opts: { timeoutMs?: number; target?: { host: string; port: number }; prefer?: string } = {}): Promise<UpnpGateway | null> {
   const timeoutMs = opts.timeoutMs ?? 3000
   const target = opts.target ?? { host: '239.255.255.250', port: 1900 }
   return new Promise((resolve) => {
     const sock = createSocket({ type: 'udp4', reuseAddr: true })
     const seen = new Set<string>()
+    const others: UpnpGateway[] = []
     let done = false
     const finish = (gw: UpnpGateway | null) => {
       if (done) return
@@ -203,7 +232,7 @@ export function discoverGateway(opts: { timeoutMs?: number; target?: { host: str
       }
       resolve(gw)
     }
-    const timer = setTimeout(() => finish(null), timeoutMs)
+    const timer = setTimeout(() => finish(others[0] ?? null), timeoutMs)
     sock.on('error', () => finish(null))
     sock.on('message', async (msg) => {
       const location = /^location:\s*(\S+)/im.exec(msg.toString())?.[1]
@@ -213,7 +242,10 @@ export function discoverGateway(opts: { timeoutMs?: number; target?: { host: str
         const { status, body } = await lanHttp(location, { timeoutMs: 3000 })
         if (status !== 200) return
         const parsed = parseDeviceDescription(body, location)
-        if (parsed) finish({ ...parsed, host: new URL(location).hostname })
+        if (!parsed) return
+        const gw = { ...parsed, host: new URL(location).hostname }
+        if (!opts.prefer || gw.host === opts.prefer) finish(gw)
+        else others.push(gw)
       } catch {
         /* try the next answer */
       }
@@ -286,6 +318,71 @@ export async function upnpAddMapping(gw: UpnpGateway, port: number, protocol: 'T
 
 export async function upnpDeleteMapping(gw: UpnpGateway, port: number, protocol: 'TCP' | 'UDP'): Promise<void> {
   await soap(gw, 'DeletePortMapping', { NewRemoteHost: '', NewExternalPort: port, NewProtocol: protocol })
+}
+
+// ------------------------------------------------------------------ router identity, upstream modem
+
+/** Title / server header / brand words from the router's login page (no login is attempted). */
+export async function probeRouter(ip: string): Promise<string | undefined> {
+  const get = async (url: string, hops: number): Promise<string | undefined> => {
+    return new Promise((resolve) => {
+      const req = request(url, { timeout: 2500, headers: { 'User-Agent': 'Mozilla/5.0 BlockPilot' } }, (res) => {
+        const loc = res.headers.location
+        if (loc && res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && hops > 0) {
+          res.resume()
+          let next: URL
+          try {
+            next = new URL(loc, url)
+          } catch {
+            return resolve(undefined)
+          }
+          // stay on the router itself (plain http on the LAN)
+          if (next.protocol !== 'http:' || next.hostname !== ip) return resolve(`${res.headers.server ?? ''} ${loc}`)
+          return void get(next.toString(), hops - 1).then((r) => resolve(`${loc} ${r ?? ''}`))
+        }
+        let body = ''
+        res.setEncoding('utf8')
+        res.on('data', (c: string) => {
+          if (body.length < 64_000) body += c
+        })
+        res.on('end', () => {
+          const title = /<title[^>]*>([^<]{0,200})<\/title>/i.exec(body)?.[1] ?? ''
+          const brands = body.match(/keenetic|zyxel|tp-?link|mercusys|asus|xiaomi|miwifi|huawei|echolife|zxhn|\bzte\b|d-?link|tenda|netis|mikrotik|routeros|sagemcom|netgear|fritz|linksys/gi) ?? []
+          resolve(`${res.headers.server ?? ''} ${res.headers['www-authenticate'] ?? ''} ${title} ${[...new Set(brands)].join(' ')}`.trim())
+        })
+        res.on('error', () => resolve(undefined))
+      })
+      req.on('timeout', () => req.destroy())
+      req.on('error', () => resolve(undefined))
+      req.end()
+    })
+  }
+  return get(`http://${ip}/`, 2)
+}
+
+/** Hop addresses from tracert / traceroute output, in order. */
+export function parseTraceHops(out: string): string[] {
+  const hops: string[] = []
+  for (const line of out.split(/\r?\n/)) {
+    // Windows: "  1    <1 ms  <1 ms  <1 ms  192.168.1.1"; macOS/Linux -n: " 1  192.168.1.1  0.4 ms" — one address per line
+    const m = /^\s*(\d{1,2})\s+.*?(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/.exec(line)
+    if (m && Number(m[1]) > 0 && Number(m[1]) <= 30) hops.push(m[2]) // hops that timed out ("* * *") have no address
+  }
+  return hops
+}
+
+/**
+ * Double NAT: the device in front of the router (the ISP's modem/terminal or a second router) is the first
+ * private hop after the router. Takes a few seconds, so it only runs when the router's WAN address is private.
+ */
+export async function upstreamDevice(routerIp: string): Promise<string | undefined> {
+  const { out } =
+    process.platform === 'win32'
+      ? await run('tracert', ['-d', '-h', '3', '-w', '800', '1.1.1.1'], 15_000)
+      : await run('traceroute', ['-n', '-m', '3', '-w', '1', '-q', '1', '1.1.1.1'], 15_000)
+  const hops = parseTraceHops(out)
+  const i = hops.indexOf(routerIp)
+  return hops.slice(i + 1).find((h) => classifyIp(h) === 'private')
 }
 
 // ------------------------------------------------------------------ Windows firewall

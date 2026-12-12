@@ -677,7 +677,13 @@ export interface NetworkReport {
     /** Mapped to a different computer on the LAN. */
     mappedElsewhere?: string
     error?: string
+    /** A UPnP device answered, but it is not this computer's router (mesh node, TV box, second router). */
+    ignored?: string
   }
+  /** Who made the router (from UPnP or its login page) — picks the right instructions. */
+  router?: { vendor?: import('./routers').RouterVendor; model?: string }
+  /** Double NAT: the device in front of the router (ISP modem/terminal), found with a short traceroute. */
+  upstreamIp?: string
   nat: NatType
   /** Windows only: inbound rule created by BlockPilot. */
   firewall: 'ok' | 'missing' | 'not-windows'

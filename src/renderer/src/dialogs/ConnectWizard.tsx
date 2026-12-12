@@ -10,6 +10,7 @@ import { copyText } from '../lib/storage'
 import { Button, cx } from '../components/ui'
 import { t } from '@shared/i18n'
 import { Link, TunnelPanel } from './ConnectDialog'
+import { routerGuide } from '@shared/routers'
 
 export type PlanId = 'port' | 'tunnel' | 'radmin' | 'cloud'
 
@@ -183,10 +184,10 @@ function PortPlan({ id, r, setR, onNext, onDone }: { id: string; r: NetworkRepor
   }
 
   /** Everything that can be done without the player: fix, open, start, check. Each step returns a fresh report. */
-  const auto = async () => {
-    let cur: NetworkReport | undefined = r
+  const auto = async (start: NetworkReport = r) => {
+    let cur: NetworkReport | undefined = start
     try {
-      if (bindBad) cur = await step('bind', async () => (await api.properties.save(id, { 'server-ip': '' }), api.network.diagnose(id)))
+      if (!!start.bindIp && start.bindIp !== '0.0.0.0') cur = await step('bind', async () => (await api.properties.save(id, { 'server-ip': '' }), api.network.diagnose(id)))
       if (cur && cur.firewall === 'missing') cur = await step('fw', () => api.network.allowFirewall(id))
       if (cur && (cur.javaBlocked?.length ?? 0) > 0) cur = await step('java', () => api.network.unblockJava(id))
       if (!cur) return
@@ -261,22 +262,23 @@ function PortPlan({ id, r, setR, onNext, onDone }: { id: string; r: NetworkRepor
         </Button>
       )}
 
-      {manual && !r.upnp.mapped && (
-        <Card>
-          <div className="text-[12.5px] font-semibold">{t("Открыть порт вручную")}</div>
-          <ol className="mt-1.5 list-decimal space-y-1 pl-5 text-[12px] text-ink-2">
-            <li>
-              {t("Откройте настройки роутера:")} {r.gatewayIp ? <Link href={`http://${r.gatewayIp}`}>http://{r.gatewayIp}</Link> : 'http://192.168.0.1'}. {t("Логин и пароль обычно на наклейке снизу роутера.")}
-            </li>
-            <li>{t("Найдите «Переадресация портов» / «Виртуальные серверы» / «Port Forwarding».")}</li>
-            <li>
-              {t("Добавьте правило: TCP, порт")} <b className="font-mono">{port}</b>, {t("IP компьютера")} <b className="font-mono">{r.lanIp}</b>. {t("Сохраните.")}
-            </li>
-          </ol>
-          <Button size="sm" className="mt-2.5" icon={<RefreshCw className="size-3.5" />} loading={busy === 'external' || busy === 'start'} onClick={() => void check()}>
-            {t("Я открыл порт — проверить")}
-          </Button>
-        </Card>
+      {r.nat === 'double-nat' && <DoubleNatHelp r={r} />}
+
+      {(manual || !r.upnp.available) && !r.upnp.mapped && (
+        <RouterHelp
+          r={r}
+          busy={busy}
+          onUpnpEnabled={async () => {
+            // the router may take a minute to come back after enabling UPnP: rescan (forced discovery), then redo everything
+            const next = await step('rescan', () => api.network.diagnose(id))
+            setBusy(null)
+            if (!next) return
+            if (!next.upnp.available) return useApp.getState().toast('warning', t("Роутер пока не отвечает по UPnP"), t("Если он перезагружается — подождите минуту и нажмите ещё раз."))
+            setManual(false)
+            await auto(next)
+          }}
+          onForwarded={() => void check()}
+        />
       )}
 
       {failed && (
@@ -295,6 +297,84 @@ function PortPlan({ id, r, setR, onNext, onDone }: { id: string; r: NetworkRepor
         </Card>
       )}
     </div>
+  )
+}
+
+/** Router-specific help: where to log in, how to turn on UPnP (one switch), or forward the port by hand. */
+function RouterHelp({ r, busy, onUpnpEnabled, onForwarded }: { r: NetworkReport; busy: string | null; onUpnpEnabled: () => void; onForwarded: () => void }) {
+  const g = routerGuide(r.router?.vendor)
+  const ip = r.gatewayIp
+  const model = r.router?.model ?? ''
+  // "Keenetic Viva" already says Keenetic; "ArcherC6v2" does not say TP-Link
+  const title = model && model.toLowerCase().includes(g.name.toLowerCase().split(' ')[0]) ? model : model ? `${g.name} (${model})` : g.name
+  return (
+    <Card>
+      <div className="text-[12.5px] font-semibold">
+        {r.router?.vendor ? t("Ваш роутер: {0}", title) : t("Настроим роутер — 2 минуты")}
+      </div>
+      {r.upnp.ignored && <div className="mt-1 text-[11.5px] text-warn">{t("По UPnP ответил не ваш роутер, а {0}. Порт нужно открыть на основном роутере {1}.", r.upnp.ignored, ip ?? '')}</div>}
+      <div className="mt-2 text-[12px] text-ink-2">
+        <span className="font-medium text-ink">{t("1. Войдите в настройки роутера:")}</span>{' '}
+        {ip && <Link href={`http://${ip}`}>{ip}</Link>}
+        {g.host && (
+          <>
+            {' '}
+            {t("или")} <Link href={`http://${g.host}`}>{g.host}</Link>
+          </>
+        )}
+        <div className="mt-0.5 text-[11.5px] text-ink-3">{t("Пароль: {0}.", g.login)}</div>
+      </div>
+
+      <div className="mt-3 rounded-lg border border-brand/30 bg-brand/6 p-2.5">
+        <div className="text-[12px] font-semibold text-ink">{t("2. Проще всего: включите UPnP")} <span className="font-normal text-ink-3">{t("— один переключатель, дальше всё сделает BlockPilot")}</span></div>
+        <div className="mt-1 text-[12px] text-ink-2">{g.upnp}</div>
+        <Button size="sm" variant="primary" className="mt-2" icon={<Wand2 className="size-3.5" />} loading={busy === 'rescan' || busy === 'upnp'} onClick={onUpnpEnabled}>
+          {t("Я включил UPnP — настроить снова")}
+        </Button>
+      </div>
+
+      <details className="mt-2.5 rounded-lg border border-line-soft px-2.5 py-2">
+        <summary className="cursor-pointer text-[12px] font-medium text-ink">{t("UPnP нет или не помог? Откройте порт вручную")}</summary>
+        <div className="mt-1.5 space-y-1.5 text-[12px] text-ink-2">
+          <div>{g.forward}</div>
+          <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded-md bg-[#11151a] px-2.5 py-1.5 text-[11.5px]">
+            <span className="text-ink-3">{t("Протокол")}</span>
+            <b>TCP{r.bedrockPort ? ` (+ UDP ${r.bedrockPort} ${t("для Bedrock")})` : ''}</b>
+            <span className="text-ink-3">{t("Внешний и внутренний порт")}</span>
+            <b className="font-mono">{r.port}</b>
+            <span className="text-ink-3">{t("IP-адрес компьютера")}</span>
+            <b className="font-mono">{r.lanIp}</b>
+          </div>
+          <div className="text-[11px] text-ink-3">{t("Совет: там же, в разделе DHCP, закрепите за компьютером адрес {0} («Резервирование адресов»), иначе после перезагрузки роутера правило может перестать работать.", r.lanIp)}</div>
+          <Button size="sm" icon={<RefreshCw className="size-3.5" />} loading={busy === 'external' || busy === 'start'} onClick={onForwarded}>
+            {t("Я открыл порт — проверить")}
+          </Button>
+        </div>
+      </details>
+      <div className="mt-2 text-[11px] text-ink-3">{t("Названия пунктов меню могут немного отличаться в вашей прошивке. Не получается — нажмите «Пропустить» внизу: туннелю роутер не нужен.")}</div>
+    </Card>
+  )
+}
+
+/** Double NAT: the ISP's modem/terminal in front of the router also has to let the port through. */
+function DoubleNatHelp({ r }: { r: NetworkReport }) {
+  const modem = r.upstreamIp
+  return (
+    <Card tone="warn">
+      <div className="text-[12.5px] font-semibold">{t("Перед вашим роутером стоит ещё одно устройство")}</div>
+      <div className="mt-1 text-[12px] leading-relaxed text-ink-2">
+        {modem
+          ? t("Это модем или терминал провайдера ({0}). Порт должен быть открыт и на нём, иначе друзья упрутся в него.", modem)
+          : t("Роутер получил от него локальный адрес {0} — обычно это модем или терминал провайдера. Порт должен быть открыт и на нём.", r.upnp.wanIp ?? '?')}
+      </div>
+      <ul className="mt-1.5 list-disc space-y-1 pl-5 text-[12px] text-ink-2">
+        <li>
+          {t("На модеме добавьте проброс TCP-порта {0} на адрес вашего роутера {1}.", r.port, r.upnp.wanIp ?? '?')} {modem && <Link href={`http://${modem}`}>{t("Открыть модем")}</Link>}
+        </li>
+        <li>{t("Или попросите провайдера перевести модем в «режим моста» (bridge) — тогда хватит настроек вашего роутера.")}</li>
+        <li>{t("Не хочется возиться — пропустите этот способ: туннель playit.gg работает и так.")}</li>
+      </ul>
+    </Card>
   )
 }
 

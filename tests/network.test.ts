@@ -5,7 +5,7 @@ import { createServer, type Server } from 'node:http'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { classifyIp, classifyNat, discoverGateway, geyserPort, javaBlockRules, parseDeviceDescription, parseJavaBlockRules, upnpAddMapping, upnpExternalIp, upnpGetMapping } from '../src/main/core/NetworkHelper'
+import { classifyIp, classifyNat, defaultGateway, discoverGateway, geyserPort, javaBlockRules, parseDeviceDescription, parseJavaBlockRules, parseRoutePrint, parseTraceHops, probeRouter, upnpAddMapping, upnpExternalIp, upnpGetMapping } from '../src/main/core/NetworkHelper'
 import { NetworkService } from '../src/main/core/NetworkService'
 import type { ManagedServer } from '../src/main/core/ServerProcessManager'
 
@@ -204,5 +204,78 @@ describe('Windows firewall: Java block rules', () => {
     const t0 = Date.now()
     expect(Array.isArray(await javaBlockRules())).toBe(true)
     expect(Date.now() - t0).toBeLessThan(5000)
+  })
+})
+
+describe('finding the real router', () => {
+  it('default route: lowest metric on a real adapter, not Radmin / VPN', () => {
+    const out = [
+      'IPv4 Route Table',
+      'Active Routes:',
+      'Network Destination        Netmask          Gateway       Interface  Metric',
+      '          0.0.0.0          0.0.0.0         26.0.0.1    26.173.96.87      5',
+      '          0.0.0.0          0.0.0.0      172.29.0.1     172.29.5.10     15',
+      '          0.0.0.0          0.0.0.0      192.168.1.1    192.168.1.42     35',
+      '          0.0.0.0          0.0.0.0      192.168.0.1    192.168.0.77     55',
+      ''
+    ].join('\r\n')
+    const adapters = new Map([
+      ['26.173.96.87', 'Radmin VPN'],
+      ['172.29.5.10', 'vEthernet (WSL)'],
+      ['192.168.1.42', 'Беспроводная сеть'],
+      ['192.168.0.77', 'Ethernet']
+    ])
+    expect(parseRoutePrint(out, adapters)).toBe('192.168.1.1')
+    expect(parseRoutePrint('', adapters)).toBeUndefined()
+  })
+
+  it('trace hops: skips timed-out hops, finds the modem in front of the router', () => {
+    const out = [
+      'Трассировка маршрута к 1.1.1.1 с максимальным числом прыжков 3',
+      '',
+      '  1    <1 мс    <1 мс    <1 мс  192.168.1.1',
+      '  2     *        *        *     Превышен интервал ожидания для запроса.',
+      '  3     2 ms     1 ms     2 ms  192.168.100.1',
+      '',
+      'Трассировка завершена.'
+    ].join('\r\n')
+    expect(parseTraceHops(out)).toEqual(['192.168.1.1', '192.168.100.1'])
+    // macOS / Linux traceroute -n: the address comes first
+    expect(parseTraceHops('traceroute to 1.1.1.1 (1.1.1.1), 3 hops max\n 1  192.168.0.1  0.412 ms\n 2  *\n 3  10.12.0.1  3.1 ms')).toEqual(['192.168.0.1', '10.12.0.1'])
+  })
+
+  it('recognises router vendors from UPnP names and login pages', async () => {
+    const { detectRouterVendor, routerGuide } = await import('../src/shared/routers')
+    expect(detectRouterVendor('Keenetic Viva KN-1912')).toBe('keenetic')
+    expect(detectRouterVendor('TP-Link Archer C6')).toBe('tplink')
+    expect(detectRouterVendor('MERCUSYS MR70X')).toBe('mercusys')
+    expect(detectRouterVendor('Huawei Technologies EchoLife HG8245H')).toBe('huawei-ont')
+    expect(detectRouterVendor('ZXHN F670L')).toBe('zte')
+    expect(detectRouterVendor('nothing useful', '192.168.31.1')).toBe('xiaomi')
+    expect(detectRouterVendor('nothing useful', '192.168.1.1')).toBeUndefined()
+    expect(routerGuide('keenetic').host).toBe('my.keenetic.net')
+    expect(routerGuide(undefined).upnp).toMatch(/UPnP/)
+  })
+
+  it('ignores a UPnP device on the LAN that is not the gateway (mesh node, TV box)', async () => {
+    const fake = { location: 'http://192.168.1.50:5000/desc.xml', controlUrl: 'http://192.168.1.50:5000/ctl', serviceType: 'urn:schemas-upnp-org:service:WANIPConnection:1', host: '192.168.1.50', friendlyName: 'Mesh node' }
+    let prefer: string | undefined
+    const net = new NetworkService(
+      async (o) => {
+        prefer = o?.prefer
+        return fake
+      },
+      { route: async () => '192.168.1.1', probe: async () => undefined, upstream: async () => undefined }
+    )
+    expect(await net.gateway(true)).toBeNull()
+    expect(prefer).toBe('192.168.1.1')
+  })
+
+  it.runIf(process.platform === 'win32')('this computer: default gateway and its login page answer quickly', async () => {
+    const t0 = Date.now()
+    const gw = await defaultGateway()
+    expect(gw === undefined || classifyIp(gw) !== 'invalid').toBe(true)
+    if (gw) await probeRouter(gw)
+    expect(Date.now() - t0).toBeLessThan(8000)
   })
 })

@@ -10,6 +10,7 @@ import { Button, Modal, Segmented, Toggle, cx } from '../components/ui'
 import { ConnectWizard } from './ConnectWizard'
 import { dateLocale, t } from '@shared/i18n'
 import { isModdedServer } from '@shared/minecraft'
+import { routerGuide } from '@shared/routers'
 
 type RowState = 'ok' | 'warn' | 'bad' | 'idle' | 'loading'
 
@@ -609,8 +610,16 @@ export function ConnectDialog({ id }: { id: string }) {
                 {t("Откройте настройки роутера в браузере:")} {r.gatewayIp ? <Link href={`http://${r.gatewayIp}`}>http://{r.gatewayIp}</Link> : t("обычно http://192.168.0.1 или http://192.168.1.1")}{t(". Логин и пароль часто написаны на наклейке снизу роутера.")}
               </li>
               <li>
-                {t("Найдите раздел переадресации портов. Он называется по-разному:")} <b>TP-Link</b> {t("— «NAT переадресация → Виртуальные серверы»,")} <b>Keenetic</b> {t("— «Сетевые правила → Переадресация»,")}{' '}
-                <b>ASUS</b> {t("— «Интернет → Переадресация портов», у других — «Port Forwarding», «Virtual Server» или «Проброс портов».")}
+                {r.router?.vendor ? (
+                  <>
+                    <b>{routerGuide(r.router.vendor).name}</b>: {routerGuide(r.router.vendor).forward}
+                  </>
+                ) : (
+                  <>
+                    {t("Найдите раздел переадресации портов. Он называется по-разному:")} <b>TP-Link</b> {t("— «NAT переадресация → Виртуальные серверы»,")} <b>Keenetic</b> {t("— «Сетевые правила → Переадресация»,")}{' '}
+                    <b>ASUS</b> {t("— «Интернет → Переадресация портов», у других — «Port Forwarding», «Virtual Server» или «Проброс портов».")}
+                  </>
+                )}
               </li>
               <li>
                 {t("Добавьте правило: протокол")} <b>TCP</b>{t(", внешний и внутренний порт")} <b className="font-mono">{port}</b>{t(", IP-адрес устройства")} <b className="font-mono">{r.lanIp}</b>
