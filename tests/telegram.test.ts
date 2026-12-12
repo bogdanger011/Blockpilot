@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createServer, type Server } from 'node:http'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { TelegramService } from '../src/main/core/TelegramService'
@@ -57,7 +57,9 @@ describe('Telegram notifications', () => {
   const protect = { available: () => true, encrypt: (s: string) => Buffer.from(s).toString('base64'), decrypt: (s: string) => Buffer.from(s, 'base64').toString() }
   let tg: TelegramService
   let upd = 1
-  const msg = (chat: number, text: string) => queue.push({ update_id: upd++, message: { text, chat: { id: chat, first_name: 'Bogdan' } } })
+  // a private chat: the sender is the chat itself
+  const msg = (chat: number, text: string, from: number | null = chat) =>
+    queue.push({ update_id: upd++, message: { text, chat: { id: chat, first_name: 'Bogdan' }, ...(from === null ? {} : { from: { id: from } }) } })
 
   it('rejects a malformed or wrong token', async () => {
     tg = new TelegramService(file, host, protect, base)
@@ -101,6 +103,19 @@ describe('Telegram notifications', () => {
     await until(() => calls.length >= 2)
     expect(calls[1]).toBe('stop:aaaa-1')
   })
+  it('refuses a button press from someone else, and from nobody', async () => {
+    const before = calls.length
+    queue.push({ update_id: upd++, callback_query: { id: 'q2', data: 'run:aaaa-1', from: { id: 555 }, message: { chat: { id: 777 } } } })
+    queue.push({ update_id: upd++, callback_query: { id: 'q3', data: 'run:aaaa-1', message: { chat: { id: 777 } } } })
+    queue.push({ update_id: upd++, callback_query: { id: 'q4', data: 'run:aaaa-1', from: { id: '777' }, message: { chat: { id: 777 } } } })
+    // the owner, but the button is in another chat
+    queue.push({ update_id: upd++, callback_query: { id: 'q5', data: 'run:aaaa-1', from: { id: 777 }, message: { chat: { id: 31337 } } } })
+    msg(777, '/run 1', null) // a message without a sender (sent on behalf of a channel)
+    msg(777, '/status') // the owner still works, and marks the end of the batch
+    await until(() => sent.some((x) => x.chat_id === 777 && /Survival/.test(x.text)))
+    await new Promise((r) => setTimeout(r, 100))
+    expect(calls.length).toBe(before)
+  })
   it('sends notifications only for enabled events', async () => {
     sent.length = 0
     // only notification texts: a late reply to a command from the previous test must not count
@@ -112,5 +127,74 @@ describe('Telegram notifications', () => {
     await tg.notify('backup done', 'backups')
     expect(notes()).toEqual(['crash!', 'backup done'])
     tg.stopPolling()
+  })
+})
+
+describe('Telegram in a group chat', () => {
+  const calls: string[] = []
+  const host = {
+    servers: () => [{ id: '0f0e0d0c-1111-2222-3333-444455556666', name: 'Group SMP', status: 'offline', players: 0, maxPlayers: 20 }],
+    start: async (id: string) => void calls.push(`start:${id}`),
+    stop: async (id: string) => void calls.push(`stop:${id}`),
+    restart: async (id: string) => void calls.push(`restart:${id}`)
+  }
+  const GROUP = -100123
+  const OWNER = 4242
+  const MEMBER = 5151
+  let upd = 10_000
+  const say = (from: number | undefined, text: string, chat = GROUP) =>
+    queue.push({ update_id: upd++, message: { text, chat: { id: chat, type: 'supergroup', title: 'Friends' }, ...(from === undefined ? {} : { from: { id: from } }) } })
+  let tg: TelegramService
+
+  it('links the group to the user who opened the link', async () => {
+    tg = new TelegramService(join(mkdtempSync(join(tmpdir(), 'tg-g-')), 'telegram.json'), host, undefined, base)
+    await tg.setToken(TOKEN)
+    const code = tg.linkUrl().split('=')[1]
+    say(OWNER, `/start@MyServersBot ${code}`)
+    expect(await until(() => tg.status().linked)).toBe(true)
+    expect(tg.status().chatTitle).toBe('Friends')
+  })
+  it('other members of the same group cannot run commands or read the server list', async () => {
+    sent.length = 0
+    say(MEMBER, '/run 1')
+    say(MEMBER, '/stop Group SMP')
+    say(MEMBER, '/status')
+    await until(() => sent.filter((x) => x.chat_id === GROUP).length >= 3)
+    expect(calls).toEqual([])
+    expect(sent.filter((x) => x.chat_id === GROUP).every((x) => !/Group SMP/.test(x.text) && /только тот/.test(x.text))).toBe(true)
+  })
+  it('the owner runs commands from the group; buttons pressed by members do nothing', async () => {
+    sent.length = 0
+    say(OWNER, '/run 1')
+    await until(() => calls.length >= 1)
+    expect(calls).toEqual(['start:0f0e0d0c-1111-2222-3333-444455556666'])
+    queue.push({ update_id: upd++, callback_query: { id: 'g1', data: 'stop:0f0e0d0c-1111-2222-3333-444455556666', from: { id: MEMBER }, message: { chat: { id: GROUP } } } })
+    queue.push({ update_id: upd++, callback_query: { id: 'g2', data: 'stop:0f0e0d0c', from: { id: OWNER }, message: { chat: { id: GROUP } } } })
+    await until(() => calls.length >= 2)
+    expect(calls).toEqual(['start:0f0e0d0c-1111-2222-3333-444455556666', 'stop:0f0e0d0c-1111-2222-3333-444455556666'])
+  })
+  it('the owner cannot run commands from another chat, nor link it with an old code', async () => {
+    sent.length = 0
+    say(OWNER, '/run 1', -100999)
+    say(OWNER, '/start abcdefabcdef', -100999)
+    await until(() => sent.filter((x) => x.chat_id === -100999).length >= 2)
+    expect(calls.length).toBe(2)
+    expect(tg.status().chatTitle).toBe('Friends')
+    tg.stopPolling()
+  })
+})
+
+describe('Telegram settings from an older version', () => {
+  const host = { servers: () => [], start: async () => undefined, stop: async () => undefined, restart: async () => undefined }
+  const make = async (chatId: number) => {
+    const file = join(mkdtempSync(join(tmpdir(), 'tg-old-')), 'telegram.json')
+    writeFileSync(file, JSON.stringify({ botUsername: 'MyServersBot', chatId, chatTitle: 'x', events: {} }))
+    const tg = new TelegramService(file, host, undefined, base)
+    await tg.load()
+    return (tg as unknown as { data: { admins?: number[] } }).data.admins
+  }
+  it('keeps a private chat working and locks commands in a group until it is linked again', async () => {
+    expect(await make(777)).toEqual([777])
+    expect(await make(-100555)).toEqual([])
   })
 })

@@ -58,7 +58,7 @@ describe('auth', () => {
   })
 
   it('parses CLI options', () => {
-    expect(parseArgs([], {})).toMatchObject({ port: 8080, host: '0.0.0.0' })
+    expect(parseArgs([], {})).toMatchObject({ port: 8080, host: '127.0.0.1', allowHttp: false })
     expect(parseArgs(['--port', '9000', '--host', '127.0.0.1', '--trust-proxy'], {})).toMatchObject({ port: 9000, host: '127.0.0.1', trustProxy: true })
     expect(() => parseArgs(['--port', 'x'], {})).toThrow()
     expect(() => parseArgs(['--tls-cert', 'a'], {})).toThrow()

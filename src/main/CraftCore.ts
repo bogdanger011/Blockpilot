@@ -861,7 +861,15 @@ export class CraftCore {
     return Math.round(totalmem() / 1024 ** 3)
   }
 
-  async shutdown(): Promise<void> {
+  private shuttingDown: Promise<void> | null = null
+
+  /** Stops everything once; later calls wait for the same shutdown. */
+  shutdown(): Promise<void> {
+    return (this.shuttingDown ??= this.doShutdown())
+  }
+
+  private async doShutdown(): Promise<void> {
+    this.processes.closing = true
     await this.sleep.dispose()
     this.tunnel.stop()
     this.telegram.stopPolling()
