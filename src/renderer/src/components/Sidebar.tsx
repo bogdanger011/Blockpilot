@@ -8,6 +8,8 @@ import { StatusDot, statusMeta } from './Status'
 import { Button, ProgressBar } from './ui'
 import { api } from '../api'
 import { t } from '@shared/i18n'
+import { ROLE_LABEL } from '../dialogs/UsersDialog'
+import { HEALTH } from '../dialogs/WatchdogSection'
 import { checkForUpdates, downloadUpdateManually, installUpdate } from '../updates'
 
 function UpdateBanner() {
@@ -93,13 +95,17 @@ export function Sidebar() {
   const selectedId = useApp((s) => s.selectedId)
   const select = useApp((s) => s.select)
   const openDialog = useApp((s) => s.openDialog)
+  const me = useApp((s) => s.me)
   const online = servers.filter((s) => s.state.status === 'online').length
+  // several people on one panel: only owners open the app settings; others get their own account
+  const openSettings = () => openDialog(me?.multiUser && me.role !== 'owner' ? { kind: 'users' } : { kind: 'app-settings' })
+  const canCreate = !me?.multiUser || me.permissions.includes('server.create')
 
   return (
     <aside className="flex w-[264px] shrink-0 flex-col border-r border-line-soft bg-sidebar">
       <button
         className="mx-3 mt-3 flex items-center gap-3 rounded-xl px-2 py-2.5 text-left transition-colors hover:bg-elevated"
-        onClick={() => openDialog({ kind: 'app-settings' })}
+        onClick={openSettings}
         title={t("Настройки приложения")}
       >
         <LogoMark size={36} />
@@ -151,6 +157,11 @@ export function Sidebar() {
                 <div className={clsx('mt-0.5 flex items-center gap-1.5 text-[11.5px]', meta.text)}>
                   <StatusDot status={st} sleeping={s.state.sleeping} />
                   <span>{meta.label}</span>
+                  {s.state.health && ['unresponsive', 'degraded', 'recovering', 'maintenance'].includes(s.state.health) && (
+                    <span className={clsx('rounded px-1 text-[10px] font-semibold', s.state.health === 'unresponsive' ? 'bg-danger/15 text-[#fca5a5]' : s.state.health === 'recovering' ? 'bg-[#8b5cf6]/15 text-[#c4b5fd]' : s.state.health === 'maintenance' ? 'bg-info/15 text-[#93c5fd]' : 'bg-warn/15 text-warn')} title={t("Watchdog: {0}", HEALTH[s.state.health].label())}>
+                      {HEALTH[s.state.health].label()}
+                    </span>
+                  )}
                   {st === 'online' && (
                     <span className="text-ink-3">
                       ({s.state.playersOnline}/{s.state.maxPlayers})
@@ -169,7 +180,7 @@ export function Sidebar() {
 
       <div className="border-t border-line-soft p-3">
         <UpdateBanner />
-        <AddButton />
+        {canCreate && <AddButton />}
         {!api.isWeb && (
           <button
             className="mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[12px] text-ink-3 transition-colors hover:bg-elevated hover:text-ink"
@@ -186,8 +197,8 @@ export function Sidebar() {
             <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-sidebar bg-brand" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="truncate text-[12px] font-medium">{t("Локальная панель")}</div>
-            <div className="truncate text-[11px] text-ink-3">{t("Администратор")}</div>
+            <div className="truncate text-[12px] font-medium">{me?.multiUser ? me.displayName : t("Локальная панель")}</div>
+            <div className="truncate text-[11px] text-ink-3">{me?.multiUser ? ROLE_LABEL[me.role]() : t("Администратор")}</div>
           </div>
           {!api.isWeb && <UpdateButton />}
           <button className="rounded-md p-1.5 text-ink-3 hover:bg-elevated hover:text-ink" title={t("Настройки сервера")} onClick={() => {
@@ -196,7 +207,7 @@ export function Sidebar() {
           }}>
             <SlidersHorizontal className="size-4" />
           </button>
-          <button className="rounded-md p-1.5 text-ink-3 hover:bg-elevated hover:text-ink" title={t("Настройки приложения")} onClick={() => openDialog({ kind: 'app-settings' })}>
+          <button className="rounded-md p-1.5 text-ink-3 hover:bg-elevated hover:text-ink" title={t("Настройки приложения")} onClick={openSettings}>
             <Settings className="size-4" />
           </button>
         </div>

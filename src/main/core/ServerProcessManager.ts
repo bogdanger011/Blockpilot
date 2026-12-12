@@ -80,6 +80,8 @@ export interface ManagedServerDeps {
   closing?: () => boolean
   /** A reason this server must not start right now (it is being copied). */
   startBlocked?: () => string | undefined
+  /** The Watchdog restarts crashed servers itself: the classic autoRestart then does nothing. */
+  crashHandled?: () => boolean
   allocRconPort: (self: ManagedServer) => Promise<number>
   onConfigChange: (cfg: ServerConfig) => void
 }
@@ -414,7 +416,7 @@ export class ManagedServer extends EventEmitter {
     this.exitWaiters = []
     waiters.forEach((w) => w())
 
-    if (crashed && this.config.autoRestart && !this.state.eulaRequired && !this.state.javaRequired) {
+    if (crashed && this.config.autoRestart && !this.deps.crashHandled?.() && !this.state.eulaRequired && !this.state.javaRequired) {
       const now = Date.now()
       this.crashTimes = this.crashTimes.filter((t) => now - t < 10 * 60_000)
       this.crashTimes.push(now)
@@ -566,6 +568,7 @@ export class ManagedServer extends EventEmitter {
 export interface ProcessManagerOptions {
   stopTimeoutSec: () => number
   startBlocked?: (id: string) => string | undefined
+  crashHandled?: (id: string) => boolean
   onConfigChange: (cfg: ServerConfig) => void
 }
 
@@ -585,6 +588,7 @@ export class ServerProcessManager extends EventEmitter {
       stopTimeoutSec: this.opts.stopTimeoutSec,
       closing: () => this.closing,
       startBlocked: () => this.opts.startBlocked?.(config.id),
+      crashHandled: () => !!this.opts.crashHandled?.(config.id),
       onConfigChange: this.opts.onConfigChange,
       allocRconPort: (self) => this.allocRconPort(self)
     })

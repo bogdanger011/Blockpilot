@@ -24,6 +24,7 @@ import { readPropertiesFile, writePropertiesFile } from './core/ConfigParser'
 import type { Logger } from './core/Logger'
 import type { CloudClient } from './core/CloudClient'
 import { withValidation } from './validate'
+import { PERMISSIONS } from '@shared/access'
 import { t } from '@shared/i18n'
 import { applyLanguage } from './lang'
 
@@ -35,6 +36,10 @@ export interface AppServices {
   botUsername: string
   /** Folder with the 24/7 package (blockpilot-server.cjs, renderer/, install-linux.sh…) for the VPS wizard. */
   server247Dir?: string
+}
+
+const webOnly = (): never => {
+  throw new Error(t("Пользователи и приглашения есть только в режиме 24/7 (BlockPilot Headless)"))
 }
 
 export function buildApi(core: CraftCore, host: Host, services: AppServices): ApiImpl {
@@ -162,7 +167,10 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       },
       start: (id, opts) => core.startServer(id, { skipModCheck: !!opts?.skipModCheck }),
       stop: (id) => core.stopServer(id),
-      forceStop: (id) => core.server(id).forceStop(),
+      forceStop: (id) => {
+        core.watchdog.onManualStop(id)
+        core.server(id).forceStop()
+      },
       restart: async (id) => {
         core.checkLicense(false)
         await core.sleep.beforeStart(id)
@@ -272,6 +280,26 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
         await vpsStore().set({})
         await core.secrets.set('vps-panel', undefined)
       }
+    },
+    // users and invitations exist only in the 24/7 web mode (the Headless replaces this namespace)
+    access: {
+      me: () => ({ multiUser: false, id: 'local', username: 'local', displayName: '', role: 'owner', servers: '*', extra: [], revoked: [], permissions: [...PERMISSIONS] }),
+      users: () => webOnly(),
+      updateUser: () => webOnly(),
+      removeUser: () => webOnly(),
+      invite: () => webOnly(),
+      invites: () => webOnly(),
+      revokeInvite: () => webOnly(),
+      sessions: () => [],
+      endSession: () => webOnly(),
+      endUserSessions: () => webOnly(),
+      audit: () => [],
+      changePassword: () => webOnly()
+    },
+    watchdog: {
+      status: (id) => core.watchdogStatus(id),
+      check: (id) => core.watchdogCheck(id),
+      reset: (id) => core.watchdogReset(id)
     },
     updates: {
       status: (id) => core.updateStatus(id),

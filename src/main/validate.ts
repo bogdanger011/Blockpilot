@@ -2,6 +2,7 @@
 // TypeScript types vanish at runtime: a compromised renderer or a hand-written web request can send anything.
 // Every API method has an argument schema here (the mapped type makes a missing one a compile error);
 // withValidation() wraps the API so each call is checked before any handler runs.
+import { PERMISSIONS, ROLES } from '@shared/access'
 import type { ApiImpl, InvokeApi, Namespace } from '@shared/api'
 import { t } from '@shared/i18n'
 
@@ -124,6 +125,9 @@ const ID = str({ min: 1, max: 64, pattern: /^[A-Za-z0-9_-]+$/ })
 const TASK = str({ min: 1, max: 100, pattern: /^[\w.:-]+$/ })
 /** An absolute or relative file-system path (checked again where it is used). */
 const PATH = str({ min: 1, max: 4096 })
+const PERM = oneOf(...PERMISSIONS)
+const SERVER_SET = (v: unknown, p: string): '*' | string[] => (v === '*' ? '*' : arr(ID, 500)(v, p))
+const PASSWORD = str({ min: 1, max: 200 })
 /** A path inside a server folder; '' = the folder itself. Traversal is refused by safeResolve. */
 const REL = str({ max: 4096 })
 const FILE_NAME = str({ min: 1, max: 255, pattern: /^[^/\\]+$/ })
@@ -185,7 +189,24 @@ const SERVER_PATCH = obj(
         commands: arr(obj({ time: TIME, command: str({ max: 1000 }) }), 50)
       })
     ),
-    sleep: opt(obj({ enabled: bool, emptyMinutes: num(1, 24 * 60), wakeOnJoin: bool }))
+    sleep: opt(obj({ enabled: bool, emptyMinutes: num(1, 24 * 60), wakeOnJoin: bool })),
+    watchdog: opt(
+      obj(
+        {
+          enabled: bool,
+          mode: oneOf('notify', 'once', 'multi'),
+          maxAttempts: int(1, 10),
+          baseDelaySec: int(1, 3600),
+          maxDelaySec: int(1, 24 * 3600),
+          resetAfterMin: int(1, 7 * 24 * 60),
+          checkIntervalSec: int(5, 3600),
+          confirmChecks: int(1, 20),
+          startTimeoutMin: int(1, 120),
+          telegram: bool
+        },
+        { unknown: 'drop', partial: true }
+      )
+    )
   },
   { unknown: 'drop', partial: true }
 )
@@ -433,6 +454,47 @@ export const SCHEMAS: Schemas = {
     openPanel: [opt(SECRET)],
     check: [opt(SECRET)],
     forget: []
+  },
+  access: {
+    me: [],
+    users: [],
+    updateUser: [
+      ID,
+      obj(
+        {
+          role: oneOf(...ROLES),
+          servers: SERVER_SET,
+          extra: arr(PERM, 50),
+          revoked: arr(PERM, 50),
+          status: oneOf('active', 'disabled'),
+          displayName: str({ min: 0, max: 40 })
+        },
+        { partial: true }
+      )
+    ],
+    removeUser: [ID],
+    invite: [
+      obj({
+        role: oneOf('admin', 'operator', 'viewer'),
+        servers: SERVER_SET,
+        extra: opt(arr(PERM, 50)),
+        revoked: opt(arr(PERM, 50)),
+        expiresHours: num(1, 30 * 24),
+        note: opt(str({ min: 0, max: 80 }))
+      })
+    ],
+    invites: [],
+    revokeInvite: [ID],
+    sessions: [],
+    endSession: [ID],
+    endUserSessions: [ID],
+    audit: [opt(int(1, 1000)), opt(ID), opt(ID)],
+    changePassword: [PASSWORD, PASSWORD]
+  },
+  watchdog: {
+    status: [ID],
+    check: [ID],
+    reset: [ID]
   },
   updates: {
     status: [ID],

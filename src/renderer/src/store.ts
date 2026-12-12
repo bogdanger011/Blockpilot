@@ -1,4 +1,5 @@
 // Global UI state (zustand) + subscription to main-process events.
+import type { AccessMe } from '@shared/access'
 import { create } from 'zustand'
 import type {
   AppInfo,
@@ -37,6 +38,8 @@ const MAX_LOGS = 3000
 interface AppState {
   ready: boolean
   info: AppInfo | null
+  /** Who is signed in (24/7 panel with several users) and what they may do. */
+  me: AccessMe | null
   servers: ServerSummary[]
   selectedId: string | null
   tab: TabId
@@ -47,7 +50,7 @@ interface AppState {
   progress: Record<string, ProgressEvent>
   toasts: Toast[]
   confirmReq: ConfirmRequest | null
-  dialog: { kind: 'add' } | { kind: 'server-settings'; id: string } | { kind: 'app-settings' } | { kind: 'eula'; id: string } | { kind: 'connect'; id: string } | { kind: 'limit' } | { kind: 'mods-doctor'; id: string; fromStart?: boolean } | { kind: 'tools'; id: string } | { kind: 'world'; id: string } | { kind: 'vps' } | { kind: 'clone'; id: string } | null
+  dialog: { kind: 'add' } | { kind: 'server-settings'; id: string } | { kind: 'app-settings' } | { kind: 'eula'; id: string } | { kind: 'connect'; id: string } | { kind: 'limit' } | { kind: 'mods-doctor'; id: string; fromStart?: boolean } | { kind: 'tools'; id: string } | { kind: 'world'; id: string } | { kind: 'vps' } | { kind: 'clone'; id: string } | { kind: 'users' } | null
   modsVersion: number
   backupsVersion: number
   update: UpdateStatus | null
@@ -69,6 +72,7 @@ let toastId = 0
 export const useApp = create<AppState>((set, get) => ({
   ready: false,
   info: null,
+  me: null,
   servers: [],
   selectedId: null,
   tab: 'dashboard',
@@ -86,10 +90,10 @@ export const useApp = create<AppState>((set, get) => ({
   cloud: null,
 
   async init() {
-    const [info, servers] = await Promise.all([api.app.getInfo(), api.servers.list()])
+    const [info, servers, me] = await Promise.all([api.app.getInfo(), api.servers.list(), api.access.me().catch(() => null)])
     const last = readStore('cc:selected')
     const selectedId = servers.find((s) => s.config.id === last)?.config.id ?? servers[0]?.config.id ?? null
-    set({ info, servers, selectedId, ready: true })
+    set({ info, servers, me, selectedId, ready: true })
     subscribe()
     if (selectedId) void get().loadServerData(selectedId)
   },
@@ -133,15 +137,16 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   async loadServerData(id) {
+    // with several users some of these may be refused (no console or backups for this person): show what is allowed
     const [logs, stats, status] = await Promise.all([
-      api.servers.getLogs(id),
-      api.servers.getStats(id),
-      api.backups.status(id)
+      api.servers.getLogs(id).catch(() => [] as LogLine[]),
+      api.servers.getStats(id).catch(() => null),
+      api.backups.status(id).catch(() => null)
     ])
     set((s) => ({
       logs: { ...s.logs, [id]: logs.slice(-MAX_LOGS) },
-      stats: { ...s.stats, [id]: { history: stats.history, memMaxMB: stats.memMaxMB } },
-      backupStatus: { ...s.backupStatus, [id]: status }
+      stats: stats ? { ...s.stats, [id]: { history: stats.history, memMaxMB: stats.memMaxMB } } : s.stats,
+      backupStatus: status ? { ...s.backupStatus, [id]: status } : s.backupStatus
     }))
     void get().refreshPlayers(id)
   },

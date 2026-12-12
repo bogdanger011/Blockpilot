@@ -10,6 +10,7 @@ import { statusMeta } from './Status'
 import { Badge, Button, IconButton, cx } from './ui'
 import { copyText } from '../lib/storage'
 import { dateLocale, t } from '@shared/i18n'
+import { HEALTH } from '../dialogs/WatchdogSection'
 
 export function ServerHeader({ server }: { server: ServerSummary }) {
   const now = useNow(1000)
@@ -37,6 +38,11 @@ export function ServerHeader({ server }: { server: ServerSummary }) {
           </Badge>
           {state.rconConnected && <Badge tone="blue" title={t("RCON подключён: TPS, живые данные игроков")}>RCON</Badge>}
           {config.clonedFrom && <CloneOrigin from={config.clonedFrom} />}
+          {state.health && state.health !== 'offline' && (
+            <Badge tone={HEALTH[state.health].tone} title={t("Watchdog следит за сервером")}>
+              Watchdog · {HEALTH[state.health].label()}
+            </Badge>
+          )}
         </div>
         <div className="mt-1 flex items-center gap-4 text-[12px] text-ink-3">
           <span className="flex items-center gap-1.5">
