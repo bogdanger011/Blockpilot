@@ -28,7 +28,7 @@ import { DEFAULT_BACKUP_SETTINGS, recommendedJavaFor } from '@shared/minecraft'
 
 /** Demo sample data in the current UI language. */
 const L = (ru: string, en: string): string => (getLanguage() === 'en' ? en : ru)
-/** Demo scenarios from the URL: #consent, #banned, #cgnat, #modcrash, #javablock (combinable with the language: #banned&en). */
+/** Demo scenarios from the URL: #consent, #banned, #cgnat, #modcrash, #javablock, #portfail, #noupnp (combinable with the language: #banned&en). */
 const demoFlag = (name: string): boolean => location.hash.slice(1).split(/[&,]/).includes(name)
 
 type Listener = (payload: unknown) => void
@@ -446,7 +446,7 @@ export function createMockApi(): CraftApi {
     vpnAddresses: [{ kind: 'vpn', name: 'Radmin VPN', address: '26.173.96.87' }],
     gatewayIp: '192.168.1.1',
     publicIp: '95.24.10.7',
-    upnp: { available: true, routerName: 'Keenetic Viva', wanIp: demoFlag('cgnat') ? '100.72.14.3' : '95.24.10.7', mapped: netState.mapped },
+    upnp: { available: !demoFlag('noupnp'), routerName: 'Keenetic Viva', wanIp: demoFlag('cgnat') ? '100.72.14.3' : '95.24.10.7', mapped: netState.mapped },
     nat: demoFlag('cgnat') ? 'cgnat' : 'public',
     firewall: netState.firewall ? 'ok' : 'missing',
     javaBlocked: netState.javaBlocked ? ['Java(TM) Platform SE binary'] : [],
@@ -814,7 +814,7 @@ export function createMockApi(): CraftApi {
       checkExternal: async (id) => {
         await wait(1200)
         const port = get(id).state.port
-        return netState.mapped && !netState.javaBlocked
+        return netState.mapped && !netState.javaBlocked && !demoFlag('portfail')
           ? { reachable: true, address: `95.24.10.7:${port}`, checkedAt: now() }
           : { reachable: false, address: `95.24.10.7:${port}`, checkedAt: now() }
       },

@@ -1,12 +1,13 @@
-// "Connect friends": addresses, a step-by-step checklist (server, firewall, router/UPnP, NAT type,
-// check from the internet), an honest verdict and what to do when port forwarding is impossible.
+// "Connect friends": the guided wizard (ConnectWizard) by default; "Details" keeps the full view — addresses,
+// a checklist (server, firewall, router/UPnP, NAT type, check from the internet), a verdict and the fallbacks.
 import { useEffect, useState, type ReactNode } from 'react'
 import { AlertTriangle, CheckCircle2, Package, Smartphone, ChevronDown, ChevronRight, Copy, ExternalLink, Globe2, Home, Laptop, Loader2, Network, RefreshCw, Router, Share2, ShieldCheck, Wifi, XCircle } from 'lucide-react'
 import type { BedrockStatus, ExternalCheck, NetworkReport, TunnelStatus } from '@shared/types'
 import { api } from '../api'
 import { run, useApp } from '../store'
 import { copyText } from '../lib/storage'
-import { Button, Modal, Toggle, cx } from '../components/ui'
+import { Button, Modal, Segmented, Toggle, cx } from '../components/ui'
+import { ConnectWizard } from './ConnectWizard'
 import { dateLocale, t } from '@shared/i18n'
 import { isModdedServer } from '@shared/minecraft'
 
@@ -160,7 +161,7 @@ function BedrockCard({ id, hosts, running }: { id: string; hosts: { label: strin
 }
 
 /** playit.gg tunnel: link this computer once in the browser, then the agent and the tunnel are set up automatically. */
-function TunnelPanel({ id, port, saved }: { id: string; port: number; saved?: string }) {
+export function TunnelPanel({ id, port, saved }: { id: string; port: number; saved?: string }) {
   const [st, setSt] = useState<TunnelStatus | null>(null)
   const [manual, setManual] = useState(saved ?? '')
   const [showManual, setShowManual] = useState(false)
@@ -274,7 +275,7 @@ function Collapsible({ title, children, defaultOpen = false }: { title: string; 
   )
 }
 
-const Link = ({ href, children }: { href: string; children: ReactNode }) => (
+export const Link = ({ href, children }: { href: string; children: ReactNode }) => (
   <button className="inline-flex items-center gap-0.5 text-brand hover:underline" onClick={() => void api.app.openExternal(href)}>
     {children}
     <ExternalLink className="size-3" />
@@ -288,6 +289,7 @@ export function ConnectDialog({ id }: { id: string }) {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState<string | null>(null)
   const [external, setExternal] = useState<ExternalCheck | null>(null)
+  const [view, setView] = useState<'wizard' | 'details'>('wizard')
   const online = server?.state.status === 'online'
 
   const diagnose = async () => {
@@ -391,11 +393,29 @@ export function ConnectDialog({ id }: { id: string }) {
       title={t("Подключение для друзей")}
       subtitle={t("{0} · порт {1}{2}", server?.config.name ?? '', port, r?.bedrockPort ? ` · Bedrock (Geyser) UDP ${r.bedrockPort}` : '')}
     >
-      {loading && !r ? (
-        <div className="flex h-60 flex-col items-center justify-center gap-2 text-[12.5px] text-ink-3">
-          <Loader2 className="size-5 animate-spin" />
-          {t("Ищем роутер и проверяем сеть…")}
+      {r && (
+        <div className="mb-3.5">
+          <Segmented
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'wizard', label: t("Помощник") },
+              { value: 'details', label: t("Подробно") }
+            ]}
+          />
         </div>
+      )}
+      {loading && !r ? (
+        <div className="flex h-60 flex-col items-center justify-center gap-3 text-[12.5px] text-ink-3">
+          <Loader2 className="size-5 animate-spin" />
+          <div className="text-center leading-relaxed">
+            {t("Сканирую сеть: ищу роутер, проверяю брандмауэр,")}
+            <br />
+            {t("узнаю, какой у вас интернет-адрес…")}
+          </div>
+        </div>
+      ) : r && view === 'wizard' ? (
+        <ConnectWizard id={id} report={r} setReport={setReport} rescan={() => void diagnose()} scanning={loading} />
       ) : r ? (
         <div className="space-y-4">
           <div className="grid grid-cols-3 gap-2">
