@@ -1173,7 +1173,8 @@ export function createMockApi(): CraftApi {
           const st = of(id)
           st.pins = pinned ? [...new Set([...st.pins, key])] : st.pins.filter((k) => k !== key)
           return st.pins
-        }
+        },
+        clearRecovery: async () => undefined
       }
     })(),
     world: {

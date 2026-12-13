@@ -41,7 +41,7 @@ describe('multi-user access over the web API', () => {
     return ret
   }
   const api = {
-    app: { getInfo: rec('app.getInfo', {}), updateSettings: rec('app.updateSettings', {}), selectFile: rec('app.selectFile') },
+    app: { getInfo: rec('app.getInfo', { version: '1', userDataDir: '/secret/data', defaultServersDir: '/srv/mc', defaultBackupRoot: '/srv/backups' }), getSettings: rec('app.getSettings', { language: 'ru', backupRoot: '/srv/backups', backupMirror: '/mnt/mirror' }), updateSettings: rec('app.updateSettings', {}), selectFile: rec('app.selectFile') },
     java: { detect: () => [{ path: '/usr/bin/java' }, { path: '/opt/java21/bin/java' }] },
     servers: {
       list: () => [summary('s1', 'Survival'), summary('s2', 'Creative')],
@@ -59,7 +59,9 @@ describe('multi-user access over the web API', () => {
       reveal: async () => host.showItemInFolder(join(backups, 's1.zip'))
     },
     mods: { install: rec('mods.install', []) },
+    network: { diagnose: rec('network.diagnose', {}) },
     updates: {
+      clearRecovery: rec('updates.clearRecovery'),
       apply: async (id: string) => {
         calls.push(`updates.apply(${id})`)
         await new Promise<void>((r) => pending.push(r))
@@ -370,6 +372,19 @@ describe('multi-user access over the web API', () => {
     expect((await admin.call('servers', 'create', { type: 'paper', version: '1.21.4', javaPath: '/tmp/evil', acceptEula: true, autoRcon: true }, 'task2')).status).toBe(403)
     expect((await admin.call('servers', 'create', { type: 'paper', version: '1.21.4', javaPath: '/usr/bin/java', parentDirectory: '/etc', acceptEula: true, autoRcon: true }, 'task3')).status).toBe(403)
     expect((await operator.call('servers', 'create', { type: 'paper', version: '1.21.4', javaPath: '/usr/bin/java', acceptEula: true, autoRcon: true }, 'task4')).status).toBe(403)
+  })
+
+  it('machine paths stay with the owner; lifting an update block is owner-only', async () => {
+    const info = (await operator.call('app', 'getInfo')).result as Record<string, unknown>
+    expect(info.version).toBe('1')
+    expect(JSON.stringify(info)).not.toMatch(/secret|srv/)
+    const settings = (await operator.call('app', 'getSettings')).result as Record<string, unknown>
+    expect(settings.language).toBe('ru')
+    expect(JSON.stringify(settings)).not.toMatch(/srv|mnt/)
+    expect(JSON.stringify((await owner.call('app', 'getInfo')).result)).toContain('/secret/data')
+    expect((await admin.call('updates', 'clearRecovery', 's1')).status).toBe(403)
+    expect((await owner.call('updates', 'clearRecovery', 's1')).status).toBe(200)
+    expect((await operator.call('network', 'diagnose', 's1')).status).toBe(403)
   })
 
   it('the journal records who did what, never passwords or codes', async () => {

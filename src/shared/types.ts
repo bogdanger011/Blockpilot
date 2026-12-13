@@ -176,6 +176,8 @@ export interface UpdateCenterStatus {
   history: UpdateHistoryEntry[]
   /** A transaction is running for this server. */
   busy: boolean
+  /** An interrupted update could not be undone: starting is blocked until the owner allows it. */
+  recoveryRequired?: string
 }
 
 /** full = everything incl. worlds and player data; fresh = core, mods, plugins, configs — a new world on start. */

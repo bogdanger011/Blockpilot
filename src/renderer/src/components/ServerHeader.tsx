@@ -11,11 +11,13 @@ import { Badge, Button, IconButton, cx } from './ui'
 import { copyText } from '../lib/storage'
 import { dateLocale, t } from '@shared/i18n'
 import { HEALTH } from '../dialogs/WatchdogSection'
+import { useCan } from '../access'
 
 export function ServerHeader({ server }: { server: ServerSummary }) {
   const now = useNow(1000)
   const { config, state } = server
   const id = config.id
+  const canNetwork = useCan('network.manage', id)
   const st = state.status
   const running = st === 'starting' || st === 'online' || st === 'stopping'
   const uptime = state.startedAt ? formatDuration(now - state.startedAt) : '—'
@@ -54,9 +56,11 @@ export function ServerHeader({ server }: { server: ServerSummary }) {
       </div>
 
       <div className="flex items-center gap-2">
-        <Button icon={<Share2 className="size-4" />} onClick={() => openDialog({ kind: 'connect', id })} title={t("Как друзьям подключиться к серверу")}>
-          <span className="max-[1480px]:hidden">{t("Друзьям")}</span>
-        </Button>
+        {canNetwork && (
+          <Button icon={<Share2 className="size-4" />} onClick={() => openDialog({ kind: 'connect', id })} title={t("Как друзьям подключиться к серверу")}>
+            <span className="max-[1480px]:hidden">{t("Друзьям")}</span>
+          </Button>
+        )}
         {!api.isWeb && (
           <IconButton title={t("Открыть папку сервера")} onClick={() => void run(() => api.servers.openFolder(id))}>
           <FolderOpen className="size-4" />

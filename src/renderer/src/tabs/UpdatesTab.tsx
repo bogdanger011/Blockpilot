@@ -11,6 +11,7 @@ import { useNow } from '../lib/hooks'
 import { Badge, Button, Card, EmptyState, Spinner, cx } from '../components/ui'
 import { StepRow } from '../dialogs/AddServerDialog'
 import { t } from '@shared/i18n'
+import { useCan } from '../access'
 
 const CATEGORIES: { id: UpdateCategory; title: () => string }[] = [
   { id: 'core', title: () => t("Ядро Minecraft") },
@@ -107,6 +108,53 @@ function HistoryRow({ h, onRollback, onWorld }: { h: UpdateHistoryEntry; onRollb
       </ul>
       {h.message && <div className="mt-1 text-[11.5px] text-ink-3">{h.message}</div>}
     </div>
+  )
+}
+
+/** An interrupted update could not be undone: the server stays stopped until the owner has checked its files. */
+function RecoveryBlock({ serverId, reason, onCleared }: { serverId: string; reason: string; onCleared: () => void }) {
+  const confirm = useApp((s) => s.confirm)
+  const canClear = useCan('app.settings')
+  const [busy, setBusy] = useState(false)
+  return (
+    <Card className="shrink-0 border-danger/50 bg-danger/5 p-4">
+      <div className="flex items-start gap-3">
+        <AlertTriangle className="mt-0.5 size-5 shrink-0 text-[#fca5a5]" />
+        <div className="min-w-0 flex-1 text-[12.5px]">
+          <div className="text-[14px] font-semibold">{t("Запуск заблокирован: обновление не удалось откатить")}</div>
+          <div className="mt-1 text-ink-2">{t("Обновление было прервано (сбой, выключение), и вернуть прежние файлы автоматически не получилось. Чтобы не запустить сервер с наполовину заменёнными файлами, BlockPilot его не запускает.")}</div>
+          <div className="mt-1.5 rounded-md bg-black/20 px-2 py-1 font-mono text-[11.5px] text-ink-3">{reason}</div>
+          <div className="mt-1.5 text-ink-2">{t("Проверьте ядро и папки mods / plugins (или восстановите бэкап, сделанный перед обновлением), затем разрешите запуск.")}</div>
+          {canClear ? (
+            <Button
+              className="mt-2.5"
+              size="sm"
+              variant="danger"
+              loading={busy}
+              icon={<ShieldCheck className="size-3.5" />}
+              onClick={async () => {
+                const r = await confirm({ title: t("Разрешить запуск?"), message: t("Сделайте это, только если файлы сервера в порядке. Журнал прерванного обновления будет сохранён рядом для справки."), confirmLabel: t("Файлы проверены, разрешить"), danger: true })
+                if (!r.ok) return
+                setBusy(true)
+                try {
+                  await api.updates.clearRecovery(serverId)
+                  useApp.getState().toast('success', t("Запуск снова разрешён"))
+                  onCleared()
+                } catch (e) {
+                  useApp.getState().toast('error', t("Не получилось"), errorMessage(e))
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            >
+              {t("Я проверил файлы — разрешить запуск")}
+            </Button>
+          ) : (
+            <div className="mt-2 text-ink-3">{t("Разрешить запуск может только владелец панели.")}</div>
+          )}
+        </div>
+      </div>
+    </Card>
   )
 }
 
@@ -207,6 +255,7 @@ export function UpdatesTab({ serverId }: { serverId: string }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto pr-1">
+      {status?.recoveryRequired && <RecoveryBlock serverId={serverId} reason={status.recoveryRequired} onCleared={load} />}
       <Card className="shrink-0 p-4">
         <div className="flex flex-wrap items-center gap-3">
           <div className="min-w-0 flex-1">

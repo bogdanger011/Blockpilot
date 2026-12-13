@@ -306,7 +306,8 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       check: (id) => core.checkUpdates(id),
       apply: (id, keys, taskId) => core.applyUpdates(id, keys, taskId),
       rollback: (id, txId, taskId) => core.rollbackUpdate(id, txId, taskId),
-      setPinned: (id, key, pinned) => core.setUpdatePinned(id, key, pinned)
+      setPinned: (id, key, pinned) => core.setUpdatePinned(id, key, pinned),
+      clearRecovery: (id) => core.clearUpdateRecovery(id)
     },
     world: {
       localWorlds: () => listLocalWorlds(),

@@ -305,6 +305,8 @@ export interface InvokeApi {
     rollback(id: string, txId: string, taskId: string): Promise<UpdateHistoryEntry>
     /** Keep a component at its current version; returns the server's pins. */
     setPinned(id: string, key: string, pinned: boolean): Promise<string[]>
+    /** The owner checked the files after a failed automatic recovery: allow starting again. */
+    clearRecovery(id: string): Promise<void>
   }
   world: {
     /** Singleplayer worlds found in the launchers on this computer (official, Prism, Modrinth App, CurseForge). */
@@ -427,7 +429,7 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
   backups: ['list', 'status', 'createManual', 'runAutoNow', 'restore', 'remove', 'reveal', 'updateSettings'],
   watchdog: ['status', 'check', 'reset'],
   access: ['me', 'users', 'updateUser', 'removeUser', 'invite', 'invites', 'revokeInvite', 'sessions', 'endSession', 'endUserSessions', 'audit', 'changePassword'],
-  updates: ['status', 'check', 'apply', 'rollback', 'setPinned'],
+  updates: ['status', 'check', 'apply', 'rollback', 'setPinned', 'clearRecovery'],
   world: ['localWorlds', 'importLocal', 'importPick', 'exportZip', 'exportToGame'],
   vps: ['status', 'install', 'password', 'resetPassword', 'openPanel', 'check', 'forget']
 }

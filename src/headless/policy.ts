@@ -106,8 +106,16 @@ function cloudForViewers(u: PolicyUser, r: unknown): unknown {
 
 export const RULES: Rules = {
   app: {
-    getInfo: R('any'),
-    getSettings: R('any'),
+    getInfo: R('any', { result: (u, r) => {
+      if (isOwnerLike(u) || !r) return r
+      const { userDataDir: _u, defaultBackupRoot: _b, defaultServersDir: _s, ...safe } = r as Record<string, unknown>
+      return safe
+    } }),
+    getSettings: R('any', { result: (u, r) => {
+      if (!r || can(u, 'app.settings')) return r
+      const { backupRoot: _root, backupMirror: _mirror, ...safe } = r as Record<string, unknown>
+      return { ...safe, backupRoot: '' }
+    } }),
     updateSettings: W('app.settings'),
     selectDirectory: R('host.files'),
     selectFile: R('host.files'),
@@ -192,8 +200,8 @@ export const RULES: Rules = {
     tunnelUnlink: W('integrations'),
     tunnelStop: W('integrations'),
     setTunnelAddress: SW('network.manage'),
-    addresses: R('any'),
-    diagnose: S('server.view'),
+    addresses: R('network.manage'),
+    diagnose: S('network.manage'),
     openPort: SW('network.manage'),
     closePort: SW('network.manage'),
     checkExternal: S('server.view'),
@@ -275,7 +283,9 @@ export const RULES: Rules = {
     check: S('updates.manage'),
     apply: SW('updates.manage', { lock: 'update', task: 2 }),
     rollback: SW('updates.manage', { lock: 'update', task: 2 }),
-    setPinned: SW('updates.manage')
+    setPinned: SW('updates.manage'),
+    // lifting a safety block after a manual look at the files: owners only
+    clearRecovery: { perm: 'app.settings', server: 0, audit: true }
   },
   world: {
     localWorlds: R('host.files'),

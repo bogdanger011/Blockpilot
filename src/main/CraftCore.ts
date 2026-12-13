@@ -2,7 +2,7 @@
 // (dialogs, shell, window) live in ipc.ts / index.ts, which lets tests drive the core directly.
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir, totalmem } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import type {
@@ -50,6 +50,7 @@ import {
   destinationProblem,
   freeBytes,
   freePort,
+  freeUdpPort,
   newRconPassword,
   placeCopy,
   retargetJar,
@@ -215,6 +216,8 @@ export class CraftCore {
   private plannedRestart = new Set<string>()
   /** Servers whose program files are being replaced right now: they must not start. */
   private updateLocked = new Set<string>()
+  /** Persisted fail-closed state: a server with an uncertain update recovery must never auto-start. */
+  private updateRecoveryRequired = new Map<string, string>()
   /** Interrupted updates are undone before any server starts. */
   private recovered: Promise<void> = Promise.resolve()
   readonly tunnel: TunnelService
@@ -300,9 +303,11 @@ export class CraftCore {
       startBlocked: (id) =>
         this.cloneLocked.has(id)
           ? tr(tr("Сервер сейчас копируется — запустите его, когда копирование закончится"))
-          : this.updateLocked.has(id)
-            ? tr(tr("Идёт обновление сервера — он запустится сам, когда файлы будут заменены"))
-            : undefined,
+          : this.updateRecoveryRequired.has(id)
+            ? tr(tr("Запуск заблокирован: прерванное обновление не удалось откатить ({0}). Проверьте файлы и разрешите запуск во вкладке «Обновления».", this.updateRecoveryRequired.get(id)!))
+            : this.updateLocked.has(id)
+              ? tr(tr("Идёт обновление сервера — он запустится сам, когда файлы будут заменены"))
+              : undefined,
       onConfigChange: (cfg) => {
         void this.persistConfig(cfg)
         this.emitServers()
@@ -482,6 +487,8 @@ export class CraftCore {
   /** Start with a licence check (bans block starting servers) and a mod check for modded servers. */
   async startServer(id: string, opts: { skipModCheck?: boolean; by?: 'user' | 'watchdog' } = {}): Promise<void> {
     await this.recovered
+    const recoveryReason = this.updateRecoveryRequired.get(id)
+    if (recoveryReason) throw new Error(tr(tr("Запуск заблокирован: прерванное обновление не удалось откатить ({0}). Проверьте файлы и разрешите запуск во вкладке «Обновления».", recoveryReason)))
     if (opts.by !== 'watchdog') this.watchdog.onManualStart(id)
     this.checkLicense(false)
     const s = this.server(id)
@@ -772,6 +779,7 @@ export class CraftCore {
       const name = input.name?.trim() || `${label} ${input.version}`
       const parent = input.parentDirectory || this.defaultServersDir()
       await mkdir(parent, { recursive: true })
+      if (input.folderName?.trim() === '.' || input.folderName?.trim() === '..') throw new Error(tr("Недопустимое имя папки"))
       const base = (input.folderName?.trim() || name).replace(/[<>:"/\\|?*]+/g, '').replace(/\s+/g, '-').replace(/^\.+/, '') || 'minecraft-server'
       let dir = join(parent, base)
       if (input.folderName?.trim()) {
@@ -885,14 +893,71 @@ export class CraftCore {
 
   // ------------------------------------------------------------ Update Center (UpdateCenter.ts)
 
+  private recoveryFile(): string {
+    return join(this.opts.dataDir, 'update-recovery-required.json')
+  }
+
+  private async saveRecoveryState(): Promise<void> {
+    await mkdir(this.opts.dataDir, { recursive: true })
+    const file = this.recoveryFile()
+    const temp = `${file}.${process.pid}.tmp`
+    await writeFile(temp, JSON.stringify(Object.fromEntries(this.updateRecoveryRequired)), { mode: 0o600 })
+    await rename(temp, file)
+  }
+
+  private markRecoveryRequired(s: ManagedServer, reason: string): void {
+    this.updateRecoveryRequired.set(s.id, reason)
+    s.setState({ lastError: tr(tr("Требуется проверка после прерванного обновления: {0}", reason)) })
+    s.systemLine(tr(tr("ЗАПУСК ЗАБЛОКИРОВАН: прерванное обновление не удалось откатить автоматически ({0}). Проверьте файлы сервера и разрешите запуск во вкладке «Обновления».", reason)))
+  }
+
+  /**
+   * Undoes updates a crash cut short, before any server starts. When that fails (or a journal is damaged) the
+   * server stays blocked — across restarts of BlockPilot — until the owner has looked at its files and allows
+   * starting it again (clearUpdateRecovery). Other servers are not affected.
+   */
   private async recoverUpdates(): Promise<void> {
+    try {
+      const saved = JSON.parse(await readFile(this.recoveryFile(), 'utf8')) as Record<string, unknown>
+      for (const [id, reason] of Object.entries(saved)) if (typeof reason === 'string') this.updateRecoveryRequired.set(id, reason)
+    } catch (e) {
+      // a damaged state file: the journals on disk still decide (a failed recovery leaves its journal behind)
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') this.opts.logger?.warn(`Update recovery state unreadable: ${(e as Error).message}`)
+    }
     for (const s of this.processes.all()) {
-      const note = await this.updates.recover(s.dir, (jar) => this.updateServer(s.id, { jarFile: jar }).then(() => undefined)).catch((e: Error) => tr(tr("Не удалось откатить прерванное обновление: {0}"), e.message))
-      if (note) {
-        this.opts.logger?.warn(`${s.config.name}: ${note}`)
-        s.systemLine(note)
+      try {
+        const note = await this.updates.recover(s.dir, (jar) => this.updateServer(s.id, { jarFile: jar }).then(() => undefined))
+        if (note) {
+          this.opts.logger?.warn(`${s.config.name}: ${note}`)
+          s.systemLine(note)
+          // the interrupted update was undone: an earlier block is no longer needed
+          this.updateRecoveryRequired.delete(s.id)
+        }
+      } catch (e) {
+        const reason = (e as Error).message
+        this.updateRecoveryRequired.set(s.id, reason)
+        this.opts.logger?.error(`${s.config.name}: update recovery failed`, e)
+        void this.telegram.notify(tr("⚠️ {0}: запуск заблокирован — прерванное обновление не удалось откатить: {1}", escapeHtml(s.config.name), escapeHtml(reason)), 'crash')
       }
     }
+    for (const s of this.processes.all()) {
+      const reason = this.updateRecoveryRequired.get(s.id)
+      if (reason) this.markRecoveryRequired(s, reason)
+    }
+    for (const id of [...this.updateRecoveryRequired.keys()]) if (!this.processes.all().some((s) => s.id === id)) this.updateRecoveryRequired.delete(id)
+    await this.saveRecoveryState().catch((e) => this.opts.logger?.error('Could not save the update recovery state', e))
+  }
+
+  /** The owner checked the server files: allow starting again. The damaged journal is kept aside for reference. */
+  async clearUpdateRecovery(id: string): Promise<void> {
+    const s = this.server(id)
+    if (!this.updateRecoveryRequired.has(id)) return
+    const kept = await this.updates.setAsideJournal(s.dir)
+    this.updateRecoveryRequired.delete(id)
+    await this.saveRecoveryState()
+    s.setState({ lastError: undefined })
+    s.systemLine(kept ? tr(tr("Запуск снова разрешён владельцем. Журнал прерванного обновления сохранён: {0}", kept)) : tr(tr("Запуск снова разрешён владельцем.")))
+    this.opts.logger?.warn(`${s.config.name}: update recovery block cleared by the owner`)
   }
 
   private updateRef(id: string): UpdateServer {
@@ -938,8 +1003,10 @@ export class CraftCore {
   }
 
   async updateStatus(id: string): Promise<UpdateCenterStatus> {
+    // the recovery at start decides whether this server is blocked
+    await this.recovered
     const s = this.server(id)
-    return { check: this.updates.lastCheck(id), history: await this.updates.historyFor(id, s.dir), busy: this.updates.isBusy(id) }
+    return { check: this.updates.lastCheck(id), history: await this.updates.historyFor(id, s.dir), busy: this.updates.isBusy(id), recoveryRequired: this.updateRecoveryRequired.get(id) }
   }
 
   checkUpdates(id: string) {
@@ -993,6 +1060,21 @@ export class CraftCore {
   /** Originals being copied: not removed meanwhile; in 'stop' mode not started either (cloneLocked). */
   private cloneSources = new Set<string>()
   private cloneLocked = new Set<string>()
+  private cloneReservedPorts = new Set<number>()
+  private clonePortQueue: Promise<void> = Promise.resolve()
+
+  private async reserveClonePort(start: number, taken: Set<number>, udp = false): Promise<number> {
+    let release!: () => void
+    const previous = this.clonePortQueue
+    this.clonePortQueue = new Promise<void>((resolve) => { release = resolve })
+    await previous
+    try {
+      const unavailable = new Set([...taken, ...this.cloneReservedPorts])
+      const port = udp ? await freeUdpPort(start, unavailable) : await freePort(start, unavailable)
+      this.cloneReservedPorts.add(port)
+      return port
+    } finally { release() }
+  }
 
   /** Folders a copy must never be written into or around: BlockPilot's own data (secrets, settings) and backups. */
   private protectedDirs(): string[] {
@@ -1021,6 +1103,7 @@ export class CraftCore {
     const s = this.server(id)
     const parent = resolve(input.parentDirectory?.trim() || this.defaultServersDir())
     const name = input.name.trim() || tr(tr("{0} — копия"), s.config.name)
+    if (input.folderName?.trim() === '.' || input.folderName?.trim() === '..') throw new Error(tr("Недопустимое имя папки"))
     const destination = resolve(parent, input.folderName?.trim() || uniqueFolder(parent, name))
     const warnings: string[] = []
     let problem: string | undefined
@@ -1074,6 +1157,29 @@ export class CraftCore {
   }
 
   /**
+   * Turns autosave back on after a hot copy. RCON must confirm `save-on`; it is retried, and if RCON stays
+   * silent the command still goes to the console (stdin), the owner is warned (log, toast, Telegram) and told
+   * how to check. The running server is never stopped for it: a stopped server loses its players, a server
+   * with autosave possibly off only needs `save-on` typed once more. Returns whether RCON confirmed it.
+   */
+  private async restoreCloneAutosave(id: string): Promise<boolean> {
+    const server = this.server(id)
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      if ((await server.query('save-on', 15_000)) !== null) return true
+      if (attempt < 3) await new Promise((r) => setTimeout(r, 1000 * attempt))
+    }
+    const sent = await server.silent('save-on').catch(() => false)
+    const message = sent
+      ? tr(tr("Не удалось подтвердить, что автосохранение снова включено: команда save-on отправлена в консоль без ответа. Проверьте консоль сервера или введите save-on ещё раз."))
+      : tr(tr("Автосохранение могло остаться выключенным: команда save-on не дошла до сервера. Введите save-on в консоли или перезапустите сервер."))
+    server.systemLine(message)
+    this.opts.logger?.error(`${server.config.name}: save-on not confirmed after a clone`)
+    this.opts.emit('toast', { kind: 'warning', title: server.config.name, message })
+    void this.telegram.notify(tr("⚠️ {0}: {1}", escapeHtml(server.config.name), escapeHtml(message)), 'crash')
+    return false
+  }
+
+  /**
    * Makes an independent copy of a server: own folder, id, ports and RCON secret, no inherited external
    * integrations (tunnel address, UPnP, daily restart, sleep, auto backups). A running original is either
    * copied consistently over RCON (save-off → save-all flush → copy → save-on) or stopped gracefully, copied
@@ -1092,6 +1198,7 @@ export class CraftCore {
     let tmp: string | undefined
     let placed: string | undefined
     let registered = false
+    const reservedPorts: number[] = []
     let savingOff = false
     let restartAfter = false
     const checkAbort = () => {
@@ -1134,18 +1241,24 @@ export class CraftCore {
       tmp = copy.dir
       // the original goes back to normal as soon as its files are read
       if (savingOff) {
-        await s.query('save-on')
+        await this.restoreCloneAutosave(id)
         savingOff = false
       }
 
       step = 3
       progress(tr(tr("Настройка копии: порты, RCON, пути…")))
       const taken = await this.takenPorts()
-      const gamePort = await freePort(25565, new Set([...taken.game, ...taken.rcon]))
-      const rconPort = await freePort(25575, new Set([...taken.game, ...taken.rcon, gamePort]))
+      const gamePort = await this.reserveClonePort(25565, new Set([...taken.game, ...taken.rcon, ...taken.bedrock]))
+      reservedPorts.push(gamePort)
+      const rconPort = await this.reserveClonePort(25575, new Set([...taken.game, ...taken.rcon, ...taken.bedrock, gamePort]))
+      reservedPorts.push(rconPort)
       const rconPassword = newRconPassword()
       await writeIdentity(tmp, { gamePort, rconPort, rconPassword })
-      if (await geyserPort(tmp)) await setGeyserPort(tmp, await freePort(19132, new Set([...taken.bedrock, gamePort, rconPort])))
+      if (await geyserPort(tmp)) {
+        const bedrockPort = await this.reserveClonePort(19132, new Set([...taken.game, ...taken.rcon, ...taken.bedrock, gamePort, rconPort]), true)
+        reservedPorts.push(bedrockPort)
+        await setGeyserPort(tmp, bedrockPort)
+      }
       await rewriteSourcePaths(tmp, s.dir, plan.destination, scan.files)
       checkAbort()
       await placeCopy(tmp, plan.destination)
@@ -1191,7 +1304,9 @@ export class CraftCore {
       if ((err as Error).name !== 'AbortError') this.opts.logger?.error(`Clone of ${s.config.name} failed`, err)
       throw err
     } finally {
-      if (savingOff && s.isRunning()) await s.query('save-on').catch(() => null)
+      // a stopped server starts with autosave on anyway; a running one is asked (and warned about) here
+      if (savingOff && s.isRunning()) await this.restoreCloneAutosave(id).catch(() => false)
+      for (const port of reservedPorts) this.cloneReservedPorts.delete(port)
       this.cloneJobs.delete(taskId)
       this.cloneSources.delete(id)
       this.cloneLocked.delete(id)

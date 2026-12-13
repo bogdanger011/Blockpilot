@@ -408,6 +408,37 @@ describe('rollback and recovery', () => {
     expect(existsSync(join(st.dir, '.blockpilot-update', 'journal.json'))).toBe(false)
   })
 
+  it('journal write failure aborts the update before replacing the live server jar', async () => {
+    const st = await paperSetup()
+    await st.uc.check(st.s)
+    mkdirSync(join(st.dir, '.blockpilot-update', 'journal.json'), { recursive: true })
+    await expect(st.uc.apply(st.s, ['core'], st.host)).rejects.toThrow()
+    expect(existsSync(join(st.dir, 'paper-1.21.4-118.jar'))).toBe(true)
+    expect(existsSync(join(st.dir, 'paper-1.21.4-121.jar'))).toBe(false)
+  })
+
+  it('corrupt recovery journal fails closed instead of being treated as no recovery work', async () => {
+    const st = await paperSetup()
+    mkdirSync(join(st.dir, '.blockpilot-update'), { recursive: true })
+    writeFileSync(join(st.dir, '.blockpilot-update', 'journal.json'), '{broken')
+    await expect(st.uc.recover(st.dir, async () => undefined)).rejects.toThrow(/повреждён/)
+  })
+
+  it('two simultaneous rollbacks of one server: exactly one acquires the lock', async () => {
+    const st = await paperSetup()
+    await st.uc.check(st.s)
+    const entry = await st.uc.apply(st.s, ['core'], st.host)
+    st.s.running = true
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const host = { ...st.host, stop: async () => { await gate; await st.host.stop() } }
+    const first = st.uc.rollback(st.s, entry.id, host)
+    await Promise.resolve()
+    await expect(st.uc.rollback(st.s, entry.id, st.host)).rejects.toThrow(/уже идёт/)
+    release()
+    await first
+  })
+
   it('nothing to recover after a finished update', async () => {
     const st = await paperSetup()
     await st.uc.check(st.s)
