@@ -10,6 +10,7 @@ import type { AreaPreview, AreaSpec, AreaUndo, BackupInfo } from '@shared/types'
 import { MAX_AREA_CHUNKS } from '@shared/types'
 import { chunkIndex, emptyRegion, isExternal, readRegion, regionCount, writeRegion, type Region } from './RegionFile'
 import { openZip, type ZipReader } from './zip'
+import { dimensionDir } from './worldLayout'
 import { t } from '@shared/i18n'
 
 const LAYERS = ['region', 'entities', 'poi'] as const
@@ -76,16 +77,11 @@ export class AreaRollback {
     return b
   }
 
-  /** Dimension folder relative to the server folder: vanilla keeps the Nether in world/DIM-1, Paper in world_nether/DIM-1. */
+  /** Dimension folder relative to the server folder (26.x dimensions/minecraft/…, world/DIM-1, or Paper's world_nether/DIM-1). */
   private async dimRel(dim: AreaSpec['dimension']): Promise<string> {
-    const level = await this.d.levelDir()
-    if (dim === 'overworld') return toRel(this.d.serverDir, level)
-    const sub = dim === 'nether' ? 'DIM-1' : 'DIM1'
-    const vanilla = join(level, sub)
-    const paper = join(`${level}${dim === 'nether' ? '_nether' : '_the_end'}`, sub)
-    if (existsSync(join(vanilla, 'region'))) return toRel(this.d.serverDir, vanilla)
-    if (existsSync(join(paper, 'region'))) return toRel(this.d.serverDir, paper)
-    throw new Error(dim === 'nether' ? t("Незер в этом мире ещё не создан") : t("Энд в этом мире ещё не создан"))
+    const found = dimensionDir(await this.d.levelDir(), dim)
+    if (found && existsSync(join(found, 'region'))) return toRel(this.d.serverDir, found)
+    throw new Error(dim === 'overworld' ? t("В мире ещё нет сгенерированных чанков") : dim === 'nether' ? t("Незер в этом мире ещё не создан") : t("Энд в этом мире ещё не создан"))
   }
 
   private async readZipRegion(zip: ZipReader, rel: string): Promise<Region | null> {

@@ -94,7 +94,6 @@ export const EN: Record<string, string> = {
   "Не удалось открыть порт на роутере: {0}": "Could not open the port on the router: {0}",
   "Не удалось узнать внешний IP (нет интернета?)": "Could not determine the external IP (no internet?)",
   "Сервер не запущен — проверять нечего": "The server is not running — nothing to check",
-  "Файл playerdata не найден — игрок ещё не заходил или мир не сохранён.": "The playerdata file was not found — the player has not joined yet or the world has not been saved.",
   "RCON: таймаут подключения": "RCON: connection timeout",
   "RCON: таймаут авторизации": "RCON: authentication timeout",
   "RCON не подключён": "RCON is not connected",
@@ -2486,4 +2485,6 @@ export const EN: Record<string, string> = {
   "Компьютер": "Computer",
   "Диск": "Disk",
   "свободно": "free",
+  "Файл игрока не найден — игрок ещё не заходил или мир не сохранён.": "Player file not found — the player has not joined yet or the world was not saved.",
+  "В мире ещё нет сгенерированных чанков": "The world has no generated chunks yet",
 }
