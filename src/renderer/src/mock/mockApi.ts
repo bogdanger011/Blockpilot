@@ -46,6 +46,7 @@ const now = () => Date.now()
 
 function cfg(id: string, name: string, type: ServerConfig['type'], version: string, icon: ServerConfig['icon'], ram: number): ServerConfig {
   return {
+    hardcoreRun: demoFlag('hcwipe') ? { wipe: true, run: 3, startedAt: now() - 3 * 86400_000, deaths: [{ name: 'StevePro', at: now(), message: 'StevePro was blown up by Creeper' }] } : undefined,
     id,
     name,
     directory: `C:\\Servers\\${name.replace(/\s*[—–]\s*/g, '-').replace(/\s+/g, '-')}`,
@@ -78,7 +79,8 @@ function state(id: string, status: ServerRuntimeState['status'], players: number
     startedAt: status === 'online' || status === 'starting' ? now() - uptimeMs : undefined,
     onlineAt: status === 'online' ? now() - uptimeMs + 20000 : undefined,
     // #cantjoin = a friend on TLauncher was just turned away
-    failedLogin: status === 'online' && demoFlag('cantjoin') ? { name: 'Alex_2', reason: 'auth', at: now() } : undefined
+    failedLogin: status === 'online' && demoFlag('cantjoin') ? { name: 'Alex_2', reason: 'auth', at: now() } : undefined,
+    hardcoreWipeAt: status === 'online' && demoFlag('hcwipe') ? now() + 45_000 : undefined
   }
 }
 
@@ -273,7 +275,8 @@ const properties: Record<string, string> = {
   'max-players': '20',
   difficulty: 'normal',
   gamemode: 'survival',
-  hardcore: 'false',
+  // #hcwipe = a hardcore run where everyone just died
+  hardcore: demoFlag('hcwipe') ? 'true' : 'false',
   pvp: 'true',
   'white-list': 'true',
   'online-mode': 'true',
@@ -1034,7 +1037,9 @@ export function createMockApi(): CraftApi {
       gamerules: async (_id, names) => names.map((n) => ({ name: n, value: /_/.test(n) ? null : n === 'playersSleepingPercentage' ? '100' : ['pvp', 'fallDamage', 'doDaylightCycle', 'doWeatherCycle', 'doMobSpawning', 'naturalRegeneration', 'announceAdvancements', 'showDeathMessages', 'mobGriefing', 'doFireTick', 'doInsomnia'].includes(n) ? 'true' : 'false' })),
       setGamerule: async (_id, name, value) => ({ ok: true, via: 'rcon', output: `Gamerule ${name} is now set to: ${value}` }),
       setServerIcon: async () => undefined,
-      setHardcore: async () => undefined
+      setHardcore: async () => undefined,
+      setHardcoreWipe: async () => undefined,
+      cancelHardcoreWipe: async () => true
     },
     mods: {
       list: async (id) => mods[id] ?? [],

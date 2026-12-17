@@ -85,6 +85,7 @@ import { FileManager } from './core/FileManager'
 import { GeoIpService } from './core/GeoIp'
 import { readPropertiesFile, writePropertiesFile } from './core/ConfigParser'
 import { readNbtTree, writeNbtTree } from './core/NbtTree'
+import { WIPE_COUNTDOWN_MS, everyoneDead, isDead, moveToGraveyard, newRun, offlineDead, participants, pruneGraveyard, runSummary } from './core/HardcoreRun'
 import { installServerSoftware, writeEula } from './core/ServerCatalog'
 import { downloadModpack, inspectMrpack, installMrpack } from './core/Modpack'
 import { env } from './core/env'
@@ -323,6 +324,7 @@ export class CraftCore {
             await this.startServer(id, { skipModCheck: true })
           }),
         bridgeAllowed: () => plusActive(this.opts.license?.()),
+        cancelWipe: async (id) => this.cancelHardcoreWipe(id),
         audit: (e) => this.audit?.add({ ...e, source: 'telegram', category: e.category ?? 'server' }),
         chatToGame: async (from, text) => {
           const clean = text.replace(/[\u0000-\u001f\u007f\u00a7]/g, ' ').trim().slice(0, 256)
@@ -493,6 +495,15 @@ export class CraftCore {
     s.on('state', () => {
       if (s.state.status === 'starting') this.oom.delete(s.id)
       if (!s.isRunning()) this.javaMem.delete(s.id)
+    })
+    // hardcore runs: a death is a hint to check whether everyone is dead; a leave can complete it too
+    s.on('log-event', (ev: LogEvent) => {
+      if (ev.kind === 'death') void this.onHardcoreDeath(s.id, ev.name, ev.message)
+      else if (ev.kind === 'leave') this.scheduleHardcoreCheck(s.id)
+    })
+    // the server stopped or crashed during the countdown: nothing is wiped (fail safe)
+    s.on('state', () => {
+      if (s.state.status !== 'online' && this.wipeTimers.has(s.id)) this.cancelHardcoreWipe(s.id)
     })
     // chat bridge: game chat to the linked Telegram chat (the service checks the subscription and the switch)
     s.on('log-event', (ev: LogEvent) => {
@@ -1763,6 +1774,116 @@ export class CraftCore {
     this.emitServers()
   }
 
+  // ---- hardcore runs: everyone dead → 60 s to cancel → the world goes to the graveyard, a new one starts ----
+
+  private wipeTimers = new Map<string, NodeJS.Timeout[]>()
+  private checkTimers = new Map<string, NodeJS.Timeout>()
+
+  /** Turns "wipe the world when everyone has died" on or off; a new run starts counting now. */
+  async setHardcoreWipe(id: string, on: boolean): Promise<void> {
+    const s = this.server(id)
+    if (on && (await readPropertiesFile(join(s.dir, 'server.properties'))).hardcore !== 'true') throw new Error(tr(tr("Сначала включите хардкор")))
+    const prev = s.config.hardcoreRun
+    await this.updateServer(id, { hardcoreRun: on && !prev?.wipe ? { ...newRun(prev, true), startedAt: Date.now(), deaths: [] } : newRun(prev, on) })
+    if (!on) this.cancelHardcoreWipe(id, true)
+  }
+
+  private async onHardcoreDeath(id: string, name: string, message: string): Promise<void> {
+    const s = this.processes.all().find((x) => x.id === id)
+    const run = s?.config.hardcoreRun
+    if (!s || !run?.wipe || !this.tracker(id).isOnline(name)) return
+    await this.updateServer(id, { hardcoreRun: { ...run, deaths: [...run.deaths, { name, at: Date.now(), message }].slice(-200) } }).catch(() => undefined)
+    this.scheduleHardcoreCheck(id)
+  }
+
+  /** The player list polls every 5 s: check a little later, when the dead player's state has arrived. */
+  private scheduleHardcoreCheck(id: string): void {
+    if (!this.processes.all().find((x) => x.id === id)?.config.hardcoreRun?.wipe) return
+    clearTimeout(this.checkTimers.get(id))
+    this.checkTimers.set(id, setTimeout(() => void this.checkHardcoreRun(id).catch(() => undefined), 7000))
+  }
+
+  async checkHardcoreRun(id: string): Promise<boolean> {
+    const s = this.server(id)
+    const run = s.config.hardcoreRun
+    if (!run?.wipe || s.state.status !== 'online' || this.wipeTimers.has(id)) return false
+    const props = await readPropertiesFile(join(s.dir, 'server.properties'))
+    if (props.hardcore !== 'true') return false
+    const world = join(s.dir, props['level-name'] || 'world')
+    const states: { name: string; dead: boolean }[] = []
+    for (const p of participants(await this.tracker(id).list(), run)) {
+      // offline and no file (never really played here): not a participant
+      const dead = p.online ? isDead(p) : p.uuid ? await offlineDead(world, p.uuid).catch(() => null) : null
+      if (dead !== null) states.push({ name: p.name, dead })
+    }
+    if (!everyoneDead(states, run)) return false
+    this.startWipeCountdown(id)
+    return true
+  }
+
+  private say(id: string, text: string, color = 'red'): void {
+    void this.server(id).exec(`tellraw @a ${JSON.stringify({ text, color })}`, 'rcon').catch(() => undefined)
+  }
+
+  private startWipeCountdown(id: string): void {
+    const s = this.server(id)
+    const endsAt = Date.now() + WIPE_COUNTDOWN_MS
+    s.setState({ hardcoreWipeAt: endsAt })
+    s.systemLine(tr("Хардкор: все погибли. Мир будет удалён через 60 с — отменить можно в BlockPilot или в Telegram"))
+    this.say(id, tr("☠ Все погибли. Мир будет удалён через 60 секунд."))
+    void this.telegram.alert(tr("☠ <b>{0}</b>: все погибли. Через минуту мир уйдёт на кладбище и начнётся новый забег.", escapeHtml(s.config.name)), [[{ text: tr("✋ Отменить удаление"), callback_data: `hcwipe:${id}` }]])
+    this.wipeTimers.set(id, [
+      setTimeout(() => this.say(id, tr("☠ Мир будет удалён через 30 секунд.")), WIPE_COUNTDOWN_MS - 30_000),
+      setTimeout(() => this.say(id, tr("☠ Мир будет удалён через 10 секунд.")), WIPE_COUNTDOWN_MS - 10_000),
+      setTimeout(() => void this.wipeHardcoreWorld(id).catch((e) => s.systemLine(tr("Не удалось удалить мир: {0}", (e as Error).message))), WIPE_COUNTDOWN_MS)
+    ])
+  }
+
+  /** Calls off the countdown; false when there was none. */
+  cancelHardcoreWipe(id: string, silent = false): boolean {
+    const timers = this.wipeTimers.get(id)
+    if (!timers) return false
+    for (const tm of timers) clearTimeout(tm)
+    this.wipeTimers.delete(id)
+    const s = this.server(id)
+    s.setState({ hardcoreWipeAt: undefined })
+    if (!silent) {
+      s.systemLine(tr("Хардкор: удаление мира отменено"))
+      this.say(id, tr("Удаление мира отменено."), 'green')
+    }
+    return true
+  }
+
+  /** The end of a run: summary, stop, world to the graveyard, backups deleted, a new seed, start. */
+  private async wipeHardcoreWorld(id: string): Promise<void> {
+    const s = this.server(id)
+    this.wipeTimers.delete(id)
+    const run = s.config.hardcoreRun
+    if (!run) return
+    const summary = runSummary(run)
+    this.say(id, '☠ ' + summary, 'gold')
+    await this.planned(id, async () => {
+      if (s.isRunning()) {
+        await this.stopServer(id)
+        await s.waitForExit()
+      }
+      s.setState({ hardcoreWipeAt: undefined })
+      const propsFile = join(s.dir, 'server.properties')
+      const props = await readPropertiesFile(propsFile)
+      const graveyard = join(this.opts.dataDir, 'hardcore-graveyard', id)
+      const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')
+      await moveToGraveyard(s.dir, props['level-name'] || 'world', graveyard, `run-${run.run}-${stamp}`)
+      await pruneGraveyard(graveyard)
+      // a true run leaves nothing to restore
+      for (const b of await this.backups.list(id).catch(() => [])) await this.backups.remove(id, b.id).catch(() => undefined)
+      await writePropertiesFile(propsFile, { 'level-seed': '', hardcore: 'true', difficulty: 'hard' })
+      await this.updateServer(id, { hardcoreRun: { wipe: true, run: run.run + 1, startedAt: Date.now(), deaths: [] } })
+      s.systemLine(tr("Хардкор: {0} Мир перенесён на кладбище, начинается забег №{1}", summary, run.run + 1))
+      await this.startServer(id, { skipModCheck: true })
+    })
+    void this.telegram.alert(tr("☠ <b>{0}</b>: {1}\n\n🌱 Новый мир создан, начался забег №{2}.", escapeHtml(s.config.name), escapeHtml(summary), run.run + 1))
+  }
+
   /**
    * Hardcore: one life, then spectator. server.properties says it for a new world; an existing world keeps
    * the flag in level.dat, so both are set. A running server would save its own level.dat over the change,
@@ -1782,6 +1903,7 @@ export class CraftCore {
       await writePropertiesFile(propsFile, { hardcore: String(on), ...(on ? { difficulty: 'hard' } : {}) })
       const levelDat = join(s.dir, props['level-name'] || 'world', 'level.dat')
       if (existsSync(levelDat)) await setLevelHardcore(levelDat, on)
+      if (!on && s.config.hardcoreRun?.wipe) await this.updateServer(id, { hardcoreRun: { ...s.config.hardcoreRun, wipe: false } })
     } finally {
       if (was) await this.startServer(id, { skipModCheck: true })
     }

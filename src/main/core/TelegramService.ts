@@ -26,6 +26,8 @@ export interface TelegramHost {
   chatToGame?(from: string, text: string): Promise<number>
   /** The chat bridge is paid (BlockPilot+): checked on every message. */
   bridgeAllowed?(): boolean
+  /** Calls off a pending hardcore world wipe (the cancel button under the warning); false if none was pending. */
+  cancelWipe?(id: string): Promise<boolean>
   /** The journal: commands run from Telegram and refused attempts. */
   audit?(e: { action: string; serverId?: string; ok: boolean; error?: string; detail?: string; category?: 'security' }): void
 }
@@ -191,6 +193,16 @@ export class TelegramService {
     }
   }
 
+  /** An important message sent whatever the notification switches say (e.g. a world about to be wiped), with buttons. */
+  async alert(text: string, keyboard?: { text: string; callback_data: string }[][]): Promise<void> {
+    if (this.data.chatId === undefined) return
+    try {
+      await this.reply(this.data.chatId, text, keyboard)
+    } catch (e) {
+      this.error = (e as Error).message
+    }
+  }
+
   async notify(text: string, kind: keyof TelegramEvents): Promise<void> {
     if (this.data.chatId === undefined || !this.data.events[kind]) return
     try {
@@ -312,12 +324,17 @@ export class TelegramService {
     const ok = this.allowed(chatId, q?.from)
     if (typeof q?.id === 'string')
       await this.call('answerCallbackQuery', ok ? { callback_query_id: q.id } : { callback_query_id: q.id, text: t("Нет прав: управлять может только тот, кто привязал чат"), show_alert: true }).catch(() => undefined)
-    if (!ok && typeof q?.data === 'string' && /^(run|stop|restart):/.test(q.data))
+    if (!ok && typeof q?.data === 'string' && /^(run|stop|restart|hcwipe):/.test(q.data))
       this.host.audit?.({ action: 'telegram.denied', category: 'security', ok: false, error: 'button pressed by someone else', detail: `button=${q.data.split(':')[0]} from=${typeof q?.from?.id === 'number' ? q.from.id : '?'}` })
     if (!ok || chatId === undefined) return
     const m = /^(run|stop|restart):([\w-]{1,36})$/.exec(typeof q.data === 'string' ? q.data : '')
+    const wipe = /^hcwipe:([\w-]{1,36})$/.exec(typeof q.data === 'string' ? q.data : '')
     if (m) await this.act(chatId, m[1] as 'run' | 'stop' | 'restart', m[2])
-    else if (q.data === 'status') await this.sendStatus(chatId)
+    else if (wipe && this.host.cancelWipe) {
+      const done = await this.host.cancelWipe(wipe[1])
+      this.host.audit?.({ action: 'telegram.hardcore-cancel', serverId: wipe[1], ok: done })
+      await this.reply(chatId, done ? t("✋ Удаление мира отменено") : t("Удалять уже нечего: отсчёт закончился или был отменён"))
+    } else if (q.data === 'status') await this.sendStatus(chatId)
   }
 
   private find(arg: string): { id: string; name: string } | undefined {

@@ -7,6 +7,7 @@ import { run, useApp } from '../store'
 import { Avatar } from '../components/Avatar'
 import { Badge, Button, Card, IconButton, Input, Select, Toggle } from '../components/ui'
 import { doAction } from '../players/PlayerActionDialog'
+import { formatDateTime } from '../lib/format'
 import { t } from '@shared/i18n'
 
 /**
@@ -83,6 +84,7 @@ export function AdminTab({ serverId }: { serverId: string }) {
           <div className="space-y-3 p-4">
             <ServerPicture serverId={serverId} />
             <HardcoreSwitch serverId={serverId} props={props} onChanged={setProps} />
+            {props?.hardcore === 'true' && <HardcoreRunSwitch serverId={serverId} />}
             <div>
               <div className="mb-1.5 text-[11.5px] text-ink-3">{t("Время")}</div>
               <div className="grid grid-cols-4 gap-1.5">
@@ -436,6 +438,38 @@ function HardcoreSwitch({ serverId, props, onChanged }: { serverId: string; prop
           } finally {
             setBusy(false)
           }
+        }}
+      />
+    </label>
+  )
+}
+
+/** Hardcore runs: wipe the world when everyone has died. Only offered while hardcore is on. */
+function HardcoreRunSwitch({ serverId }: { serverId: string }) {
+  const hrun = useApp((s) => s.servers.find((x) => x.config.id === serverId)?.config.hardcoreRun)
+  const on = !!hrun?.wipe
+  return (
+    <label className="ml-[52px] flex items-center gap-3">
+      <div className="min-w-0 flex-1">
+        <div className="text-[12.5px]">{t("Удалять мир, когда все погибли")}</div>
+        <div className="text-[11px] text-ink-3">
+          {on && hrun ? t("Забег №{0} · с {1} · смертей: {2}", hrun.run, formatDateTime(hrun.startedAt).split(',')[0], hrun.deaths.length) : t("И начинать новый забег")}
+        </div>
+      </div>
+      <Toggle
+        checked={on}
+        onChange={async (next) => {
+          if (next) {
+            const ok = await useApp.getState().confirm({
+              title: t("Удалять мир, когда все погибли?"),
+              message: t(
+                "Когда погибнут все, кто играл в этом мире за последние 7 дней, начнётся отсчёт 60 секунд: отменить удаление можно здесь или в Telegram. Потом мир уйдёт на кладбище (хранятся 3 последних мира), все бэкапы сервера удалятся, а сервер запустится с новым миром."
+              ),
+              confirmLabel: t("Включить")
+            })
+            if (!ok.ok) return
+          }
+          await run(() => api.admin.setHardcoreWipe(serverId, next), next ? t("Забег начался: удачи") : t("Мир больше не удаляется"))
         }}
       />
     </label>

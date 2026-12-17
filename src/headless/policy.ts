@@ -225,7 +225,10 @@ export const RULES: Rules = {
     gamerules: S('server.view'),
     setGamerule: SW('server.configure'),
     setServerIcon: SW('server.configure'),
-    setHardcore: SW('server.configure', { lock: 'world' })
+    setHardcore: SW('server.configure', { lock: 'world' }),
+    setHardcoreWipe: SW('server.configure'),
+    // stopping a wipe is always allowed to whoever may run the server: it only keeps the world
+    cancelHardcoreWipe: SW('server.control')
   },
   mods: {
     list: S('mods.view'),

@@ -231,6 +231,10 @@ export interface InvokeApi {
     setServerIcon(id: string, pngBase64: string | null): Promise<void>
     /** Hardcore on/off: server.properties and the world's level.dat. A running server is stopped and started again. */
     setHardcore(id: string, on: boolean): Promise<void>
+    /** Hardcore runs: wipe the world when everyone has died (needs hardcore on). */
+    setHardcoreWipe(id: string, on: boolean): Promise<void>
+    /** Calls off a pending wipe; false when there was none. */
+    cancelHardcoreWipe(id: string): Promise<boolean>
   }
   mods: {
     list(id: string): Promise<ModInfo[]>
@@ -453,7 +457,7 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
   tools: ['status', 'install', 'sparkProfile', 'chunky', 'acceptBluemap', 'resetDimension'],
   telegram: ['status', 'setToken', 'clear', 'link', 'setEvents', 'setBridge', 'test'],
   network: ['tunnelStatus', 'tunnelStart', 'tunnelUnlink', 'tunnelStop', 'setTunnelAddress', 'addresses', 'diagnose', 'openPort', 'closePort', 'checkExternal', 'allowFirewall', 'unblockJava', 'setAutoOpen', 'bedrockStatus', 'installBedrock'],
-  admin: ['lists', 'gamerules', 'setGamerule', 'setServerIcon', 'setHardcore'],
+  admin: ['lists', 'gamerules', 'setGamerule', 'setServerIcon', 'setHardcore', 'setHardcoreWipe', 'cancelHardcoreWipe'],
   mods: [
     'list',
     'setEnabled',

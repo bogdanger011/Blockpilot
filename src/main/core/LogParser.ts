@@ -23,6 +23,8 @@ export type LogEvent =
   | { kind: 'java-mismatch'; required: number }
   /** Someone was turned away at login: no licence (TLauncher…), not on the whitelist, or another game version. */
   | { kind: 'login-failed'; name?: string; reason: FailedLoginReason; need?: string }
+  /** A vanilla death message ("Steve was slain by Zombie"). Only a hint: hardcore checks the player's real state. */
+  | { kind: 'death'; name: string; message: string }
 
 // eslint-disable-next-line no-control-regex
 const ANSI_RE = /\u001b\[[0-9;?]*[A-Za-z]/g
@@ -79,6 +81,10 @@ export function parseAddress(raw: string): string {
   else if (colons > 1 && /:\d+$/.test(a) && a.includes('.')) a = a.slice(0, a.lastIndexOf(':'))
   return a.replace(/%.*$/, '')
 }
+
+/** The verbs of vanilla death messages (en_us "death.*"); "was …" covers most of them. */
+const DEATH_RE =
+  /^([A-Za-z0-9_]{1,32}) (?:was |died|drowned|blew up|fell |hit the ground|burned to death|went up in flames|went off with a bang|tried to swim in lava|starved to death|suffocated|withered away|froze to death|experienced kinetic energy|discovered the floor was lava|walked into|didn't want to live|left the confines|is no more)/
 
 const LOGIN_FAILED_RE =
   /^(?!(?:\[Not Secure\] )?<)(?:Disconnecting )?(.*?)(?::| lost connection:) (Failed to verify username|You are not white-?listed on this server|Outdated client|Outdated server|Incompatible client)(.*)$/i
@@ -156,7 +162,9 @@ const PATTERNS: [RegExp, (m: RegExpExecArray) => LogEvent | null][] = [
   ],
   // Forge ≤1.16 on Java 9+
   [/AppClassLoader cannot be cast to (?:class )?java\.net\.URLClassLoader/, () => ({ kind: 'java-mismatch', required: 8 })],
-  [/(?:requires|needs) (?:at least |running the server with )?Java (\d{1,2})\b/i, (m) => ({ kind: 'java-mismatch', required: Number(m[1]) })]
+  [/(?:requires|needs) (?:at least |running the server with )?Java (\d{1,2})\b/i, (m) => ({ kind: 'java-mismatch', required: Number(m[1]) })],
+  // last: every other line that starts with a nick is matched above (joined, left, lost connection, issued…)
+  [DEATH_RE, (m) => ({ kind: 'death', name: m[1], message: m.input.slice(0, 200) })]
 ]
 
 export function parseEvent(line: string): LogEvent | null {
