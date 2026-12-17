@@ -136,6 +136,18 @@ const SHORT = str({ max: 200 })
 const SECRET = str({ min: 1, max: 1024 })
 const VERSION = str({ max: 100 })
 const PROJECT = str({ min: 1, max: 128, pattern: /^[\w./-]+$/ })
+const AUDIT_FILTER = obj(
+  {
+    serverId: opt(ID),
+    category: opt(oneOf('server', 'files', 'mods', 'backups', 'players', 'security', 'integrations', 'settings', 'world', 'system')),
+    result: opt(oneOf('ok', 'failed', 'warning')),
+    source: opt(oneOf('local', 'web', 'telegram', 'system')),
+    q: opt(str({ max: 200 })),
+    from: opt(num(0, 1e14, true)),
+    to: opt(num(0, 1e14, true))
+  },
+  { unknown: 'drop', partial: true }
+)
 const COORD = num(-30_000_000, 30_000_000, true)
 const AREA = obj({ dimension: oneOf('overworld', 'nether', 'end'), x1: COORD, z1: COORD, x2: COORD, z2: COORD })
 const PLAYER = str({ min: 1, max: 40, pattern: /^[A-Za-z0-9_.*-]+$/ })
@@ -267,7 +279,8 @@ export const SCHEMAS: Schemas = {
           confirmOnQuit: bool,
           afkMinutes: num(0, 1440),
           backupMirror: opt(str({ max: 4096 })),
-          language: oneOf('auto', 'ru', 'en')
+          language: oneOf('auto', 'ru', 'en'),
+          protection: opt(obj({ enabled: bool, ramWarnPercent: num(50, 99, true), diskWarnGB: num(1, 10_000), javaWarnPercent: num(50, 100, true) }))
         },
         { unknown: 'drop', partial: true }
       )
@@ -284,7 +297,8 @@ export const SCHEMAS: Schemas = {
     installUpdate: [],
     minimize: [],
     toggleMaximize: [],
-    close: []
+    close: [],
+    protection: []
   },
   java: {
     detect: [],
@@ -470,6 +484,11 @@ export const SCHEMAS: Schemas = {
     openPanel: [opt(SECRET)],
     check: [opt(SECRET)],
     forget: []
+  },
+  journal: {
+    list: [opt(AUDIT_FILTER), opt(num(1, 5000, true))],
+    clear: [num(0, 3650, true)],
+    export: [oneOf('json', 'csv'), opt(AUDIT_FILTER)]
   },
   access: {
     me: [],

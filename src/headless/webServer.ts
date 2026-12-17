@@ -19,7 +19,7 @@ import { pipeline } from 'node:stream/promises'
 import { API_METHODS, type ApiImpl, type Namespace } from '@shared/api'
 import type { Host, FileFilter } from '../main/host'
 import { AuthError, type Auth } from './auth'
-import { AuditLog } from './audit'
+import { AuditLog, auditDetail } from './audit'
 import { callContext } from './accessApi'
 import { Forbidden, authorize, filterEvent, filterResult, type PolicyCtx, type PolicyUser } from './policy'
 import { can, type Permission } from '@shared/access'
@@ -313,18 +313,6 @@ function headers(res: ServerResponse): void {
 }
 
 /** A short, secret-free note for the journal (never the arguments themselves: they can hold passwords or tokens). */
-function auditDetail(ns: string, method: string, args: unknown[]): string | undefined {
-  if (ns === 'access' && method === 'invite') return `role=${(args[0] as { role?: string } | undefined)?.role}`
-  if (ns === 'access' && method === 'updateUser') {
-    const p = (args[1] ?? {}) as Record<string, unknown>
-    return `user=${String(args[0])} ${Object.keys(p).filter((k) => k !== 'displayName').map((k) => `${k}=${JSON.stringify(p[k])}`).join(' ')}`.slice(0, 200)
-  }
-  if (ns === 'access' && (method === 'removeUser' || method === 'endUserSessions' || method === 'revokeInvite' || method === 'endSession')) return `target=${String(args[0])}`
-  if (ns === 'backups' && method === 'restore') return `backup=${String(args[1])}`
-  if (ns === 'servers' && method === 'sendCommand') return `command=${String(args[1] ?? '').split(/\s+/)[0].slice(0, 30)}`
-  return undefined
-}
-
 function json(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
   res.end(JSON.stringify(body))

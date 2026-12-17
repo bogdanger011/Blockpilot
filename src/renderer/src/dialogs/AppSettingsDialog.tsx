@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ClipboardCopy, Download, FolderOpen, Languages, RefreshCw, ScrollText, Send, Settings, Star, Users } from 'lucide-react'
-import type { AppSettings } from '@shared/types'
+import { DEFAULT_PROTECTION, type AppSettings, type ProtectionSettings } from '@shared/types'
 import { api } from '../api'
 import { run, useApp } from '../store'
 import { copyText } from '../lib/storage'
@@ -10,6 +10,7 @@ import { getLanguage, t } from '@shared/i18n'
 import { TelegramSection } from './TelegramSection'
 import { AppearanceSection } from './AppearanceSection'
 import { CurseForgeSection } from './CurseForgeSection'
+import { AuditDialog } from './AuditDialog'
 import { checkForUpdates, downloadUpdateManually, installUpdate } from '../updates'
 
 const UPDATE_TEXT: Record<string, string> = {
@@ -84,6 +85,7 @@ export function AppSettingsDialog() {
   const toast = useApp((s) => s.toast)
   const me = useApp((s) => s.me)
   const [s, setS] = useState<AppSettings | null>(null)
+  const [journal, setJournal] = useState(false)
   const [initialLang, setInitialLang] = useState<AppSettings['language']>('auto')
   useEffect(() => {
     void api.app.getSettings().then((v) => {
@@ -182,6 +184,17 @@ export function AppSettingsDialog() {
             <Input value={s.afkMinutes} onChange={(e) => setS({ ...s, afkMinutes: Number(e.target.value) || 0 })} />
           </Field>
         </div>
+        <ProtectionSettingsBlock value={s.protection} onChange={(protection) => setS({ ...s, protection })} />
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-line-soft bg-card p-3">
+          <span>
+            {t("Журнал действий")}
+            <span className="block text-[11px] text-ink-3">{t("Запуски, бэкапы, изменения файлов и настроек, команды из Telegram и панели 24/7, сбои")}</span>
+          </span>
+          <Button size="sm" icon={<ScrollText className="size-3.5" />} onClick={() => setJournal(true)}>
+            {t("Открыть")}
+          </Button>
+        </div>
+        {journal && <AuditDialog onClose={() => setJournal(false)} />}
         <div className="space-y-2.5 rounded-xl border border-line-soft bg-card p-3">
           <label className="flex items-center justify-between gap-3">
             <span>
@@ -270,5 +283,38 @@ export function AppSettingsDialog() {
         </div>
       </div>
     </Modal>
+  )
+}
+
+/** Resource protection thresholds: a switch and three numbers, nothing more. */
+function ProtectionSettingsBlock({ value, onChange }: { value?: ProtectionSettings; onChange: (v: ProtectionSettings) => void }) {
+  const p = { ...DEFAULT_PROTECTION, ...(value ?? {}) }
+  const num = (k: 'ramWarnPercent' | 'diskWarnGB' | 'javaWarnPercent', v: string, min: number, max: number) => {
+    const n = Number(v)
+    if (Number.isFinite(n)) onChange({ ...p, [k]: Math.min(max, Math.max(min, Math.round(n))) })
+  }
+  return (
+    <div className="space-y-2.5 rounded-xl border border-line-soft bg-card p-3">
+      <label className="flex items-center justify-between gap-3">
+        <span>
+          {t("Защита ресурсов")}
+          <span className="block text-[11px] text-ink-3">{t("Следит за памятью компьютера, местом на дисках с серверами и бэкапами и памятью Java. Только предупреждает — серверы не останавливает.")}</span>
+        </span>
+        <Toggle checked={p.enabled} onChange={(v) => onChange({ ...p, enabled: v })} />
+      </label>
+      {p.enabled && (
+        <div className="grid grid-cols-3 gap-3">
+          <Field label={t("RAM компьютера, %")} hint={t("Предупреждать, когда занято столько")}>
+            <Input value={p.ramWarnPercent} onChange={(e) => num('ramWarnPercent', e.target.value, 50, 99)} />
+          </Field>
+          <Field label={t("Свободно на диске, ГБ")} hint={t("Предупреждать, когда меньше")}>
+            <Input value={p.diskWarnGB} onChange={(e) => num('diskWarnGB', e.target.value, 1, 10000)} />
+          </Field>
+          <Field label={t("Память Java, %")} hint={t("От лимита сервера")}>
+            <Input value={p.javaWarnPercent} onChange={(e) => num('javaWarnPercent', e.target.value, 50, 100)} />
+          </Field>
+        </div>
+      )}
+    </div>
   )
 }

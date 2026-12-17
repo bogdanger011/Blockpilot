@@ -26,6 +26,8 @@ export interface TelegramHost {
   chatToGame?(from: string, text: string): Promise<number>
   /** The chat bridge is paid (BlockPilot+): checked on every message. */
   bridgeAllowed?(): boolean
+  /** The journal: commands run from Telegram and refused attempts. */
+  audit?(e: { action: string; serverId?: string; ok: boolean; error?: string; detail?: string; category?: 'security' }): void
 }
 
 interface Stored {
@@ -287,7 +289,10 @@ export class TelegramService {
     }
     if (!this.allowed(chatId, m.from)) {
       // the linked chat can be a group: its other members see notifications but cannot control servers
-      if (text.startsWith('/')) await this.reply(chatId, t("Управлять серверами может только тот, кто привязал этот чат в BlockPilot."))
+      if (text.startsWith('/')) {
+        this.host.audit?.({ action: 'telegram.denied', category: 'security', ok: false, error: 'not the owner of the linked chat', detail: `command=${text.split(/\s+/)[0].slice(0, 30)} from=${m.from?.id ?? '?'}` })
+        await this.reply(chatId, t("Управлять серверами может только тот, кто привязал этот чат в BlockPilot."))
+      }
       return
     }
     const [cmdRaw, ...rest] = text.split(/\s+/)
@@ -307,6 +312,8 @@ export class TelegramService {
     const ok = this.allowed(chatId, q?.from)
     if (typeof q?.id === 'string')
       await this.call('answerCallbackQuery', ok ? { callback_query_id: q.id } : { callback_query_id: q.id, text: t("Нет прав: управлять может только тот, кто привязал чат"), show_alert: true }).catch(() => undefined)
+    if (!ok && typeof q?.data === 'string' && /^(run|stop|restart):/.test(q.data))
+      this.host.audit?.({ action: 'telegram.denied', category: 'security', ok: false, error: 'button pressed by someone else', detail: `button=${q.data.split(':')[0]} from=${typeof q?.from?.id === 'number' ? q.from.id : '?'}` })
     if (!ok || chatId === undefined) return
     const m = /^(run|stop|restart):([\w-]{1,36})$/.exec(typeof q.data === 'string' ? q.data : '')
     if (m) await this.act(chatId, m[1] as 'run' | 'stop' | 'restart', m[2])
@@ -329,8 +336,10 @@ export class TelegramService {
       if (action === 'run') await this.host.start(s.id)
       else if (action === 'stop') await this.host.stop(s.id)
       else await this.host.restart(s.id)
+      this.host.audit?.({ action: `telegram.${action}`, serverId: s.id, ok: true })
       await this.reply(chatId, action === 'run' ? t("▶️ {0}: запускается", esc(s.name)) : action === 'stop' ? t("⏹ {0}: останавливается", esc(s.name)) : t("🔄 {0}: перезапуск", esc(s.name)))
     } catch (e) {
+      this.host.audit?.({ action: `telegram.${action}`, serverId: s.id, ok: false, error: (e as Error).message })
       await this.reply(chatId, t("⚠️ {0}: {1}", esc(s.name), esc((e as Error).message.replace(/^\[[A-Z_]+\]\s*/, ''))))
     }
   }

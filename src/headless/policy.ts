@@ -129,7 +129,8 @@ export const RULES: Rules = {
     installUpdate: W('app.settings'),
     minimize: R('any'),
     toggleMaximize: R('any'),
-    close: R('any')
+    close: R('any'),
+    protection: R('app.settings')
   },
   java: {
     detect: R(['server.create', 'server.configure']),
@@ -287,6 +288,11 @@ export const RULES: Rules = {
     openPanel: R('integrations'),
     check: R('integrations'),
     forget: W('integrations')
+  },
+  journal: {
+    list: R('audit.view'),
+    clear: W('host.files'),
+    export: R('audit.view')
   },
   watchdog: {
     status: S('server.view'),

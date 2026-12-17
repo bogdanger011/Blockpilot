@@ -25,7 +25,6 @@ import { getLanguage } from '@shared/i18n'
 import { installFatalHandlers } from '../main/fatal'
 import { Auth, generatePassword } from './auth'
 import { WebHost, isLoopback, startWebServer } from './webServer'
-import { AuditLog } from './audit'
 import { accessApi } from './accessApi'
 import { withValidation } from '../main/validate'
 
@@ -229,7 +228,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const updater = { status: { state: 'dev', currentVersion: VERSION } as UpdateStatus, check: async () => updater.status }
   const api = buildApi(c, host, { logger, updater, installUpdate: async () => undefined, cloud, botUsername: import.meta.env.MAIN_VITE_TELEGRAM_BOT ?? '' })
   // users, invitations, sessions and the journal of the web panel (one Headless, several people)
-  const audit = new AuditLog(join(args.data, 'web-audit.jsonl'))
+  const audit = c.audit // one journal with the core's system and Telegram events
   api.access = withValidation({ access: accessApi(auth, audit) } as unknown as typeof api).access
 
   // ---- keep servers running across reboots: remember which ones the owner left running

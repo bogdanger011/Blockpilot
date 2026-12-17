@@ -1,6 +1,7 @@
 // The typed contract between renderer and main process.
 // Every method of `InvokeApi` becomes an IPC channel named `<namespace>.<method>`.
 import type {
+  ProtectionStatus,
   AreaPreview,
   AreaSpec,
   AreaUndo,
@@ -71,7 +72,7 @@ import type {
   ServerSummary,
   UpdateStatus
 } from './types'
-import type { AccessMe, AccessUser, AuditEntry, InviteCreated, InviteInfo, InviteInput, SessionInfo, UserPatch } from './access'
+import type { AccessMe, AccessUser, AuditEntry, AuditFilter, InviteCreated, InviteInfo, InviteInput, SessionInfo, UserPatch } from './access'
 
 export interface InvokeApi {
   app: {
@@ -93,6 +94,8 @@ export interface InvokeApi {
     minimize(): Promise<void>
     toggleMaximize(): Promise<void>
     close(): Promise<void>
+    /** Resource protection: the computer's memory and disks, warnings. */
+    protection(): Promise<ProtectionStatus>
   }
   java: {
     detect(): Promise<JavaInstall[]>
@@ -303,6 +306,14 @@ export interface InvokeApi {
     check(sshPassword?: string): Promise<boolean>
     forget(): Promise<void>
   }
+  /** The journal of actions: the app, the 24/7 panel, Telegram commands and system events. */
+  journal: {
+    list(filter?: AuditFilter, limit?: number): Promise<AuditEntry[]>
+    /** Removes entries older than this many days; returns how many were removed. */
+    clear(olderThanDays: number): Promise<number>
+    /** The filtered journal as JSON or CSV text. */
+    export(format: 'json' | 'csv', filter?: AuditFilter): Promise<string>
+  }
   access: {
     /** Who is signed in and what they may do (desktop: the one local user, everything). */
     me(): Promise<AccessMe>
@@ -401,7 +412,8 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
     'installUpdate',
     'minimize',
     'toggleMaximize',
-    'close'
+    'close',
+    'protection'
   ],
   java: ['detect', 'probe', 'requirement', 'ensure'],
   servers: [
@@ -468,7 +480,8 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
   access: ['me', 'users', 'updateUser', 'removeUser', 'invite', 'invites', 'revokeInvite', 'sessions', 'endSession', 'endUserSessions', 'audit', 'changePassword'],
   updates: ['status', 'check', 'apply', 'rollback', 'setPinned', 'clearRecovery'],
   world: ['localWorlds', 'importLocal', 'importPick', 'exportZip', 'exportToGame'],
-  vps: ['status', 'install', 'password', 'resetPassword', 'openPanel', 'check', 'forget']
+  vps: ['status', 'install', 'password', 'resetPassword', 'openPanel', 'check', 'forget'],
+  journal: ['list', 'clear', 'export']
 }
 
 export const EVENT_NAMES: (keyof CraftEvents)[] = [
@@ -485,5 +498,6 @@ export const EVENT_NAMES: (keyof CraftEvents)[] = [
   'update',
   'cloud',
   'tunnel',
-  'vps:log'
+  'vps:log',
+  'protection'
 ]

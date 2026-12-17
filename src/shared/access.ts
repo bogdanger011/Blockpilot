@@ -162,14 +162,40 @@ export interface SessionInfo {
   current: boolean
 }
 
+export type AuditSource = 'local' | 'web' | 'telegram' | 'system'
+export type AuditCategory = 'server' | 'files' | 'mods' | 'backups' | 'players' | 'security' | 'integrations' | 'settings' | 'world' | 'system'
+export type AuditResult = 'ok' | 'failed' | 'warning'
+
 export interface AuditEntry {
+  /** Unique id (older entries have none). */
+  id?: string
   at: number
   userId?: string
   username?: string
   ip?: string
+  /** `<namespace>.<method>` for API calls, or a system event such as `backup.finished`. */
   action: string
+  category?: AuditCategory
+  source?: AuditSource
   serverId?: string
+  /** Server name at the time of the event. */
+  serverName?: string
   ok: boolean
+  /** ok / failed / warning (older entries: derived from `ok`). */
+  result?: AuditResult
   error?: string
+  /** Short, secret-free detail. */
   detail?: string
+}
+
+export interface AuditFilter {
+  userId?: string
+  serverId?: string
+  category?: AuditCategory
+  result?: AuditResult
+  source?: AuditSource
+  /** Text in the action, detail, error, server or user name. */
+  q?: string
+  from?: number
+  to?: number
 }
