@@ -19,7 +19,8 @@ export class BotAdmin {
   constructor(
     private svc: Service,
     private tg: TelegramApi,
-    private refund: (chargeId: string, actor: string) => Promise<void>
+    private refund: (chargeId: string, actor: string) => Promise<void>,
+    private notifyGrant: (tgId: number, until: number) => Promise<void> = async () => undefined
   ) {}
 
   isAdmin(id: number): boolean {
@@ -73,6 +74,13 @@ export class BotAdmin {
           this.svc.setTgSlots(u.id, value, this.actor(from))
           await this.userCard(chatId, undefined, u.id)
         }
+        return true
+      }
+      case '/plus': {
+        const [q, n] = arg.split(/\s+/)
+        const u = q ? this.lookup(q) : undefined
+        if (!u || !/^\d+$/.test(n ?? '')) await this.tg.send(chatId, 'Формат: <code>/plus @username 30</code> — подарить BlockPilot+ на 30 дней (продлевает текущую), <code>/plus @username 0</code> — снять подарки.')
+        else await this.setPlus(from, chatId, undefined, u.id, Number(n))
         return true
       }
       case '/ban':
@@ -144,6 +152,8 @@ export class BotAdmin {
         this.svc.setTgSlots(u.id, u.extra_servers + Number(b), this.actor(from))
         return this.userCard(chatId, msgId, u.id)
       }
+      case 'plus':
+        return this.setPlus(from, chatId, msgId, Number(a), Number(b))
       case 'ban':
         return this.show(chatId, msgId, `🚫 Забанить ${this.userName(Number(a))}? Все его установки получат бан при следующей синхронизации, покупки будут недоступны.\n\nСвоя причина: <code>/ban ${a} причина</code>`, [
           [{ text: '🚫 Да, забанить', callback_data: `adm:banok:${a}` }],
@@ -186,6 +196,16 @@ export class BotAdmin {
     )
   }
 
+  /** days > 0 gives BlockPilot+ as a gift (extends), 0 takes all gifts back. */
+  private async setPlus(from: TgUser, chatId: number, msgId: number | undefined, tgId: number, days: number): Promise<void> {
+    if (!this.svc.db.tgUser(tgId)) return this.show(chatId, msgId, 'Пользователь не найден.', [this.back()])
+    if (days > 0) {
+      const until = this.svc.grantPlus(tgId, Math.min(days, 3650), this.actor(from))
+      await this.notifyGrant(tgId, until)
+    } else this.svc.revokePlus(tgId, this.actor(from))
+    return this.userCard(chatId, msgId, tgId)
+  }
+
   private helpText(): string {
     return [
       '<b>Команды администратора</b>',
@@ -193,6 +213,7 @@ export class BotAdmin {
       '/admin — это меню',
       '/user <code>@username</code> | <code>ID</code> | <code>начало ID установки</code> — карточка пользователя',
       '/slots <code>@username 5</code> — задать купленные слоты (<code>+2</code> / <code>-1</code> — изменить)',
+      '/plus <code>@username 30</code> — подарить BlockPilot+ на 30 дней (<code>0</code> — снять подарки)',
       '/ban <code>@username причина</code> · /unban <code>@username</code>',
       '/msg <code>@username текст</code> — написать пользователю от имени бота',
       '/broadcast <code>текст</code> — рассылка всем (с подтверждением)',
@@ -303,7 +324,7 @@ export class BotAdmin {
       `С нами с ${fmtDate(u.created_at)} · условия ${u.terms_accepted_at ? 'приняты' : 'не приняты'}`,
       '',
       `Лимит: <b>${limit}</b> = бесплатно ${this.svc.cfg.freeServers} + куплено ${u.extra_servers} + за друзей ${ref} + за донаты ${don} + по подписке ${subSlots}`,
-      u.rollback_until && u.rollback_until > Date.now() ? `⏪ Подписка до ${fmtDate(u.rollback_until)}${u.rollback_canceled ? ' (автопродление выключено)' : ''}` : '⏪ Подписки нет',
+      u.rollback_until && u.rollback_until > Date.now() ? `⭐ BlockPilot+ до ${fmtDate(u.rollback_until)}${this.svc.hasPaidSubscription(u.id) ? (u.rollback_canceled ? ' (оплачена, автопродление выключено)' : ' (оплачена)') : ' (подарок)'}` : '⭐ BlockPilot+ нет',
       `Платежей: ${pays.n} на ${pays.s} ⭐ · из них донатов на ${donated} ⭐${u.show_on_wall ? ' · на стене спонсоров' : ''}`,
       `Друзей засчитано: ${this.svc.referralCount(u.id)}, ждут привязки: ${this.svc.referralPending(u.id)}${u.referred_by ? ` · пригласил: ${this.userName(u.referred_by)}` : ''}`,
       '',
@@ -315,6 +336,11 @@ export class BotAdmin {
         { text: '➖1 слот', callback_data: `adm:slots:${u.id}:-1` },
         { text: '➕1 слот', callback_data: `adm:slots:${u.id}:1` },
         { text: '➕5', callback_data: `adm:slots:${u.id}:5` }
+      ],
+      [
+        { text: '🎁 BlockPilot+ 30 дн', callback_data: `adm:plus:${u.id}:30` },
+        { text: '🎁 365 дн', callback_data: `adm:plus:${u.id}:365` },
+        ...(this.svc.db.sql.prepare(`SELECT 1 FROM payments WHERE tg_user_id = ? AND charge_id LIKE 'grant:%' AND refunded_at IS NULL LIMIT 1`).get(u.id) ? [{ text: '✖️ Снять подарок', callback_data: `adm:plus:${u.id}:0` }] : [])
       ],
       [u.banned ? { text: '✅ Разбанить', callback_data: `adm:unban:${u.id}` } : { text: '🚫 Забанить', callback_data: `adm:ban:${u.id}` }, { text: '💳 Платежи', callback_data: `adm:pays:${u.id}` }],
       [{ text: '🔄 Обновить', callback_data: `adm:u:${u.id}` }, ...this.back()]
@@ -331,10 +357,10 @@ export class BotAdmin {
       tgId ? `💳 <b>Платежи ${this.userName(tgId)}</b>` : '💳 <b>Последние платежи</b>',
       '',
       ...(rows.length
-        ? rows.map((p) => `${p.refunded_at ? '↩️' : p.pack_id === 'donate' ? '💚' : '⭐'} ${fmtDate(p.created_at)} · ${p.stars} ⭐ · ${p.pack_id === 'donate' ? 'донат' : `+${p.servers}`} · ${this.userName(p.tg_user_id)}${p.refunded_at ? ' · возвращён' : ''}`)
+        ? rows.map((p) => `${p.refunded_at ? '↩️' : p.charge_id.startsWith('grant:') ? '🎁' : p.pack_id === 'donate' ? '💚' : '⭐'} ${fmtDate(p.created_at)} · ${p.stars} ⭐ · ${p.charge_id.startsWith('grant:') ? 'подарок BlockPilot+' : p.pack_id === 'rollback' ? 'BlockPilot+' : p.pack_id === 'donate' ? 'донат' : `+${p.servers}`} · ${this.userName(p.tg_user_id)}${p.refunded_at ? ' · возвращён' : ''}`)
         : ['Платежей пока нет.'])
     ].join('\n')
-    const kb: Kb = rows.filter((p) => !p.refunded_at).map((p) => [{ text: `↩️ Вернуть ${p.stars} ⭐ (${fmtDate(p.created_at).slice(5)})`, callback_data: `adm:rf:${p.rid}` }])
+    const kb: Kb = rows.filter((p) => !p.refunded_at && !p.charge_id.startsWith('grant:')).map((p) => [{ text: `↩️ Вернуть ${p.stars} ⭐ (${fmtDate(p.created_at).slice(5)})`, callback_data: `adm:rf:${p.rid}` }])
     kb.push(tgId ? [{ text: '⬅️ К пользователю', callback_data: `adm:u:${tgId}` }, ...this.back()] : this.back())
     await this.show(chatId, msgId, text, kb)
   }

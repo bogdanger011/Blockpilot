@@ -193,6 +193,16 @@ export async function createCloud(env: NodeJS.ProcessEnv = process.env, opts: { 
     svc.setTgSlots(Number(ctx.params.id), Number(parseJson(ctx.body).value), actor(ctx))
     send(ctx.res, 200, { ok: true })
   })
+  r.add('POST', '/admin/api/tg/:id/plus', async (ctx) => {
+    requireAdmin(ctx, true)
+    const id = Number(ctx.params.id)
+    const days = Number(parseJson(ctx.body).days)
+    if (days > 0) {
+      const until = svc.grantPlus(id, days, actor(ctx))
+      await bot.notifyGrant(id, until)
+      send(ctx.res, 200, { ok: true, until })
+    } else send(ctx.res, 200, { ok: true, until: svc.revokePlus(id, actor(ctx)) })
+  })
   r.add('GET', '/admin/api/payments', (ctx) => {
     requireAdmin(ctx, false)
     send(ctx.res, 200, { rows: svc.listPayments(200) })
