@@ -3,7 +3,7 @@
 //  * live data via RCON polling (`data get entity`): position, dimension, HP, food, XP, gamemode, AFK;
 //  * JSON lists: usercache, ops, whitelist, banned-players, banned-ips;
 //  * world/stats/<uuid>.json (deaths, kills, playtime, mined, distance…);
-//  * world/playerdata/<uuid>.dat (inventory, ender chest, NBT inspector);
+//  * world/playerdata/<uuid>.dat, or world/players/data/<uuid>.dat on 26.x (inventory, ender chest, NBT inspector);
 //  * a small persisted history (last IP, first/last seen, client, geo).
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
@@ -23,6 +23,7 @@ import { isBedrockPlayer, type LogEvent } from './LogParser'
 import type { ManagedServer } from './ServerProcessManager'
 import type { GeoIpService } from './GeoIp'
 import { nbtToJson, parseNbt, type NbtCompound, type NbtValue } from './NbtReader'
+import { findPlayerFile, statsDir as statsDirOf } from './worldLayout'
 import { t } from '@shared/i18n'
 
 interface Session {
@@ -548,7 +549,7 @@ export class PlayerTracker extends EventEmitter {
       })
     }
     const bannedIpSet = new Set(bannedIps.map((b) => b.ip))
-    const statsDir = join(world, 'stats')
+    const statsDir = statsDirOf(world)
     let statFiles: string[] = []
     try {
       statFiles = await readdir(statsDir)
@@ -590,8 +591,8 @@ export class PlayerTracker extends EventEmitter {
     // Make the server write fresh player data first.
     if (this.isOnline(name) && this.server.isRunning()) await this.server.saveAll(false, 15_000)
     for (const uuid of candidates) {
-      const file = join(world, 'playerdata', `${uuid}.dat`)
-      if (!existsSync(file)) continue
+      const file = findPlayerFile(world, uuid)
+      if (!file) continue
       const st = await stat(file)
       const root = parseNbt(await readFile(file))
       const inv = inventoryFromNbt(root, name)
@@ -605,7 +606,7 @@ export class PlayerTracker extends EventEmitter {
       inventory: [],
       armor: {},
       enderChest: [],
-      message: t("Файл playerdata не найден — игрок ещё не заходил или мир не сохранён.")
+      message: t("Файл игрока не найден — игрок ещё не заходил или мир не сохранён.")
     }
   }
 }

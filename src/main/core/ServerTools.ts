@@ -6,6 +6,7 @@ import { basename, join } from 'node:path'
 import type { ServerToolsStatus, ToolId } from '@shared/types'
 import { readPropertiesFile } from './ConfigParser'
 import { t } from '@shared/i18n'
+import { dimensionResetDir } from './worldLayout'
 
 /** Modrinth project slugs; each has builds for Fabric, Forge, NeoForge and Paper. */
 export const TOOL_PROJECTS: Record<ToolId, string> = { spark: 'spark', chunky: 'chunky', bluemap: 'bluemap' }
@@ -28,16 +29,11 @@ function bluemapCore(serverDir: string): string | null {
   return null
 }
 
-/** Dimension folders: Bukkit-style servers keep world_nether/world_the_end, the rest world/DIM-1 and world/DIM1. */
+/** Folders to delete to regenerate the Nether / the End: 26.x dimensions/minecraft/…, Bukkit's world_nether / world_the_end, else world/DIM-1 · DIM1. */
 export async function dimensionDirs(serverDir: string): Promise<{ nether: string; end: string }> {
   const props = await readPropertiesFile(join(serverDir, 'server.properties')).catch(() => ({}) as Record<string, string>)
-  const level = (props as Record<string, string>)['level-name'] || 'world'
-  const bukkitNether = join(serverDir, `${level}_nether`)
-  const bukkitEnd = join(serverDir, `${level}_the_end`)
-  return {
-    nether: existsSync(bukkitNether) ? bukkitNether : join(serverDir, level, 'DIM-1'),
-    end: existsSync(bukkitEnd) ? bukkitEnd : join(serverDir, level, 'DIM1')
-  }
+  const world = join(serverDir, (props as Record<string, string>)['level-name'] || 'world')
+  return { nether: dimensionResetDir(world, 'nether'), end: dimensionResetDir(world, 'end') }
 }
 
 export async function toolsStatus(serverDir: string): Promise<ServerToolsStatus> {

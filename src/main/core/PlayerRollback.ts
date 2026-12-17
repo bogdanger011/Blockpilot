@@ -1,4 +1,4 @@
-// Player rollback: takes one player's file (world/playerdata/<uuid>.dat) from a backup and returns the
+// Player rollback: takes one player's file (world/playerdata/<uuid>.dat, 26.x: world/players/data/) from a backup and returns the
 // chosen parts (inventory, ender chest, XP, position) to that player only — the world stays as it is.
 // Before writing, the current file is kept as an undo copy. An online player is kicked first, because
 // the server writes the player file when they leave and would overwrite the rollback.
@@ -11,6 +11,7 @@ import { parseNbt, type NbtCompound } from './NbtReader'
 import { readNbtTree, writeNbtTree, type CompoundTag } from './NbtTree'
 import { inventoryFromNbt } from './PlayerTracker'
 import { openZip } from './zip'
+import { findPlayerFile, newPlayerFile, playerFileRels } from './worldLayout'
 import { t } from '@shared/i18n'
 
 export const ROLLBACK_PARTS: RollbackPart[] = ['inventory', 'ender', 'xp', 'position']
@@ -143,10 +144,11 @@ export class PlayerRollback {
     const uuids = await this.d.uuidCandidates(player)
     const zip = await openZip(b.filePath)
     try {
-      for (const uuid of uuids) {
-        const data = await zip.read(`${rel}/playerdata/${uuid}.dat`, MAX_PLAYER_FILE)
-        if (data) return { uuid, data }
-      }
+      for (const uuid of uuids)
+        for (const fileRel of playerFileRels(uuid)) {
+          const data = await zip.read(`${rel}/${fileRel}`, MAX_PLAYER_FILE)
+          if (data) return { uuid, data }
+        }
     } finally {
       zip.close()
     }
@@ -154,7 +156,8 @@ export class PlayerRollback {
   }
 
   private async playerFile(uuid: string): Promise<string> {
-    return join(await this.d.levelDir(), 'playerdata', `${uuid}.dat`)
+    const world = await this.d.levelDir()
+    return findPlayerFile(world, uuid) ?? newPlayerFile(world, uuid)
   }
 
   async preview(player: string, backupId: string): Promise<RollbackPreview> {
