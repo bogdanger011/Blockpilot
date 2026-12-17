@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { parseEvent } from '../src/main/core/LogParser'
-import { offlineWhitelist } from '../src/main/CraftCore'
-import { offlineUuid } from '../src/main/core/PlayerTracker'
 import { validateArgs } from '../src/main/validate'
 
 const L = (msg: string) => `[12:00:00] [Server thread/INFO]: ${msg}`
@@ -36,16 +34,9 @@ describe('failed logins in the server log', () => {
 })
 
 describe('a new server for friends without a licence', () => {
-  it('writes each nick once with its offline UUID', () => {
-    expect(offlineWhitelist(['Steve', ' steve ', 'Alex', ''])).toEqual([
-      { uuid: offlineUuid('Steve'), name: 'Steve' },
-      { uuid: offlineUuid('Alex'), name: 'Alex' }
-    ])
-  })
-
-  it('the create call accepts a nick list and refuses anything that is not a nick', () => {
+  it('the create call accepts the TLauncher switch and nothing else in its place', () => {
     const base = { type: 'paper', version: '1.21.4', javaPath: 'auto', acceptEula: true, autoRcon: true }
-    expect(() => validateArgs('servers', 'create', [{ ...base, offlineMode: { players: ['Steve', 'Alex_2'] } }, 't1'])).not.toThrow()
-    expect(() => validateArgs('servers', 'create', [{ ...base, offlineMode: { players: ['bad nick; op me'] } }, 't1'])).toThrow()
+    expect(() => validateArgs('servers', 'create', [{ ...base, offlineMode: true }, 't1'])).not.toThrow()
+    expect(() => validateArgs('servers', 'create', [{ ...base, offlineMode: 'yes' }, 't1'])).toThrow()
   })
 })

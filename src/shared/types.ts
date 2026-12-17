@@ -912,8 +912,8 @@ export interface CreateServerInput {
   jvmArgs?: string
   /** Start the server right after installation. */
   startAfter?: boolean
-  /** Friends play without a licence (TLauncher…): online-mode=false, and the whitelist is turned on with these nicks. */
-  offlineMode?: { players: string[] }
+  /** Friends play without a licence (TLauncher…): online-mode=false. The whitelist stays the owner's choice. */
+  offlineMode?: boolean
   /** Build the server from a Modrinth modpack: a local .mrpack file or a Modrinth project id. type/version come from the pack. */
   /** `versionId`: a Modrinth version of the pack; omitted = the newest release. */
   modpack?: { path?: string; projectId?: string; versionId?: string }

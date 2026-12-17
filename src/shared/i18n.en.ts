@@ -2518,7 +2518,6 @@ export const EN: Record<string, string> = {
   "На сервере версия {0}. Пусть выберет её в лаунчере и зайдёт снова.": "The server runs {0}. Ask them to pick it in the launcher and join again.",
   "Добавить в белый список": "Add to the whitelist",
   "Друзья играют на TLauncher (без лицензии)": "Friends play on TLauncher (no licence)",
-  "Сервер пустит их, но только по нику из списка: иначе зайти под чужим ником сможет кто угодно.": "The server lets them in, but only the nicks on the list: otherwise anyone could join under someone else's nick.",
-  "Ники игроков, включая ваш": "Players' nicks, yours included",
-  "Через запятую. Добавить кого-то позже — одна кнопка, когда он попробует зайти.": "Separated by commas. Adding someone later takes one click when they try to join.",
+  "Сервер будет пускать игроков без лицензии.": "The server will let in players without a licence.",
+  "Без лицензии зайти под любым ником, даже под вашим, сможет любой, кто знает адрес. Если сервер не только для своих, включите белый список во вкладке «Админ-панель».": "Without a licence anyone who knows the address can join under any nick, even yours. If the server is not just for friends, turn on the whitelist in the Admin tab.",
 }
