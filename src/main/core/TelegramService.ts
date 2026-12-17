@@ -22,6 +22,10 @@ export interface TelegramHost {
   start(id: string): Promise<void>
   stop(id: string): Promise<void>
   restart(id: string): Promise<void>
+  /** Shows a Telegram message in the chat of every running server; returns how many got it. */
+  chatToGame?(from: string, text: string): Promise<number>
+  /** The chat bridge is paid (BlockPilot+): checked on every message. */
+  bridgeAllowed?(): boolean
 }
 
 interface Stored {
@@ -33,6 +37,7 @@ interface Stored {
   /** Telegram user ids allowed to run commands (the one who linked the chat). */
   admins?: number[]
   events: TelegramEvents
+  bridge?: boolean
 }
 
 export const DEFAULT_TG_EVENTS: TelegramEvents = { crash: true, startStop: true, players: true, backups: false }
@@ -91,6 +96,7 @@ export class TelegramService {
       linked: this.data.chatId !== undefined,
       chatTitle: this.data.chatTitle,
       events: this.data.events,
+      bridge: !!this.data.bridge,
       polling: this.polling,
       error: this.error
     }
@@ -142,6 +148,47 @@ export class TelegramService {
     return this.status()
   }
 
+  async setBridge(on: boolean): Promise<TelegramStatus> {
+    this.data.bridge = on
+    await this.save()
+    return this.status()
+  }
+
+  private bridgeOn(): boolean {
+    return !!this.data.bridge && this.data.chatId !== undefined && (this.host.bridgeAllowed?.() ?? false)
+  }
+
+  private outbox: string[] = []
+  private flushTimer: NodeJS.Timeout | null = null
+
+  /**
+   * A chat line from a game server. Lines are gathered for a moment and sent as one message, so a busy chat
+   * stays within Telegram's limits for groups (about 20 messages a minute).
+   */
+  bridgeOut(server: string | undefined, player: string, message: string): void {
+    if (!this.bridgeOn()) return
+    const line = `💬 ${server ? `<i>${esc(server)}</i> · ` : ''}<b>${esc(player)}</b>: ${esc(message.slice(0, 500))}`
+    this.outbox.push(line)
+    if (this.outbox.length > 50) this.outbox.splice(0, this.outbox.length - 50) // a flood is trimmed, not queued forever
+    if (!this.flushTimer) this.flushTimer = setTimeout(() => void this.flushBridge(), 3000)
+  }
+
+  private async flushBridge(): Promise<void> {
+    this.flushTimer = null
+    if (!this.outbox.length || this.data.chatId === undefined) return
+    const lines = this.outbox.splice(0)
+    let text = ''
+    for (const l of lines) {
+      if (text.length + l.length + 1 > 3900) break
+      text += (text ? '\n' : '') + l
+    }
+    try {
+      await this.call('sendMessage', { chat_id: this.data.chatId, text, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: true })
+    } catch (e) {
+      this.error = (e as Error).message
+    }
+  }
+
   async notify(text: string, kind: keyof TelegramEvents): Promise<void> {
     if (this.data.chatId === undefined || !this.data.events[kind]) return
     try {
@@ -166,6 +213,8 @@ export class TelegramService {
   }
 
   stopPolling(): void {
+    if (this.flushTimer) clearTimeout(this.flushTimer)
+    this.flushTimer = null
     this.stopped = true
     this.abort?.abort()
     this.polling = false
@@ -228,6 +277,12 @@ export class TelegramService {
     }
     if (chatId !== this.data.chatId) {
       if (text.startsWith('/')) await this.reply(chatId, t("Этот бот управляет серверами другого человека."))
+      return
+    }
+    // the chat bridge: plain messages from anyone in the linked chat go into the game
+    if (text && !text.startsWith('/') && !m.from?.is_bot && this.bridgeOn() && this.host.chatToGame) {
+      const name = (m.from?.username ? `@${m.from.username}` : m.from?.first_name || 'Telegram').slice(0, 32)
+      await this.host.chatToGame(name, text)
       return
     }
     if (!this.allowed(chatId, m.from)) {
@@ -300,7 +355,7 @@ export class TelegramService {
 interface TgMessage {
   text?: string
   /** Missing for messages sent on behalf of a channel. */
-  from?: { id: number; is_bot?: boolean }
+  from?: { id: number; is_bot?: boolean; username?: string; first_name?: string }
   chat: { id: number; type?: string; title?: string; username?: string; first_name?: string }
 }
 

@@ -173,7 +173,8 @@ export const RULES: Rules = {
     rollbackPreview: S('backups.view'),
     rollback: SW('backups.restore', { lock: 'world' }),
     rollbackUndoList: S('backups.view'),
-    rollbackUndo: SW('backups.restore', { lock: 'world' })
+    rollbackUndo: SW('backups.restore', { lock: 'world' }),
+    rollbackTimeline: S('backups.view')
   },
   cloud: {
     status: R('any', { result: cloudForViewers }),
@@ -198,6 +199,7 @@ export const RULES: Rules = {
     clear: W('integrations'),
     link: W('integrations'),
     setEvents: W('integrations'),
+    setBridge: W('integrations'),
     test: R('integrations')
   },
   network: {
@@ -271,7 +273,11 @@ export const RULES: Rules = {
     restore: SW('backups.restore', { lock: 'restore' }),
     remove: SW('backups.manage'),
     reveal: SW('backups.manage'),
-    updateSettings: SW('backups.manage')
+    updateSettings: SW('backups.manage'),
+    areaPreview: S('backups.view'),
+    areaRollback: SW('backups.restore', { lock: 'restore' }),
+    areaUndoList: S('backups.view'),
+    areaUndo: SW('backups.restore', { lock: 'restore' })
   },
   vps: {
     status: R('integrations'),

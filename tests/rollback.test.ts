@@ -8,6 +8,8 @@ import { parseNbt } from '../src/main/core/NbtReader'
 import { missingItems, PlayerRollback, spliceParts, stateFromNbt, type RollbackDeps } from '../src/main/core/PlayerRollback'
 import { createZip } from '../src/main/core/safeZip'
 import { CloudClient } from '../src/main/core/CloudClient'
+import { AreaRollback, chunkRange } from '../src/main/core/AreaRollback'
+import { emptyRegion, readRegion, writeRegion } from '../src/main/core/RegionFile'
 import type { BackupInfo } from '../src/shared/types'
 
 const tmp = mkdtempSync(join(tmpdir(), 'bp-rollback-'))
@@ -226,5 +228,128 @@ describe('rollback entitlement', () => {
     expect(off.rollbackAllowed()).toBe(true)
     const on = new CloudClient({ url: 'https://cloud.invalid', serverPublicKey: 'x', file: join(tmp, 'on.json'), appVersion: '1', os: 'x', arch: 'x', locale: 'en' })
     expect(on.rollbackAllowed()).toBe(false)
+  })
+})
+
+describe('item timeline', () => {
+  it('walks the backups newest first and points at the backup right before the worst loss', async () => {
+    const dir = join(tmp, 'tl')
+    const serverDir = join(dir, 'server')
+    mkdirSync(join(serverDir, 'world', 'playerdata'), { recursive: true })
+    const mk = async (name: string, items: CompoundTag[], at: number): Promise<BackupInfo> => {
+      const staged = join(dir, `${name}.dat`)
+      writeFileSync(staged, player({ items, xp: 5, pos: [0, 64, 0] }))
+      const filePath = join(dir, `${name}.zip`)
+      await createZip(filePath, [{ abs: staged, name: `world/playerdata/${UUID}.dat`, size: statSync(staged).size, mtime: new Date() }])
+      return { id: `auto/${name}.zip`, type: 'auto', fileName: `${name}.zip`, filePath, createdAt: at, size: 1, scope: 'worlds', worlds: ['world'] }
+    }
+    const b1 = await mk('b1', [item(0, 'minecraft:netherite_sword', 1), item(1, 'minecraft:diamond', 64)], 1000)
+    const b2 = await mk('b2', [item(0, 'minecraft:netherite_sword', 1), item(1, 'minecraft:diamond', 64), item(2, 'minecraft:dirt', 10)], 2000)
+    const b3 = await mk('b3', [item(0, 'minecraft:netherite_sword', 1), item(2, 'minecraft:dirt', 10)], 3000) // the diamonds vanished here
+    writeFileSync(join(serverDir, 'world', 'playerdata', `${UUID}.dat`), player({ items: [item(2, 'minecraft:dirt', 10)], xp: 0, pos: [0, 64, 0] }))
+    const r = new PlayerRollback({
+      serverDir,
+      levelDir: async () => join(serverDir, 'world'),
+      backups: async () => [b3, b2, b1],
+      undoDir: join(dir, 'undo'),
+      uuidCandidates: async () => [UUID],
+      isRunning: () => false,
+      isOnline: () => false,
+      saveAll: async () => undefined,
+      kick: async () => true,
+      log: () => undefined
+    })
+    const tl = await r.timeline('Steve')
+    expect(tl.points.map((p) => p.backupId ?? 'now')).toEqual(['now', b3.id, b2.id, b1.id])
+    expect(tl.points[0].lost).toEqual([{ id: 'minecraft:netherite_sword', count: 1 }])
+    expect(tl.points[1].lost).toEqual([{ id: 'minecraft:diamond', count: 64 }])
+    expect(tl.points[2].gained).toEqual([{ id: 'minecraft:dirt', count: 10 }])
+    expect(tl.points[3]).toMatchObject({ lost: [], gained: [] }) // the oldest has nothing to compare with
+    expect(tl.suggestedBackupId).toBe(b2.id) // 64 diamonds weigh more than one sword
+  })
+})
+
+describe('area rollback', () => {
+  const raw = (s: string) => {
+    const data = Buffer.from(s)
+    const b = Buffer.alloc(5 + data.length)
+    b.writeUInt32BE(data.length + 1)
+    b[4] = 2
+    data.copy(b, 5)
+    return b
+  }
+  const region = (chunks: Record<number, string>) => {
+    const r = emptyRegion()
+    for (const [i, s] of Object.entries(chunks)) {
+      r.chunks[Number(i)] = raw(s)
+      r.timestamps[Number(i)] = 100 + Number(i)
+    }
+    return writeRegion(r)
+  }
+  const dir = join(tmp, 'area')
+  const serverDir = join(dir, 'server')
+  const regionFile = join(serverDir, 'world', 'region', 'r.0.0.mca')
+  const entitiesFile = join(serverDir, 'world', 'entities', 'r.0.0.mca')
+  let backup: BackupInfo
+  let running = false
+  const make = () =>
+    new AreaRollback({ serverDir, levelDir: async () => join(serverDir, 'world'), backups: async () => [backup], undoDir: join(dir, 'undo'), isRunning: () => running, log: () => undefined })
+
+  beforeEach(async () => {
+    rmSync(dir, { recursive: true, force: true })
+    mkdirSync(join(serverDir, 'world', 'region'), { recursive: true })
+    writeFileSync(regionFile, region({ 0: 'NOW0', 1: 'NOW1', 2: 'NOW2', 40: 'FAR' }))
+    const oldRegion = join(dir, 'old-region.mca')
+    const oldEntities = join(dir, 'old-entities.mca')
+    writeFileSync(oldRegion, region({ 0: 'OLD0', 1: 'OLD1', 2: 'OLD2' }))
+    writeFileSync(oldEntities, region({ 0: 'COW' }))
+    const filePath = join(dir, 'b.zip')
+    await createZip(filePath, [
+      { abs: oldRegion, name: 'world/region/r.0.0.mca', size: statSync(oldRegion).size, mtime: new Date() },
+      { abs: oldEntities, name: 'world/entities/r.0.0.mca', size: statSync(oldEntities).size, mtime: new Date() }
+    ])
+    backup = { id: 'manual/b.zip', type: 'manual', fileName: 'b.zip', filePath, createdAt: 1, size: 1, scope: 'worlds', worlds: ['world'] }
+    running = false
+  })
+
+  it('region files survive a read/write round trip', () => {
+    const buf = region({ 0: 'A', 1023: 'B'.repeat(5000) })
+    const r = readRegion(buf)
+    expect(r.chunks[1023]).toEqual(raw('B'.repeat(5000)))
+    expect(writeRegion(r)).toEqual(buf)
+    expect(readRegion(Buffer.alloc(0)).chunks.every((c) => c === null)).toBe(true)
+  })
+
+  it('takes back only the chunks in the rectangle, with their entities; undo restores the files', async () => {
+    const area = { dimension: 'overworld' as const, x1: 0, z1: 0, x2: 31, z2: 15 } // chunks (0,0) and (1,0)
+    const before = readFileSync(regionFile)
+    expect(await make().preview(backup.id, area)).toMatchObject({ chunks: 2, changed: 2, missingInBackup: 0, regionFiles: 1 })
+    running = true
+    await expect(make().apply(backup.id, area)).rejects.toThrow(/Остановите сервер/)
+    running = false
+    const r = make()
+    const undo = await r.apply(backup.id, area)
+    const after = readRegion(readFileSync(regionFile))
+    expect(after.chunks[0]).toEqual(raw('OLD0'))
+    expect(after.chunks[1]).toEqual(raw('OLD1'))
+    expect(after.chunks[2]).toEqual(raw('NOW2')) // outside the rectangle
+    expect(after.chunks[40]).toEqual(raw('FAR'))
+    expect(after.timestamps[0]).toBe(100)
+    expect(readRegion(readFileSync(entitiesFile)).chunks[0]).toEqual(raw('COW'))
+    expect(await r.undoList()).toHaveLength(1)
+    await r.undo(undo.id)
+    expect(readFileSync(regionFile)).toEqual(before)
+    expect(existsSync(entitiesFile)).toBe(false) // it did not exist before the rollback
+    expect(await r.undoList()).toHaveLength(0)
+  })
+
+  it('refuses areas that are too big, bad coordinates and dimensions the world does not have', async () => {
+    expect(() => chunkRange({ dimension: 'overworld', x1: 0, z1: 0, x2: 1100, z2: 1100 })).toThrow(/слишком большой/)
+    expect(() => chunkRange({ dimension: 'overworld', x1: 0, z1: 0, x2: 4e7, z2: 0 })).toThrow(/координаты/)
+    await expect(make().preview(backup.id, { dimension: 'nether', x1: 0, z1: 0, x2: 1, z2: 1 })).rejects.toThrow(/Незер/)
+  })
+
+  it('negative coordinates map to the right region file', () => {
+    expect(chunkRange({ dimension: 'overworld', x1: -1, z1: -17, x2: -1, z2: -17 })).toMatchObject({ cx1: -1, cz1: -2, count: 1 })
   })
 })

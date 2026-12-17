@@ -30,11 +30,14 @@ import type {
   UpdateCenterStatus,
   UpdateHistoryEntry
 } from '@shared/types'
+import { plusActive } from '@shared/types'
+import type { LogEvent } from './core/LogParser'
 import { DEFAULT_BACKUP_SETTINGS, isPluginServer, recommendedJavaFor } from '@shared/minecraft'
 import { JsonStore } from './core/Store'
 import { ManagedServer, ServerProcessManager } from './core/ServerProcessManager'
 import { offlineUuid, PlayerTracker } from './core/PlayerTracker'
 import { PlayerRollback } from './core/PlayerRollback'
+import { AreaRollback } from './core/AreaRollback'
 import { ResourceMonitor } from './core/ResourceMonitor'
 import { ModManager, type ModServerRef } from './core/ModManager'
 import { ModFixer } from './core/ModFixer'
@@ -240,6 +243,7 @@ export class CraftCore {
   readonly sleep: SleepService
   private trackers = new Map<string, PlayerTracker>()
   private rollbacks = new Map<string, PlayerRollback>()
+  private areaRollbacks = new Map<string, AreaRollback>()
 
   constructor(private opts: CoreOptions) {
     const outer = opts.emit
@@ -278,7 +282,19 @@ export class CraftCore {
             const s = this.server(id)
             if (s.isRunning()) await s.stop()
             await this.startServer(id, { skipModCheck: true })
-          })
+          }),
+        bridgeAllowed: () => plusActive(this.opts.license?.()),
+        chatToGame: async (from, text) => {
+          const clean = text.replace(/[\u0000-\u001f\u007f\u00a7]/g, ' ').trim().slice(0, 256)
+          if (!clean) return 0
+          const json = JSON.stringify(['', { text: '[TG] ', color: 'aqua' }, { text: `${from}: `, color: 'gray' }, { text: clean }])
+          let n = 0
+          for (const s of this.processes.all()) {
+            if (s.state.status !== 'online') continue
+            if ((await s.exec(`tellraw @a ${json}`, 'rcon').catch(() => ({ ok: false }))).ok) n++
+          }
+          return n
+        }
       },
       opts.protect
     )
@@ -387,6 +403,12 @@ export class CraftCore {
   private attach(cfg: ServerConfig): ManagedServer {
     const s = this.processes.add(cfg)
     void this.watchdog.watch(s)
+    // chat bridge: game chat to the linked Telegram chat (the service checks the subscription and the switch)
+    s.on('log-event', (ev: LogEvent) => {
+      if (ev.kind !== 'chat') return
+      const several = this.processes.all().filter((x) => x.state.status === 'online').length > 1
+      this.telegram.bridgeOut(several ? s.config.name : undefined, ev.name, ev.message)
+    })
     const tracker = new PlayerTracker(s, {
       geo: this.geo,
       historyFile: join(this.opts.dataDir, 'players', `${cfg.id}.json`),
@@ -1494,6 +1516,7 @@ export class CraftCore {
     this.trackers.get(id)?.dispose()
     this.trackers.delete(id)
     this.rollbacks.delete(id)
+    this.areaRollbacks.delete(id)
     this.watchdog.unwatch(id)
     this.monitor.untrack(id)
     this.backups.unregister(id)
@@ -1542,6 +1565,42 @@ export class CraftCore {
       this.rollbacks.set(id, r)
     }
     return r
+  }
+
+  areaRollback(id: string): AreaRollback {
+    const s = this.server(id)
+    if (this.backups.isRestoring(id)) throw new Error(tr("Идёт восстановление из бэкапа — откат участка можно будет сделать, когда оно закончится"))
+    if (this.cloneLocked.has(id)) throw new Error(tr("Сервер сейчас копируется — откат участка можно будет сделать, когда копирование закончится"))
+    let r = this.areaRollbacks.get(id)
+    if (!r) {
+      r = new AreaRollback({
+        serverDir: s.dir,
+        levelDir: () => this.tracker(id).levelDir(),
+        backups: () => this.backups.list(id),
+        undoDir: join(this.backups.serverDir(id), 'area-rollback'),
+        isRunning: () => s.isRunning(),
+        log: (text) => s.systemLine(text)
+      })
+      this.areaRollbacks.set(id, r)
+    }
+    return r
+  }
+
+  /** Runs an area rollback or its undo on a stopped server; with `restart`, stops a running one and starts it again. */
+  async withServerStopped<T>(id: string, restart: boolean, fn: () => Promise<T>): Promise<T> {
+    const s = this.server(id)
+    const was = s.isRunning()
+    if (was && !restart) throw new Error(tr("Остановите сервер: запущенный сервер держит чанки в памяти и сохранит их поверх отката"))
+    if (was) {
+      s.systemLine(tr("Остановка для отката участка…"))
+      await this.stopServer(id)
+      await s.waitForExit()
+    }
+    try {
+      return await fn()
+    } finally {
+      if (was) await this.startServer(id, { skipModCheck: true })
+    }
   }
 
   async adminLists(id: string): Promise<AdminLists> {

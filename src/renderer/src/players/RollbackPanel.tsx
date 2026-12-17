@@ -1,14 +1,16 @@
 // Player rollback in the player drawer: pick a backup, see what the player lost since then (free),
 // return the chosen parts to this player only (subscription), undo the last rollback.
 import { useEffect, useMemo, useState } from 'react'
-import { History, Lock, RefreshCw, Send, Undo2 } from 'lucide-react'
-import { ROLLBACK_STARS, SUBSCRIPTION_SERVERS, type BackupInfo, type RollbackPart, type RollbackPreview, type RollbackUndo } from '@shared/types'
+import { ChevronDown, ChevronRight, History, Undo2 } from 'lucide-react'
+import type { BackupInfo, ItemTimeline, RollbackPart, RollbackPreview, RollbackUndo } from '@shared/types'
 import { dimensionLabel } from '@shared/minecraft'
 import { api } from '../api'
 import { run, useApp } from '../store'
 import { formatDateTime } from '../lib/format'
 import { Badge, Button, Select, Spinner } from '../components/ui'
 import { IconsContext, Slot } from './InventoryView'
+import { PlusLock, usePlus } from '../components/PlusLock'
+import { clsx } from 'clsx'
 import { t } from '@shared/i18n'
 
 const PARTS: { id: RollbackPart; label: () => string }[] = [
@@ -32,7 +34,7 @@ export function RollbackPanel({ serverId, player }: { serverId: string; player: 
   const [undos, setUndos] = useState<RollbackUndo[]>([])
   const [icons, setIcons] = useState<Record<string, string | null>>({})
 
-  const unlocked = !cloud || !cloud.enabled || (!cloud.banned && !!cloud.rollbackUntil && cloud.rollbackUntil > Date.now())
+  const unlocked = usePlus()
   const lastUndo = undos.find((u) => u.player.toLowerCase() === player.toLowerCase())
 
   useEffect(() => {
@@ -173,34 +175,12 @@ export function RollbackPanel({ serverId, player }: { serverId: string; player: 
               </div>
             </>
           ) : (
-            <div className="flex flex-col gap-2 rounded-lg border border-line bg-elevated px-3 py-2.5">
-              <div className="flex items-start gap-2.5">
-                <Lock className="mt-0.5 size-4 shrink-0 text-ink-3" />
-                <div className="text-[12px] leading-relaxed">
-                  <div className="font-semibold text-ink">{t("Вернуть вещи можно по подписке")}</div>
-                  <div className="text-ink-3">{t("{0} ⭐ в месяц в Telegram-боте BlockPilot, плюс +{1} сервера к лимиту, пока подписка оплачена. Отмена в любой момент. Смотреть бэкапы — бесплатно.", ROLLBACK_STARS, SUBSCRIPTION_SERVERS)}</div>
-                </div>
-              </div>
-              <div className="flex gap-2">
-                <Button variant="primary" size="sm" icon={<Send className="size-3.5" />} onClick={() => void run(() => api.cloud.openRollback())}>
-                  {t("Оформить в Telegram")}
-                </Button>
-                <Button
-                  size="sm"
-                  icon={<RefreshCw className="size-3.5" />}
-                  onClick={async () => {
-                    const st = await run(() => api.cloud.refresh())
-                    if (st) useApp.setState({ cloud: st })
-                    if (st && !(st.rollbackUntil && st.rollbackUntil > Date.now())) toast('info', st.telegram ? t("Подписка пока не найдена") : t("Сначала привяжите Telegram: Настройки → Аккаунт"))
-                  }}
-                >
-                  {t("Я оформил")}
-                </Button>
-              </div>
-            </div>
+            <PlusLock title={t("Вернуть вещи можно по подписке")} />
           )}
         </>
       ) : null}
+
+      <TimelineBlock serverId={serverId} player={player} unlocked={unlocked} onPick={(id) => setBackupId(id)} />
 
       {lastUndo && (
         <div className="flex items-center justify-between gap-2 border-t border-line pt-2 text-[11.5px] text-ink-3">
@@ -208,6 +188,92 @@ export function RollbackPanel({ serverId, player }: { serverId: string; player: 
           <Button size="sm" variant="ghost" icon={<Undo2 className="size-3.5" />} loading={busy} onClick={() => void undo(lastUndo)}>
             {t("Отменить")}
           </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+const ago = (ts: number) => formatDateTime(ts)
+
+/** "Where did the items go": the player's items over the backups, the worst loss marked. */
+function TimelineBlock({ serverId, player, unlocked, onPick }: { serverId: string; player: string; unlocked: boolean; onPick: (backupId: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const [tl, setTl] = useState<ItemTimeline | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [icons, setIcons] = useState<Record<string, string | null>>({})
+
+  const load = async () => {
+    setLoading(true)
+    const r = await run(() => api.players.rollbackTimeline(serverId, player))
+    setLoading(false)
+    if (!r) return
+    setTl(r)
+    const ids = [...new Set(r.points.flatMap((p) => [...p.lost, ...p.gained].map((i) => (i.id.includes(':') ? i.id : `minecraft:${i.id}`))))]
+    if (ids.length) api.players.itemIcons(serverId, ids.slice(0, 200)).then(setIcons, () => undefined)
+  }
+
+  return (
+    <div className="border-t border-line pt-2">
+      <button
+        className="flex w-full items-center gap-1.5 text-left text-[12px] font-medium text-ink-2 hover:text-ink"
+        onClick={() => {
+          const next = !open
+          setOpen(next)
+          if (next && unlocked && !tl) void load()
+        }}
+      >
+        {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+        {t("Где пропали вещи: история по бэкапам")}
+      </button>
+      {open && (
+        <div className="mt-2">
+          {!unlocked ? (
+            <PlusLock title={t("История вещей — в подписке")} />
+          ) : loading || !tl ? (
+            <div className="flex items-center gap-2 text-[12px] text-ink-3">
+              <Spinner className="size-3.5" /> {t("Читаю бэкапы…")}
+            </div>
+          ) : (
+            <IconsContext.Provider value={icons}>
+              <ol className="flex flex-col">
+                {tl.points.map((p, i) => {
+                  const worst = !!tl.suggestedBackupId && tl.points[i + 1]?.backupId === tl.suggestedBackupId
+                  const before = tl.points[i + 1]
+                  return (
+                    <li key={p.backupId ?? 'now'} className={clsx('flex flex-col gap-1 border-l-2 py-1.5 pl-3', worst ? 'border-danger' : 'border-line')}>
+                      <div className="flex items-center justify-between gap-2 text-[11.5px]">
+                        <span className={clsx('font-medium', worst ? 'text-danger-ink' : 'text-ink-2')}>
+                          {p.backupId ? ago(p.at) : t("Сейчас")}
+                          {p.xpLevel !== undefined && <span className="ml-2 font-normal text-ink-3">{t("ур. {0}", p.xpLevel)}</span>}
+                        </span>
+                        {worst && before?.backupId && (
+                          <Button size="sm" variant="danger" onClick={() => onPick(before.backupId!)}>
+                            {t("Взять бэкап до этого")}
+                          </Button>
+                        )}
+                      </div>
+                      {!p.found ? (
+                        <span className="text-[11px] text-ink-3">{t("Игрока в этом бэкапе нет")}</span>
+                      ) : p.lost.length || p.gained.length ? (
+                        <div className="flex flex-wrap items-center gap-1">
+                          {p.lost.slice(0, 8).map((it) => (
+                            <div key={`l-${it.id}`} className="w-7 rounded-md ring-1 ring-danger/50" title={t("Пропало: {0} ×{1}", it.id, it.count)}>
+                              <Slot item={{ slot: -1, id: it.id, count: it.count }} />
+                            </div>
+                          ))}
+                          {p.gained.length > 0 && <span className="ml-1 text-[11px] text-ink-3">{t("+ новых предметов: {0}", p.gained.length)}</span>}
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-ink-3">{before ? t("Без изменений") : t("Самый старый бэкап")}</span>
+                      )}
+                    </li>
+                  )
+                })}
+              </ol>
+              {tl.suggestedBackupId && <p className="mt-1 text-[11px] text-ink-3">{t("Красным отмечен момент, когда пропало самое ценное.")}</p>}
+            </IconsContext.Provider>
+          )}
         </div>
       )}
     </div>

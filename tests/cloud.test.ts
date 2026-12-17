@@ -367,7 +367,7 @@ describe('BlockPilot Cloud', () => {
     expect(link).toMatchObject({ currency: 'XTR', prices: [{ amount: 200 }], subscription_period: 2592000 })
     expect(link.payload).toMatch(/^rollback:555:/)
     const offer = lastCall('sendMessage')!.params
-    expect(offer.text).toMatch(/Откат игрока \+ 2 сервера[\s\S]*200 ⭐ в месяц[\s\S]*бесплатно[\s\S]*\+2<\/b> к лимиту/)
+    expect(offer.text).toMatch(/BlockPilot\+<\/b> — 200 ⭐ в месяц[\s\S]*Откат игрока[\s\S]*Откат участка[\s\S]*Где пропали вещи[\s\S]*Чат-мост[\s\S]*\+2<\/b> к лимиту[\s\S]*бесплатно/)
     expect(offer.reply_markup.inline_keyboard[0][0]).toMatchObject({ text: 'Оформить за 200 ⭐', url: 'https://t.me/$invoice-test' })
 
     await cloud.bot.handle({ update_id: 30, pre_checkout_query: { id: 'pr1', from, currency: 'XTR', total_amount: 50, invoice_payload: link.payload } } as any)
@@ -384,7 +384,7 @@ describe('BlockPilot Cloud', () => {
     })
     await cloud.bot.handle(pay('sub-1', sec + 2592000, true, 33) as any)
     await cloud.bot.handle(pay('sub-1', sec + 2592000, true, 33) as any) // duplicate delivery
-    expect(toUser().text).toMatch(/Подписка оформлена[\s\S]*по подписке 2/)
+    expect(toUser().text).toMatch(/BlockPilot\+ оформлена[\s\S]*по подписке 2/)
     const subbed = await client.sync(1)
     expect(subbed.rollbackUntil).toBe((sec + 2592000) * 1000)
     expect(subbed.maxServers).toBe(baseLimit + 2) // +2 server slots while subscribed
@@ -411,7 +411,7 @@ describe('BlockPilot Cloud', () => {
     expect(lastCall('editUserStarSubscription')!.params).toMatchObject({ user_id: 555, telegram_payment_charge_id: 'sub-2', is_canceled: true })
     expect(toUser().text).toMatch(/Автопродление выключено/)
     await cloud.bot.handle(msg('/status') as any)
-    expect(toUser().text).toMatch(/Откат игрока: оплачен до .*автопродление выключено/)
+    expect(toUser().text).toMatch(/BlockPilot\+: оплачен до .*автопродление выключено/)
     await cloud.bot.handle(cb('sub:resume') as any)
     expect(lastCall('editUserStarSubscription')!.params).toMatchObject({ is_canceled: false })
 

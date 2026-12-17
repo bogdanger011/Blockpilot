@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events'
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { CloudStatus } from '@shared/types'
+import { plusActive, type CloudStatus } from '@shared/types'
 import { generateKeyPair, privateKeyFrom, publicKeyFrom, signRequest, verifyToken, type Entitlements } from '../../../server/src/protocol'
 import { env } from './env'
 import { t } from '@shared/i18n'
@@ -125,8 +125,7 @@ export class CloudClient extends EventEmitter {
 
   /** Player rollback is unlocked: a paid subscription in a verified token, or a build without the cloud. */
   rollbackAllowed(now = Date.now()): boolean {
-    const st = this.status(now)
-    return !st.enabled || (!st.banned && !!st.rollbackUntil && st.rollbackUntil > now)
+    return plusActive(this.status(now), now)
   }
 
   private verifiedToken(now: number): Entitlements | null {

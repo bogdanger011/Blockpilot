@@ -5,6 +5,7 @@ import { dateLocale, getLanguage, resolveLanguage, t } from '@shared/i18n'
 
 import type { CraftApi } from '@shared/api'
 import type {
+  AreaUndo,
   RollbackUndo,
   BedrockStatus,
   WatchdogEvent,
@@ -316,7 +317,7 @@ function savedMockLanguage(): AppSettings['language'] {
 const mockSettings: AppSettings = { geoIpEnabled: true, backupRoot: '', stopTimeoutSec: 90, confirmOnQuit: true, afkMinutes: 5, language: savedMockLanguage() }
 
 const mockTools: Record<import('@shared/types').ToolId, boolean> = { spark: true, chunky: false, bluemap: false }
-let mockTg: import('@shared/types').TelegramStatus = { configured: false, linked: false, events: { crash: true, startStop: true, players: true, backups: false }, polling: false }
+let mockTg: import('@shared/types').TelegramStatus = { configured: false, linked: false, events: { crash: true, startStop: true, players: true, backups: false }, bridge: false, polling: false }
 let mockTunnel: import('@shared/types').TunnelStatus = { state: 'off', addresses: [], lines: [] }
 
 const demoHit = (source: 'modrinth' | 'curseforge' | 'hangar' | 'spigot', id: string, title: string, description: string, downloads: number, categories: string[], extra: Partial<import('@shared/types').CatalogHit> = {}): import('@shared/types').CatalogHit => ({
@@ -449,6 +450,7 @@ export function createMockApi(): CraftApi {
   }
   const rollbackUndos: Record<string, RollbackUndo[]> = {}
   const rolledBack = new Set<string>()
+  const areaUndos: Record<string, AreaUndo[]> = {}
   const netState = { mapped: false, firewall: false, auto: false, javaBlocked: demoFlag('javablock'), upnpOn: !demoFlag('noupnp'), scans: 0 }
   const netReport = (id: string): NetworkReport => ({
     serverId: id,
@@ -837,6 +839,32 @@ export function createMockApi(): CraftApi {
         return { undo, kicked: online }
       },
       rollbackUndoList: async (id) => rollbackUndos[id] ?? [],
+      rollbackTimeline: async (id, name) => {
+        if (!(mockCloud.rollbackUntil && mockCloud.rollbackUntil > now())) throw new Error(L('Это работает по подписке BlockPilot+.', 'This needs the BlockPilot+ subscription.'))
+        await wait(700)
+        const list = [...(backups[id] ?? [])].sort((a, b) => b.createdAt - a.createdAt).slice(0, 6)
+        const back = rolledBack.has(`${id}/${name}`)
+        const big = [
+          { id: 'minecraft:diamond', count: 64 },
+          { id: 'minecraft:golden_apple', count: 12 },
+          { id: 'minecraft:totem_of_undying', count: 2 },
+          { id: 'minecraft:netherite_pickaxe', count: 1 },
+          { id: 'minecraft:netherite_sword', count: 1 }
+        ]
+        const points = [
+          { at: now(), found: true, xpLevel: back ? 34 : 0, lost: back ? [] : big, gained: back ? [] : [{ id: 'minecraft:dirt', count: 3 }], lossScore: back ? 0 : 1300 },
+          ...list.map((b, i) => ({
+            backupId: b.id,
+            at: b.createdAt,
+            found: true,
+            xpLevel: 34 - i,
+            lost: i === 1 ? [{ id: 'minecraft:cooked_beef', count: 12 }] : [],
+            gained: i === 0 ? [{ id: 'minecraft:diamond', count: 8 }] : [],
+            lossScore: i === 1 ? 12 : 0
+          }))
+        ]
+        return { player: name, points, suggestedBackupId: back ? undefined : list[0]?.id }
+      },
       rollbackUndo: async (id, undoId) => {
         const u = (rollbackUndos[id] ?? []).find((x) => x.id === undoId)
         if (!u) throw new Error(L('Копия для отмены не найдена', 'Undo copy not found'))
@@ -895,11 +923,12 @@ export function createMockApi(): CraftApi {
         mockTg = { ...mockTg, configured: true, botUsername: 'MyServersBot', polling: true }
         return mockTg
       },
-      clear: async () => (mockTg = { configured: false, linked: false, events: mockTg.events, polling: false }),
+      clear: async () => (mockTg = { configured: false, linked: false, events: mockTg.events, bridge: false, polling: false }),
       link: async () => {
         setTimeout(() => (mockTg = { ...mockTg, linked: true, chatTitle: 'Bogdan' }), 1500)
       },
       setEvents: async (p) => (mockTg = { ...mockTg, events: { ...mockTg.events, ...p } }),
+      setBridge: async (on) => (mockTg = { ...mockTg, bridge: on }),
       test: async () => {}
     },
     network: {
@@ -1313,6 +1342,27 @@ export function createMockApi(): CraftApi {
         s.config = { ...s.config, backup }
         emit('servers:changed', [...servers])
         return backup
+      },
+      areaPreview: async (id, _backupId, area) => {
+        await wait(500)
+        const n = (Math.floor(area.x2 / 16) - Math.floor(area.x1 / 16) + 1) * (Math.floor(area.z2 / 16) - Math.floor(area.z1 / 16) + 1)
+        return { chunks: n, changed: Math.ceil(n * 0.3), missingInBackup: 0, regionFiles: 1, running: get(id).state.status === 'online' }
+      },
+      areaRollback: async (id, backupId, area) => {
+        if (!(mockCloud.rollbackUntil && mockCloud.rollbackUntil > now())) throw new Error(L('Это работает по подписке BlockPilot+.', 'This needs the BlockPilot+ subscription.'))
+        await wait(1200)
+        const n = (Math.floor(area.x2 / 16) - Math.floor(area.x1 / 16) + 1) * (Math.floor(area.z2 / 16) - Math.floor(area.z1 / 16) + 1)
+        const u = { id: `${now()}-area`, createdAt: now(), backupId, area, chunks: n }
+        areaUndos[id] = [u, ...(areaUndos[id] ?? [])]
+        pushLog(id, L(`[BlockPilot] Откат участка: X ${area.x1}…${area.x2}, Z ${area.z1}…${area.z2} (${n} чанков)`, `[BlockPilot] Area rollback: X ${area.x1}…${area.x2}, Z ${area.z1}…${area.z2} (${n} chunks)`), 'info')
+        return u
+      },
+      areaUndoList: async (id) => areaUndos[id] ?? [],
+      areaUndo: async (id, undoId) => {
+        const u = (areaUndos[id] ?? []).find((x) => x.id === undoId)
+        if (!u) throw new Error(L('Копия для отмены не найдена', 'Undo copy not found'))
+        areaUndos[id] = areaUndos[id].filter((x) => x !== u)
+        return u
       }
     }
   }

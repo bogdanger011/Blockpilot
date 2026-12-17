@@ -44,6 +44,11 @@ const webOnly = (): never => {
 }
 
 export function buildApi(core: CraftCore, host: Host, services: AppServices): ApiImpl {
+  /** BlockPilot+ features check the signed subscription here, in the main process, not only in the UI. */
+  const needPlus = () => {
+    if (!services.cloud.rollbackAllowed())
+      throw new Error(t("Это работает по подписке BlockPilot+: {0} ⭐ в месяц в Telegram-боте BlockPilot. Если вы уже оформили её, нажмите «Обновить» в Настройки → Аккаунт.", ROLLBACK_STARS))
+  }
   // keep the server count in the admin panel current
   const syncCloud = () => void services.cloud.sync(core.processes.all().length)
   const dirOf = (id: string) => core.server(id).dir
@@ -344,9 +349,12 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       action: (id, action) => core.playerAction(id, action),
       rollbackPreview: (id, player, backupId) => core.playerRollback(id).preview(player, backupId),
       rollback: async (id, player, backupId, parts) => {
-        if (!services.cloud.rollbackAllowed())
-          throw new Error(t("Откат игрока работает по подписке: {0} ⭐ в месяц в Telegram-боте BlockPilot. Если вы уже оформили её, нажмите «Обновить» в Настройки → Аккаунт.", ROLLBACK_STARS))
+        needPlus()
         return core.playerRollback(id).apply(player, backupId, parts)
+      },
+      rollbackTimeline: async (id, player) => {
+        needPlus()
+        return core.playerRollback(id).timeline(player)
       },
       rollbackUndoList: (id) => core.playerRollback(id).undoList(),
       rollbackUndo: (id, undoId) => core.playerRollback(id).undo(undoId)
@@ -398,6 +406,10 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
         const clean: Record<string, boolean> = {}
         for (const k of ['crash', 'startStop', 'players', 'backups'] as const) if (patch && typeof patch[k] === 'boolean') clean[k] = patch[k] as boolean
         return core.telegram.setEvents(clean)
+      },
+      setBridge: async (on) => {
+        if (on) needPlus()
+        return core.telegram.setBridge(!!on)
       },
       test: () => core.telegram.test()
     },
@@ -555,7 +567,14 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       restore: (id, backupId, safety) => core.backups.restore(id, backupId, safety),
       remove: (id, backupId) => core.backups.remove(id, backupId),
       reveal: async (id, backupId) => host.showItemInFolder(core.backups.resolve(id, backupId)),
-      updateSettings: (id, patch) => core.updateBackupSettings(id, patch)
+      updateSettings: (id, patch) => core.updateBackupSettings(id, patch),
+      areaPreview: (id, backupId, area) => core.areaRollback(id).preview(backupId, area),
+      areaRollback: async (id, backupId, area, restart) => {
+        needPlus()
+        return core.withServerStopped(id, restart, () => core.areaRollback(id).apply(backupId, area))
+      },
+      areaUndoList: (id) => core.areaRollback(id).undoList(),
+      areaUndo: (id, undoId, restart) => core.withServerStopped(id, restart, () => core.areaRollback(id).undo(undoId))
     }
   })
 }

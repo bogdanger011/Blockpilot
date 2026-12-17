@@ -41,7 +41,7 @@ export function classifyLine(line: string, prev: LogLevel = 'info'): LogLevel {
     if (lvl === 'ERROR' || lvl === 'SEVERE' || lvl === 'FATAL') return 'error'
     if (lvl === 'DEBUG' || lvl === 'TRACE') return 'debug'
     const msg = extractMessage(line)
-    if (/^<[^>]+> /.test(msg)) return 'chat'
+    if (/^(?:\[Not Secure\] )?<[^>]+> /.test(msg)) return 'chat'
     return 'info'
   }
   if (/^\s+at |^Caused by:|^\s*\.\.\. \d+ more|^[a-z]+(\.[a-zA-Z_$][\w$]*)+(Exception|Error)\b/.test(line)) {
@@ -95,7 +95,7 @@ const PATTERNS: [RegExp, (m: RegExpExecArray) => LogEvent | null][] = [
   [/^(\S+?)(?: \(formerly known as \S+\))? joined the game/, (m) => ({ kind: 'join', name: m[1] })],
   [/^(\S+?) left the game/, (m) => ({ kind: 'leave', name: m[1] })],
   [/^(\S+?) lost connection: (.*)$/, (m) => ({ kind: 'leave', name: m[1], reason: m[2] })],
-  [/^<([^>]+)> (.*)$/, (m) => ({ kind: 'chat', name: m[1], message: m[2] })],
+  [/^(?:\[Not Secure\] )?<([^>]+)> (.*)$/, (m) => ({ kind: 'chat', name: m[1], message: m[2] })],
   [/^Done \(([\d.,]+)s\)!/, (m) => ({ kind: 'done', seconds: Number(m[1].replace(',', '.')) })],
   [/^Starting minecraft server version (\S+)/, (m) => ({ kind: 'version', version: m[1] })],
   [
