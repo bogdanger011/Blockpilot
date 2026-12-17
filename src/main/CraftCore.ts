@@ -1557,7 +1557,9 @@ export class CraftCore {
     } finally {
       // a stopped server starts with autosave on anyway; a running one is asked (and warned about) here
       if (savingOff && s.isRunning()) await this.restoreCloneAutosave(id).catch(() => false)
-      for (const port of reservedPorts) this.cloneReservedPorts.delete(port)
+      // a registered copy keeps its ports reserved for this session: dropping them right after registration
+      // left a window where a parallel clone could see neither the reservation nor the new server's files
+      if (!registered) for (const port of reservedPorts) this.cloneReservedPorts.delete(port)
       this.cloneJobs.delete(taskId)
       this.cloneSources.delete(id)
       this.cloneLocked.delete(id)
