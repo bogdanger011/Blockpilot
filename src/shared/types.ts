@@ -328,6 +328,19 @@ export interface ServerSchedule {
 
 export type ServerIconPreset = 'grass' | 'stone' | 'nether' | 'end' | 'sand' | 'diamond'
 
+/** Why a player was turned away at login. */
+export type FailedLoginReason = 'auth' | 'whitelist' | 'version'
+
+/** The last player turned away at login, with the reason in the server log. */
+export interface FailedLogin {
+  /** Unknown when the server dropped the connection before the nick was sent (a version mismatch). */
+  name?: string
+  reason: FailedLoginReason
+  /** The game version the server asked for, if the log said. */
+  need?: string
+  at: number
+}
+
 export interface ServerRuntimeState {
   id: string
   status: ServerStatus
@@ -348,6 +361,8 @@ export interface ServerRuntimeState {
   eulaRequired?: boolean
   /** Java major the server asked for in its log (wrong Java installed). */
   javaRequired?: number
+  /** The last player who could not join (shown with a one-click fix while the server runs). */
+  failedLogin?: FailedLogin
   /** Why the last start failed, in plain words, with fixes (mods, memory, port...). */
   diagnosis?: CrashDiagnosis
   /** Stopped by sleep; the port is answered by BlockPilot and a join wakes it. */
@@ -898,6 +913,8 @@ export interface CreateServerInput {
   jvmArgs?: string
   /** Start the server right after installation. */
   startAfter?: boolean
+  /** Friends play without a licence (TLauncher…): online-mode=false. The whitelist stays the owner's choice. */
+  offlineMode?: boolean
   /** Build the server from a Modrinth modpack: a local .mrpack file or a Modrinth project id. type/version come from the pack. */
   /** `versionId`: a Modrinth version of the pack; omitted = the newest release. */
   modpack?: { path?: string; projectId?: string; versionId?: string }

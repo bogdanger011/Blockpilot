@@ -76,7 +76,9 @@ function state(id: string, status: ServerRuntimeState['status'], players: number
     address: `192.168.1.42:${port}`,
     rconConnected: status === 'online',
     startedAt: status === 'online' || status === 'starting' ? now() - uptimeMs : undefined,
-    onlineAt: status === 'online' ? now() - uptimeMs + 20000 : undefined
+    onlineAt: status === 'online' ? now() - uptimeMs + 20000 : undefined,
+    // #cantjoin = a friend on TLauncher was just turned away
+    failedLogin: status === 'online' && demoFlag('cantjoin') ? { name: 'Alex_2', reason: 'auth', at: now() } : undefined
   }
 }
 

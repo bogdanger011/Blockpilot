@@ -6,7 +6,7 @@ import { api, errorMessage } from '../api'
 import { useApp } from '../store'
 import { compact, formatBytes } from '../lib/format'
 import { Badge, Button, Select, Spinner, Toggle, cx } from '../components/ui'
-import { EulaCheckbox, StepRow } from './AddServerDialog'
+import { CrackedFriendsField, EulaCheckbox, StepRow } from './AddServerDialog'
 import { t } from '@shared/i18n'
 
 type Choice = { kind: 'file'; path: string; info: ModpackInfo } | { kind: 'catalog'; hit: ModpackHit }
@@ -49,6 +49,7 @@ export function ModpackForm({ onClose }: { onClose: () => void }) {
   const [searchError, setSearchError] = useState('')
   const [choice, setChoice] = useState<Choice | null>(null)
   const [eula, setEula] = useState(false)
+  const [cracked, setCracked] = useState(false)
   const [startAfter, setStartAfter] = useState(true)
   const [taskId, setTaskId] = useState('')
   const [state, setState] = useState<'form' | 'installing' | 'error'>('form')
@@ -99,6 +100,7 @@ export function ModpackForm({ onClose }: { onClose: () => void }) {
           acceptEula: eula,
           autoRcon: true,
           startAfter: startAfter && eula,
+          offlineMode: cracked || undefined,
           modpack: choice.kind === 'file' ? { path: choice.path } : { projectId: choice.hit.projectId, versionId: packVersions.versionId || undefined }
         },
         id
@@ -242,6 +244,7 @@ export function ModpackForm({ onClose }: { onClose: () => void }) {
             {t("Сразу запустить")}
             <Toggle checked={startAfter} onChange={setStartAfter} />
           </label>
+          <CrackedFriendsField value={cracked} onChange={setCracked} />
         </div>
       )}
 

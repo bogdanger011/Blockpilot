@@ -173,6 +173,26 @@ function IconPicker({ value, onChange }: { value: ServerIconPreset; onChange: (v
   )
 }
 
+/** "Friends play on TLauncher?": the server lets in players without a licence (online-mode=false). */
+export function CrackedFriendsField({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="space-y-1.5 rounded-xl border border-line-soft bg-card p-3 text-[12.5px]">
+      <label className="flex items-center justify-between gap-3">
+        <span>
+          {t("Друзья играют на TLauncher (без лицензии)")}
+          <span className="block text-[11px] text-ink-3">{t("Сервер будет пускать игроков без лицензии.")}</span>
+        </span>
+        <Toggle checked={value} onChange={onChange} />
+      </label>
+      {value && (
+        <div className="text-[11.5px] text-warn-ink">
+          {t("Без лицензии зайти под любым ником, даже под вашим, сможет любой, кто знает адрес. Если сервер не только для своих, включите белый список во вкладке «Админ-панель».")}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function EulaCheckbox({ checked, onChange, note }: { checked: boolean; onChange: (v: boolean) => void; note?: string }) {
   return (
     <label className="flex cursor-pointer items-start gap-2 text-[12.5px]">
@@ -247,6 +267,7 @@ function CreateWizard({ onClose }: { onClose: () => void }) {
   const [parent, setParent] = useState('')
   const [eula, setEula] = useState(false)
   const [startAfter, setStartAfter] = useState(true)
+  const [cracked, setCracked] = useState(false)
   const [autoRcon, setAutoRcon] = useState(true)
   const [aikar, setAikar] = useState(true)
   const [icon, setIcon] = useState<ServerIconPreset>('grass')
@@ -330,7 +351,8 @@ function CreateWizard({ onClose }: { onClose: () => void }) {
           autoRcon,
           icon,
           jvmArgs: aikar ? AIKAR_FLAGS : '',
-          startAfter: startAfter && eula
+          startAfter: startAfter && eula,
+          offlineMode: cracked || undefined
         },
         id
       )
@@ -532,6 +554,8 @@ function CreateWizard({ onClose }: { onClose: () => void }) {
           <EulaCheckbox checked={eula} onChange={setEula} note={startAfter ? t("(нужно для запуска)") : undefined} />
         </div>
       </div>
+
+      <CrackedFriendsField value={cracked} onChange={setCracked} />
 
       <div>
         <button type="button" className="flex items-center gap-1.5 text-[12px] text-ink-2 hover:text-ink" onClick={() => setAdvanced(!advanced)}>

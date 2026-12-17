@@ -355,6 +355,7 @@ export const SCHEMAS: Schemas = {
         icon: opt(ICON),
         jvmArgs: opt(ARGS_LINE),
         startAfter: opt(bool),
+        offlineMode: opt(bool),
         modpack: opt(obj({ path: opt(PATH), projectId: opt(PROJECT), versionId: opt(str({ min: 1, max: 64, pattern: /^[\w-]+$/ })) }))
       }),
       TASK

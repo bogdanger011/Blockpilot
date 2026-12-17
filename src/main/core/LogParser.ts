@@ -1,5 +1,5 @@
 // Parses Minecraft server console output (Vanilla / Paper / Spigot / Fabric / Forge formats).
-import type { Gamemode, LogLevel } from '@shared/types'
+import type { FailedLoginReason, Gamemode, LogLevel } from '@shared/types'
 
 export type LogEvent =
   | { kind: 'uuid'; name: string; uuid: string }
@@ -21,6 +21,8 @@ export type LogEvent =
   | { kind: 'player-command'; name: string; command: string }
   /** The server needs another Java major (too old, or legacy Forge on a too new Java). */
   | { kind: 'java-mismatch'; required: number }
+  /** Someone was turned away at login: no licence (TLauncher…), not on the whitelist, or another game version. */
+  | { kind: 'login-failed'; name?: string; reason: FailedLoginReason; need?: string }
 
 // eslint-disable-next-line no-control-regex
 const ANSI_RE = /\u001b\[[0-9;?]*[A-Za-z]/g
@@ -78,7 +80,27 @@ export function parseAddress(raw: string): string {
   return a.replace(/%.*$/, '')
 }
 
+const LOGIN_FAILED_RE =
+  /^(?!(?:\[Not Secure\] )?<)(?:Disconnecting )?(.*?)(?::| lost connection:) (Failed to verify username|You are not white-?listed on this server|Outdated client|Outdated server|Incompatible client)(.*)$/i
+
+/** "Steve (/1.2.3.4:5)", "com.mojang.authlib.GameProfile@1a[id=<null>,name=Steve,…] (/…)", "/1.2.3.4:5" → the nick, if any. */
+function loginName(who: string): string | undefined {
+  const profile = /name=([A-Za-z0-9_.*]{1,32})[,\]]/.exec(who)
+  if (profile) return profile[1]
+  const plain = /^([A-Za-z0-9_.*]{1,32})(?: \(|$)/.exec(who.trim())
+  return plain ? plain[1] : undefined
+}
+
+function loginFailed(m: RegExpExecArray): LogEvent {
+  const what = m[2].toLowerCase()
+  const reason: FailedLoginReason = what.startsWith('failed') ? 'auth' : what.includes('listed') ? 'whitelist' : 'version'
+  const need = reason === 'version' ? /(?:Please use|I'm still on) ([\w.\- ]+?)!?\s*$/i.exec(m[3])?.[1] : undefined
+  return { kind: 'login-failed', name: loginName(m[1]), reason, ...(need ? { need } : {}) }
+}
+
 const PATTERNS: [RegExp, (m: RegExpExecArray) => LogEvent | null][] = [
+  // before "lost connection", which would otherwise read it as an ordinary leave
+  [LOGIN_FAILED_RE, loginFailed],
   [/^UUID of player (\S+) is ([0-9a-fA-F-]{32,36})/, (m) => ({ kind: 'uuid', name: m[1], uuid: m[2].toLowerCase() })],
   [
     /^(\S+?)\[(.+?)\] logged in with entity id -?\d+ at \((?:\[([^\]]+)\])?\s*(-?[\d.E-]+), (-?[\d.E-]+), (-?[\d.E-]+)\)/,

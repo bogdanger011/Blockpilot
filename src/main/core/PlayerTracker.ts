@@ -366,7 +366,9 @@ export class PlayerTracker extends EventEmitter {
         this.changed()
         break
       }
+      case 'login-failed':
       case 'leave': {
+        if (!ev.name) break
         const key = ev.name.toLowerCase()
         const s = this.online.get(key)
         if (s) {
