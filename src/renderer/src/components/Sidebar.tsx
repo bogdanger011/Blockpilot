@@ -79,7 +79,7 @@ function AddButton() {
   const full = max !== null && max !== undefined && count >= max
   return (
     <>
-      <Button className="w-full" icon={full ? <Star className="size-4" /> : <Plus className="size-4" />} variant={full ? 'warn' : 'secondary'} onClick={() => openDialog(full ? { kind: 'limit' } : { kind: 'add' })}>
+      <Button data-tour="add-server" className="w-full" icon={full ? <Star className="size-4" /> : <Plus className="size-4" />} variant={full ? 'warn' : 'secondary'} onClick={() => openDialog(full ? { kind: 'limit' } : { kind: 'add' })}>
         {full ? t("Увеличить лимит") : t("Добавить сервер")}
       </Button>
       {max !== null && max !== undefined && (
@@ -133,7 +133,7 @@ export function Sidebar() {
         </nav>
         <div className="flex flex-col items-center gap-1 border-t border-line-soft pt-2">
           {canCreate && (
-            <button className="rounded-md p-2 text-ink-3 hover:bg-elevated hover:text-ink" title={t("Добавить сервер")} onClick={() => openDialog({ kind: 'add' })}>
+            <button data-tour="add-server" className="rounded-md p-2 text-ink-3 hover:bg-elevated hover:text-ink" title={t("Добавить сервер")} onClick={() => openDialog({ kind: 'add' })}>
               <Plus className="size-4" />
             </button>
           )}

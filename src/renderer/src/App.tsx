@@ -34,6 +34,7 @@ import { VpsDialog } from './dialogs/VpsDialog'
 import { CloneDialog } from './dialogs/CloneDialog'
 import { DiagnosisBanner } from './components/DiagnosisBanner'
 import { BanScreen, ConsentScreen } from './components/CloudGate'
+import { Onboarding } from './components/Onboarding'
 import { ConfirmDialog } from './dialogs/ConfirmDialog'
 import { PlayerDrawer } from './players/PlayerDrawer'
 import { PlayerActionDialog } from './players/PlayerActionDialog'
@@ -155,6 +156,7 @@ export function App() {
       )}
       <Dialogs />
       <CloudGates />
+      <Onboarding />
       <ConfirmDialog />
       <Toasts />
       <GlobalDrop />

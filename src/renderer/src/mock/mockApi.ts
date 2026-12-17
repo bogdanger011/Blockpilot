@@ -314,7 +314,8 @@ function savedMockLanguage(): AppSettings['language'] {
     return 'auto'
   }
 }
-const mockSettings: AppSettings = { geoIpEnabled: true, backupRoot: '', stopTimeoutSec: 90, confirmOnQuit: true, afkMinutes: 5, language: savedMockLanguage() }
+// #welcome shows the first-run welcome and tour in the demo
+const mockSettings: AppSettings = { geoIpEnabled: true, backupRoot: '', stopTimeoutSec: 90, confirmOnQuit: true, afkMinutes: 5, language: savedMockLanguage(), onboardingDone: !demoFlag('welcome') }
 
 const mockTools: Record<import('@shared/types').ToolId, boolean> = { spark: true, chunky: false, bluemap: false }
 let mockTg: import('@shared/types').TelegramStatus = { configured: false, linked: false, events: { crash: true, startStop: true, players: true, backups: false }, bridge: false, polling: false }

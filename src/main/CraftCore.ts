@@ -273,8 +273,10 @@ export class CraftCore {
         this.bus.emit(e, p)
       }) as Emit
     }
+    const settingsExisted = existsSync(join(opts.dataDir, 'settings.json'))
     this.settings = new JsonStore<AppSettings>(join(opts.dataDir, 'settings.json'), DEFAULT_SETTINGS)
     this.serversStore = new JsonStore<ServersFile>(join(opts.dataDir, 'servers.json'), { servers: [] })
+    this.markOnboarding(settingsExisted)
     this.geo.enabled = this.settings.get().geoIpEnabled
     this.updates = new UpdateCenter(this.mods, join(opts.dataDir, 'updates'))
     this.modScanner = new ModScanner(join(opts.dataDir, 'mod-scan-cache.json'))
@@ -1712,6 +1714,17 @@ export class CraftCore {
   async setGamerule(id: string, name: string, value: string): Promise<CommandResult> {
     if (!/^[a-zA-Z0-9_:]+$/.test(name) || !/^[a-zA-Z0-9_-]+$/.test(value)) throw new Error(tr(tr("Неверное правило")))
     return this.server(id).exec(`gamerule ${name} ${value}`, 'rcon')
+  }
+
+  /**
+   * The welcome and tour are for a real first start only: no settings file before this run and no
+   * servers. An update (settings already there) or a damaged settings file with servers counts as done,
+   * so the tour never comes back after an update. Decided once, then kept in settings.json.
+   */
+  private markOnboarding(settingsExisted: boolean): void {
+    if (this.settings.get().onboardingDone !== undefined) return
+    const firstRun = !settingsExisted && this.serversStore.get().servers.length === 0
+    this.settings.set({ ...this.settings.get(), onboardingDone: !firstRun }).catch(() => undefined)
   }
 
   totalMemGB(): number {

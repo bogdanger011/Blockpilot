@@ -280,6 +280,7 @@ export const SCHEMAS: Schemas = {
           afkMinutes: num(0, 1440),
           backupMirror: opt(str({ max: 4096 })),
           language: oneOf('auto', 'ru', 'en'),
+          onboardingDone: opt(bool),
           protection: opt(obj({ enabled: bool, ramWarnPercent: num(50, 99, true), diskWarnGB: num(1, 10_000), javaWarnPercent: num(50, 100, true) }))
         },
         { unknown: 'drop', partial: true }
