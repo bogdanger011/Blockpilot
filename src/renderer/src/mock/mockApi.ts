@@ -517,7 +517,20 @@ export function createMockApi(): CraftApi {
       installUpdate: async () => undefined,
       minimize: async () => undefined,
       toggleMaximize: async () => undefined,
-      close: async () => undefined
+      close: async () => undefined,
+      // #lowdisk / #lowram show the resource protection warnings in the demo
+      protection: async () => {
+        const low = demoFlag('lowdisk'), ram = demoFlag('lowram')
+        const alerts: import('@shared/types').ProtectionAlert[] = []
+        if (low) alerts.push({ key: 'disk:C', level: 'warning', title: L('Мало места на диске (диск C:)', 'Low disk space (drive C:)'), detail: L('Свободно 7.4 ГБ.', '7.4 GB free.'), since: now() })
+        if (ram) alerts.push({ key: 'ram', level: 'critical', title: L('Мало оперативной памяти', 'Low memory'), detail: L('Занято 96% (15.4 из 16 ГБ).', '96% used (15.4 of 16 GB).'), since: now() })
+        return {
+          enabled: true,
+          level: ram ? 'critical' : low ? 'warning' : 'normal',
+          host: { t: now(), cpu: 23, memTotalMB: 16384, memAvailableMB: ram ? 650 : 7300, disks: [{ path: 'C:\\', label: L('диск C:', 'drive C:'), freeGB: low ? 7.4 : 182, totalGB: 476 }] },
+          alerts
+        }
+      }
     },
     java: {
       detect: async () => {
@@ -1142,6 +1155,25 @@ export function createMockApi(): CraftApi {
     properties: {
       get: async () => ({ ...properties }),
       save: async (_id, values) => void Object.assign(properties, values)
+    },
+    journal: {
+      list: async (filter) => {
+        const t0 = now()
+        const all: import('@shared/access').AuditEntry[] = [
+          { id: 'a1', at: t0 - 60_000, action: 'servers.start', category: 'server', source: 'local', serverId: 'smp', serverName: 'Survival SMP', ok: true, result: 'ok' },
+          { id: 'a2', at: t0 - 5 * 60_000, action: 'backup.finished', category: 'backups', source: 'system', serverId: 'smp', serverName: 'Survival SMP', ok: true, result: 'warning', error: L('Бэкап создан, но неполный: сервер не подтвердил save-all', 'Backup made but incomplete: save-all not confirmed') },
+          { id: 'a3', at: t0 - 22 * 60_000, action: 'telegram.restart', category: 'server', source: 'telegram', serverId: 'sky', serverName: 'Skyblock Season 4', ok: true, result: 'ok' },
+          { id: 'a4', at: t0 - 47 * 60_000, action: 'telegram.denied', category: 'security', source: 'telegram', ok: false, result: 'failed', error: 'not the owner of the linked chat', detail: 'command=/stop from=55512' },
+          { id: 'a5', at: t0 - 2 * 3600_000, action: 'files.write', category: 'files', source: 'web', username: 'kirill', ip: '95.24.10.7', serverId: 'smp', serverName: 'Survival SMP', ok: true, result: 'ok', detail: 'path=server.properties' },
+          { id: 'a6', at: t0 - 3 * 3600_000, action: 'server.crash', category: 'server', source: 'system', serverId: 'mod', serverName: 'Create Modded', ok: false, result: 'failed', error: L('Несовместимые моды: create 0.5.1 требует flywheel', 'Incompatible mods: create 0.5.1 needs flywheel') },
+          { id: 'a7', at: t0 - 3 * 3600_000 + 9000, action: 'server.autorestart', category: 'server', source: 'system', serverId: 'mod', serverName: 'Create Modded', ok: true, result: 'ok' },
+          { id: 'a8', at: t0 - 26 * 3600_000, action: 'mods.install', category: 'mods', source: 'local', serverId: 'mod', serverName: 'Create Modded', ok: true, result: 'ok', detail: 'mod=sodium' }
+        ]
+        const f = filter ?? {}
+        return all.filter((e) => (!f.category || e.category === f.category) && (!f.result || e.result === f.result) && (!f.source || e.source === f.source) && (!f.serverId || e.serverId === f.serverId) && (!f.from || e.at >= f.from) && (!f.q || JSON.stringify(e).toLowerCase().includes(f.q.toLowerCase())))
+      },
+      clear: async () => 0,
+      export: async (format) => (format === 'json' ? '[]' : 'at,action')
     },
     vps: {
       status: async () => ({ available: true, saved: mockVps.saved, hasPassword: !!mockVps.password }),

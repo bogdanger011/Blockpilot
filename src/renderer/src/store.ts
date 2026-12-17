@@ -13,8 +13,7 @@ import type {
   StatsSample,
   CloudStatus,
   ToastEvent,
-  UpdateStatus
-} from '@shared/types'
+  UpdateStatus, ProtectionStatus } from '@shared/types'
 import { api, errorMessage } from './api'
 import { readStore, writeStore } from './lib/storage'
 import { t } from '@shared/i18n'
@@ -56,6 +55,7 @@ interface AppState {
   backupsVersion: number
   update: UpdateStatus | null
   cloud: CloudStatus | null
+  protection: ProtectionStatus | null
 
   init(): Promise<void>
   select(id: string): void
@@ -89,6 +89,7 @@ export const useApp = create<AppState>((set, get) => ({
   backupsVersion: 0,
   update: null,
   cloud: null,
+  protection: null,
 
   async init() {
     const [info, servers, me] = await Promise.all([api.app.getInfo(), api.servers.list(), api.access.me().catch(() => null)])
@@ -204,6 +205,8 @@ function subscribe(): void {
   api.on('update', (u) => set({ update: u }))
   api.on('cloud', (c) => set({ cloud: c }))
   void api.cloud.status().then((c) => set({ cloud: c }))
+  api.on('protection', (p) => set({ protection: p }))
+  void api.app.protection().then((p) => set({ protection: p }), () => undefined)
   void api.app.updateStatus().then((u) => set({ update: u }))
 }
 

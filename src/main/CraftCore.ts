@@ -30,7 +30,7 @@ import type {
   UpdateCenterStatus,
   UpdateHistoryEntry
 } from '@shared/types'
-import { plusActive } from '@shared/types'
+import { plusActive, type ProtectionAlert } from '@shared/types'
 import type { LogEvent } from './core/LogParser'
 import { DEFAULT_BACKUP_SETTINGS, isPluginServer, recommendedJavaFor } from '@shared/minecraft'
 import { JsonStore } from './core/Store'
@@ -38,6 +38,10 @@ import { ManagedServer, ServerProcessManager } from './core/ServerProcessManager
 import { offlineUuid, PlayerTracker } from './core/PlayerTracker'
 import { PlayerRollback } from './core/PlayerRollback'
 import { AreaRollback } from './core/AreaRollback'
+import { ResourceGuard } from './core/ResourceGuard'
+import { AuditLog } from './core/AuditLog'
+import { renameSync, existsSync as existsSyncAudit } from 'node:fs'
+import { parse as parsePath } from 'node:path'
 import { ResourceMonitor } from './core/ResourceMonitor'
 import { ModManager, type ModServerRef } from './core/ModManager'
 import { ModFixer } from './core/ModFixer'
@@ -214,6 +218,12 @@ export class CraftCore {
   readonly serversStore: JsonStore<ServersFile>
   readonly processes: ServerProcessManager
   readonly monitor = new ResourceMonitor()
+  readonly guard: ResourceGuard
+  /** One journal for the app, the 24/7 panel, Telegram and system events (audit.jsonl in the data folder). */
+  readonly audit: AuditLog
+  /** Latest Java process memory per server (MB) and whether this run hit OutOfMemoryError. */
+  private javaMem = new Map<string, number>()
+  private oom = new Set<string>()
   readonly mods = new ModManager()
   readonly modScanner: ModScanner
   /** Machine-level malware traces are reported once per run. */
@@ -284,6 +294,7 @@ export class CraftCore {
             await this.startServer(id, { skipModCheck: true })
           }),
         bridgeAllowed: () => plusActive(this.opts.license?.()),
+        audit: (e) => this.audit?.add({ ...e, source: 'telegram', category: e.category ?? 'server' }),
         chatToGame: async (from, text) => {
           const clean = text.replace(/[\u0000-\u001f\u007f\u00a7]/g, ' ').trim().slice(0, 256)
           if (!clean) return 0
@@ -325,7 +336,10 @@ export class CraftCore {
       stopTimeoutSec: () => this.settings.get().stopTimeoutSec,
       crashHandled: (id) => this.watchdog.handlesCrashes(this.server(id)),
       // the classic autoRestart after a crash goes through the full start (not a manual start: counters stay)
-      autoStart: (id) => this.startServer(id, { skipModCheck: true, by: 'watchdog' }),
+      autoStart: (id) => {
+        this.audit.add({ action: 'server.autorestart', source: 'system', serverId: id, ok: true, detail: 'after a crash' })
+        return this.startServer(id, { skipModCheck: true, by: 'watchdog' })
+      },
       startBlocked: (id) =>
         this.cloneLocked.has(id)
           ? tr(tr("Сервер сейчас копируется — запустите его, когда копирование закончится"))
@@ -344,10 +358,48 @@ export class CraftCore {
     this.backups = new BackupManager(() => this.backupRoot())
     this.processes.on('state', (st) => opts.emit('server:state', st))
     this.processes.on('log', (id: string, lines) => opts.emit('server:log', { serverId: id, lines }))
-    this.monitor.on('sample', (id: string, sample, memMaxMB: number) => opts.emit('server:stats', { serverId: id, sample, memMaxMB }))
+    this.monitor.on('sample', (id: string, sample, memMaxMB: number) => {
+      this.javaMem.set(id, sample.memMB)
+      opts.emit('server:stats', { serverId: id, sample, memMaxMB })
+    })
+    // the 24/7 panel kept its journal in web-audit.jsonl: it becomes the shared one
+    const auditFile = join(opts.dataDir, 'audit.jsonl')
+    for (const [a, b] of [['web-audit.jsonl', 'audit.jsonl'], ['web-audit.jsonl.1', 'audit.jsonl.1']])
+      try {
+        if (existsSyncAudit(join(opts.dataDir, a)) && !existsSyncAudit(join(opts.dataDir, b))) renameSync(join(opts.dataDir, a), join(opts.dataDir, b))
+      } catch {
+        /* keep the old file, start a new journal */
+      }
+    this.audit = new AuditLog(auditFile)
+    this.audit.nameOf = (id) => this.processes.all().find((s) => s.id === id)?.config.name
+    this.guard = new ResourceGuard({
+      settings: () => this.settings.get().protection,
+      paths: () => {
+        const disk = (p: string, fallback: string) => (process.platform === 'win32' ? tr("диск {0}", parsePath(p).root.replace(/\\$/, '')) : fallback)
+        return [{ path: this.backupRoot(), label: disk(this.backupRoot(), tr("бэкапы")) }, ...this.processes.all().map((s) => ({ path: s.dir, label: disk(s.dir, s.config.name) }))]
+      },
+      servers: () =>
+        this.processes.all().map((s) => ({
+          id: s.id,
+          name: s.config.name,
+          running: s.isRunning(),
+          memMB: s.isRunning() ? (this.javaMem.get(s.id) ?? null) : null,
+          memMaxMB: s.config.memoryMaxGB * 1024,
+          fixedHeap: s.config.memoryMinGB >= s.config.memoryMaxGB,
+          oom: this.oom.has(s.id)
+        }))
+    })
+    this.guard.on('status', (st) => opts.emit('protection', st))
+    this.guard.on('alert', (a: ProtectionAlert) => {
+      opts.emit('toast', { kind: a.level === 'critical' ? 'error' : 'warning', title: a.title, message: a.detail })
+      if (a.level === 'critical') void this.telegram.notify(`🚨 <b>${escapeHtml(a.title)}</b>\n${escapeHtml(a.detail)}`, 'crash')
+      this.audit.add({ action: 'system.resources', source: 'system', category: 'system', serverId: a.serverId, ok: true, result: a.level === 'critical' ? 'failed' : 'warning', detail: a.title })
+    })
+    this.guard.start()
     this.backups.on('status', (st) => opts.emit('backup:status', st))
     this.backups.on('changed', (id: string) => opts.emit('backups:changed', { serverId: id }))
     // world saving could not be turned back on after a hot backup: the owner must know right away
+    this.backups.on('critical', ({ serverId, message }: { serverId: string; message: string }) => this.audit.add({ action: 'backup.save-on', source: 'system', serverId, ok: false, error: message }))
     this.backups.on('critical', ({ serverId, message }: { serverId: string; message: string }) => void this.telegram.notify(`🚨 <b>${escapeHtml(this.processes.all().find((s) => s.id === serverId)?.config.name ?? serverId)}</b>: ${escapeHtml(message)}`, 'crash'))
     for (const cfg of this.serversStore.get().servers) this.attach(this.normalize(cfg))
     this.recovered = this.recoverUpdates()
@@ -405,6 +457,14 @@ export class CraftCore {
   private attach(cfg: ServerConfig): ManagedServer {
     const s = this.processes.add(cfg)
     void this.watchdog.watch(s)
+    // resource protection: a Java OutOfMemoryError in this run's log is a critical warning until the next start
+    s.on('log', (lines: { text: string }[]) => {
+      if (lines.some((l) => /java\.lang\.OutOfMemoryError/.test(l.text))) this.oom.add(s.id)
+    })
+    s.on('state', () => {
+      if (s.state.status === 'starting') this.oom.delete(s.id)
+      if (!s.isRunning()) this.javaMem.delete(s.id)
+    })
     // chat bridge: game chat to the linked Telegram chat (the service checks the subscription and the switch)
     s.on('log-event', (ev: LogEvent) => {
       if (ev.kind !== 'chat') return
@@ -804,7 +864,10 @@ export class CraftCore {
       if (st.status === 'online') void this.telegram.notify(tr("🟢 <b>{0}</b> запущен", name(st.id)), 'startStop')
       else if (st.status === 'offline' && (prev === 'stopping' || prev === 'online')) void this.telegram.notify(tr("⚪️ <b>{0}</b> остановлен", name(st.id)), 'startStop')
     })
-    this.bus.on('server:diagnosed', ({ id, text }: { id: string; text: string }) => void this.telegram.notify(tr("🔴 <b>{0}</b> упал: {1}", name(id), escapeHtml(text)), 'crash'))
+    this.bus.on('server:diagnosed', ({ id, text }: { id: string; text: string }) => {
+      this.audit.add({ action: 'server.crash', source: 'system', serverId: id, ok: false, error: text })
+      void this.telegram.notify(tr("🔴 <b>{0}</b> упал: {1}", name(id), escapeHtml(text)), 'crash')
+    })
     this.bus.on('players:changed', ({ serverId, players }: { serverId: string; players: { name: string; online: boolean }[] }) => {
       const now = new Set(players.filter((p) => p.online).map((p) => p.name))
       const before = online.get(serverId)
@@ -816,6 +879,8 @@ export class CraftCore {
     this.bus.on('backup:status', (b: BackupStatus) => {
       const was = backupRunning.get(b.serverId)
       backupRunning.set(b.serverId, b.running)
+      if (was && !b.running)
+        this.audit.add({ action: 'backup.finished', source: 'system', serverId: b.serverId, ok: !b.lastError || /неполный|incomplete/i.test(b.lastError), result: !b.lastError ? 'ok' : /неполный|incomplete/i.test(b.lastError) ? 'warning' : 'failed', error: b.lastError })
       if (was && !b.running) void this.telegram.notify(b.lastError ? tr("⚠️ Бэкап <b>{0}</b>: {1}", name(b.serverId), escapeHtml(b.lastError)) : tr("💾 Бэкап <b>{0}</b> готов", name(b.serverId)), b.lastError ? 'crash' : 'backups')
     })
   }
@@ -1662,6 +1727,7 @@ export class CraftCore {
     await this.processes.stopAll()
     await this.network.closeAll(this.processes.all())
     this.monitor.dispose()
+    this.guard.dispose()
     this.backups.dispose()
     for (const t of this.trackers.values()) t.dispose()
   }

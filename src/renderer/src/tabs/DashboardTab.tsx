@@ -280,8 +280,49 @@ export function PerformancePanel({ serverId }: { serverId: string }) {
             </div>
           ))}
         </div>
+        <HostRow />
       </div>
     </Card>
+  )
+}
+
+/** Resource protection: the computer's CPU, memory and disks, and active warnings — one compact row. */
+function HostRow() {
+  const p = useApp((s) => s.protection)
+  if (!p?.host) return null
+  const h = p.host
+  const usedGB = (h.memTotalMB - h.memAvailableMB) / 1024
+  const minDisk = h.disks.reduce<(typeof h.disks)[number] | null>((m, d) => (!m || d.freeGB < m.freeGB ? d : m), null)
+  const dot = !p.enabled ? 'bg-ink-3' : p.level === 'critical' ? 'bg-danger' : p.level === 'warning' ? 'bg-warn' : 'bg-brand'
+  return (
+    <div className="col-span-3 rounded-lg border border-line-soft bg-card px-3 py-2 text-[12px]">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <span className="flex items-center gap-1.5 text-ink-2" title={p.enabled ? t("Защита ресурсов включена") : t("Защита ресурсов выключена (Настройки)")}>
+          <span className={`size-2 rounded-full ${dot}`} />
+          {t("Компьютер")}
+        </span>
+        <span className="text-ink-3">
+          CPU <b className="tabular-nums text-ink">{h.cpu === null ? '—' : `${Math.round(h.cpu)}%`}</b>
+        </span>
+        <span className="text-ink-3">
+          RAM <b className="tabular-nums text-ink">{usedGB.toFixed(1)}</b> / {(h.memTotalMB / 1024).toFixed(0)} GB
+        </span>
+        {minDisk && (
+          <span className="text-ink-3" title={h.disks.map((d) => `${d.label}: ${d.freeGB.toFixed(1)} GB`).join('\n')}>
+            {t("Диск")} <b className="tabular-nums text-ink">{minDisk.freeGB.toFixed(0)} GB</b> {t("свободно")}
+          </span>
+        )}
+      </div>
+      {p.alerts.length > 0 && (
+        <ul className="mt-1.5 flex flex-col gap-1">
+          {p.alerts.slice(0, 3).map((a) => (
+            <li key={a.key} className={a.level === 'critical' ? 'text-danger-ink' : 'text-warn-ink'} title={a.detail}>
+              {a.level === 'critical' ? '⛔' : '⚠️'} {a.title}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 

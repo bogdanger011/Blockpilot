@@ -5,6 +5,7 @@ import type { CraftEvents } from '@shared/types'
 import { CraftCore } from './CraftCore'
 import { buildApi } from './ipc'
 import { electronHost, registerIpc } from './electronHost'
+import { withAudit } from './auditApi'
 import { configureEnv } from './core/env'
 import { Logger } from './core/Logger'
 import { Updater } from './updater'
@@ -143,7 +144,7 @@ if (!app.requestSingleInstanceLock()) {
     cloud.startAuto(() => coreRef.processes.all().length)
     const updater = new Updater((s) => send('update', s), logger)
     registerIpc(
-      buildApi(core, electronHost(() => mainWindow), {
+      withAudit(buildApi(core, electronHost(() => mainWindow), {
         logger,
         updater,
         installUpdate: async () => {
@@ -155,7 +156,7 @@ if (!app.requestSingleInstanceLock()) {
         botUsername: import.meta.env.MAIN_VITE_TELEGRAM_BOT ?? '',
         // the 24/7 package uploaded by the VPS wizard: bundled into the installer, out/server in development
         server247Dir: app.isPackaged ? join(process.resourcesPath, 'server247') : join(app.getAppPath(), 'out', 'server')
-      }),
+      }), core.audit),
       () => guard.stopping || quitting
     )
     createWindow()

@@ -1044,6 +1044,49 @@ export interface AppSettings {
   backupMirror?: string
   /** Interface language; 'auto' follows the system locale. */
   language: 'auto' | 'ru' | 'en'
+  /** Resource protection thresholds (absent = defaults). */
+  protection?: ProtectionSettings
+}
+
+export interface ProtectionSettings {
+  /** Watch the computer's memory and disks and warn. */
+  enabled: boolean
+  /** Warn when the computer's RAM is this full, % (critical at +10, at least 95). */
+  ramWarnPercent: number
+  /** Warn when a disk with servers or backups has less free space, GB (critical below a fifth of it, at most 2 GB). */
+  diskWarnGB: number
+  /** Warn when a server's Java process uses this share of its memory limit, % (only when -Xms is below -Xmx). */
+  javaWarnPercent: number
+}
+
+export const DEFAULT_PROTECTION: ProtectionSettings = { enabled: true, ramWarnPercent: 85, diskWarnGB: 10, javaWarnPercent: 95 }
+
+export type ProtectionLevel = 'normal' | 'warning' | 'critical'
+
+export interface HostStats {
+  t: number
+  /** Whole-machine CPU, % (null until two samples exist). */
+  cpu: number | null
+  memTotalMB: number
+  /** What programs can still get without swapping (Linux MemAvailable, macOS free+inactive, Windows free). */
+  memAvailableMB: number
+  disks: { path: string; label: string; freeGB: number; totalGB: number }[]
+}
+
+export interface ProtectionAlert {
+  key: string
+  level: Exclude<ProtectionLevel, 'normal'>
+  title: string
+  detail: string
+  serverId?: string
+  since: number
+}
+
+export interface ProtectionStatus {
+  enabled: boolean
+  level: ProtectionLevel
+  host: HostStats | null
+  alerts: ProtectionAlert[]
 }
 
 export interface AppInfo {
@@ -1109,6 +1152,7 @@ export interface CraftEvents {
   'cloud': CloudStatus
   'tunnel': TunnelStatus
   'vps:log': { line: string; step?: string }
+  protection: ProtectionStatus
 }
 
 export type ToolId = 'spark' | 'chunky' | 'bluemap'

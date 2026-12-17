@@ -100,6 +100,7 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
         await core.settings.set(next)
         core.geo.enabled = next.geoIpEnabled
         applyLanguage(next.language)
+        void core.guard.tick() // new thresholds apply at once
         return next
       },
       selectDirectory: (title, defaultPath) => host.selectDirectory(title ?? t("Выберите папку"), defaultPath),
@@ -144,7 +145,8 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       installUpdate: () => services.installUpdate(),
       minimize: () => host.minimize(),
       toggleMaximize: () => host.toggleMaximize(),
-      close: () => host.close()
+      close: () => host.close(),
+      protection: async () => core.guard.get()
     },
     java: {
       detect: () => detectAllJava(core.runtimesDir()),
@@ -207,6 +209,11 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
         const out = picked.endsWith('.mrpack') ? picked : `${picked}.mrpack`
         return buildClientPack({ dir: s.dir, type: s.config.type, version: s.config.version, jarFile: s.config.jarFile, name: s.config.name, address: typeof address === 'string' ? address : undefined }, out, core.doctor.scanner)
       }
+    },
+    journal: {
+      list: async (filter, limit) => core.audit.list(limit ?? 300, filter ?? {}),
+      clear: async (days) => core.audit.clear(Date.now() - days * 86_400_000),
+      export: async (format, filter) => core.audit.export(format, filter ?? {})
     },
     vps: {
       status: () => ({
