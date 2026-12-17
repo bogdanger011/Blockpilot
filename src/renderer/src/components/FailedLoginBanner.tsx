@@ -31,7 +31,8 @@ export function FailedLoginBanner({ server }: { server: ServerSummary }) {
     if (!ok.ok) return
     setBusy(true)
     try {
-      if ((await run(() => api.properties.save(id, { 'online-mode': 'false' }))) === undefined) return
+      // run() gives undefined both for a failure and for a void success: return true on success
+      if (!(await run(async () => (await api.properties.save(id, { 'online-mode': 'false' }), true)))) return
       await run(() => api.servers.restart(id), t("Вход без лицензии разрешён, сервер перезапускается"))
       setHidden(f.at)
     } finally {
