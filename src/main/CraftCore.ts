@@ -84,6 +84,7 @@ import { BackupManager, type BackupTarget } from './core/BackupManager'
 import { FileManager } from './core/FileManager'
 import { GeoIpService } from './core/GeoIp'
 import { readPropertiesFile, writePropertiesFile } from './core/ConfigParser'
+import { readNbtTree, writeNbtTree } from './core/NbtTree'
 import { installServerSoftware, writeEula } from './core/ServerCatalog'
 import { downloadModpack, inspectMrpack, installMrpack } from './core/Modpack'
 import { env } from './core/env'
@@ -220,6 +221,23 @@ const CATALOG_LABELS: Record<CatalogType, string> = {
 export function parseGameruleValue(reply: string): string | null {
   const m = /is (?:currently|now|already) set to:?\s*([^\s.]+)/i.exec(reply)
   return m ? m[1] : null
+}
+
+/** Width and height from a PNG header, or null when it is not a PNG. */
+export function pngSize(png: Buffer): { width: number; height: number } | null {
+  if (png.length < 24 || png.toString('latin1', 1, 4) !== 'PNG' || png.toString('latin1', 12, 16) !== 'IHDR') return null
+  return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) }
+}
+
+/** Sets Data.hardcore in level.dat (and Difficulty to hard when on), written next to it and swapped in. */
+export async function setLevelHardcore(levelDat: string, on: boolean): Promise<void> {
+  const { name, root } = readNbtTree(await readFile(levelDat))
+  const data = root.value.get('Data')
+  if (!data || data.type !== 10) throw new Error(tr(tr("Не удалось прочитать level.dat мира")))
+  data.value.set('hardcore', { type: 1, value: on ? 1 : 0 })
+  if (on) data.value.set('Difficulty', { type: 1, value: 3 })
+  await writeFile(`${levelDat}.tmp`, writeNbtTree(root, name))
+  await rename(`${levelDat}.tmp`, levelDat)
 }
 
 export class CraftCore {
@@ -1727,6 +1745,46 @@ export class CraftCore {
   async setGamerule(id: string, name: string, value: string): Promise<CommandResult> {
     if (!/^[a-zA-Z0-9_:]+$/.test(name) || !/^[a-zA-Z0-9_-]+$/.test(value)) throw new Error(tr(tr("Неверное правило")))
     return this.server(id).exec(`gamerule ${name} ${value}`, 'rcon')
+  }
+
+  /** Writes server-icon.png (a 64×64 PNG; the game ignores any other size) or removes it. Read by the server on start. */
+  async setServerIcon(id: string, pngBase64: string | null | undefined): Promise<void> {
+    const s = this.server(id)
+    const file = join(s.dir, 'server-icon.png')
+    if (!pngBase64) {
+      await rm(file, { force: true })
+    } else {
+      const png = Buffer.from(pngBase64, 'base64')
+      const size = pngSize(png)
+      if (!size || size.width !== 64 || size.height !== 64) throw new Error(tr(tr("Картинка сервера должна быть PNG 64×64")))
+      await writeFile(`${file}.tmp`, png)
+      await rename(`${file}.tmp`, file)
+    }
+    this.emitServers()
+  }
+
+  /**
+   * Hardcore: one life, then spectator. server.properties says it for a new world; an existing world keeps
+   * the flag in level.dat, so both are set. A running server would save its own level.dat over the change,
+   * so it is stopped first and started again.
+   */
+  async setHardcore(id: string, on: boolean): Promise<void> {
+    const s = this.server(id)
+    const was = s.isRunning()
+    if (was) {
+      s.systemLine(on ? tr(tr("Включение хардкора: перезапуск сервера…")) : tr(tr("Выключение хардкора: перезапуск сервера…")))
+      await this.stopServer(id)
+      await s.waitForExit()
+    }
+    try {
+      const propsFile = join(s.dir, 'server.properties')
+      const props = await readPropertiesFile(propsFile)
+      await writePropertiesFile(propsFile, { hardcore: String(on), ...(on ? { difficulty: 'hard' } : {}) })
+      const levelDat = join(s.dir, props['level-name'] || 'world', 'level.dat')
+      if (existsSync(levelDat)) await setLevelHardcore(levelDat, on)
+    } finally {
+      if (was) await this.startServer(id, { skipModCheck: true })
+    }
   }
 
   /**
