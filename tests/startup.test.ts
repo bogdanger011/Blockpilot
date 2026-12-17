@@ -11,7 +11,7 @@ vi.mock('../src/main/core/JavaInstaller', async (orig) => {
   return {
     ...real,
     javaRequirement: async () => 21,
-    ensureJava: async (major: number) => ({ path: join(tmpdir(), 'bp-fake-java', 'bin', 'java.exe'), version: `${major}.0.5`, major, vendor: 'Temurin · BlockPilot', managed: true })
+    ensureJava: async (major: number) => (await new Promise((r) => setTimeout(r, (globalThis as { javaDelay?: number }).javaDelay ?? 0)), { path: join(tmpdir(), 'bp-fake-java', 'bin', 'java.exe'), version: `${major}.0.5`, major, vendor: 'Temurin · BlockPilot', managed: true })
   }
 })
 
@@ -132,5 +132,88 @@ describe('before the server process starts', () => {
     expect(s.config.javaPath).toBe(join(tmpdir(), 'bp-fake-java', 'bin', 'java.exe'))
     expect(s.getLogs().map((l) => l.text).join('\n')).toMatch(/больше нет[\s\S]*выбрана Java 21/)
     await s.waitForExit()
+  })
+})
+
+describe('autoRestart after a crash', () => {
+  it('starts again through the app (its checks), not around it', async () => {
+    const { ServerProcessManager } = await import('../src/main/core/ServerProcessManager')
+    const dir = tmp()
+    writeFileSync(join(dir, 'server.jar'), 'not a jar')
+    writeFileSync(join(dir, 'eula.txt'), 'eula=true')
+    writeFileSync(join(dir, 'server.properties'), 'server-port=0\n')
+    const viaApp: string[] = []
+    const pm = new ServerProcessManager({ stopTimeoutSec: () => 5, onConfigChange: () => undefined, autoStart: async (id) => void viaApp.push(id) })
+    // node refuses the JVM flags and exits with an error: a crash right at start
+    const s = pm.add({ id: 'crashy', name: 'Crashy', directory: dir, jarFile: 'server.jar', javaPath: process.execPath, memoryMinGB: 0, memoryMaxGB: 1, jvmArgs: '', serverArgs: 'nogui', type: 'vanilla', version: '1.21.1', autoRcon: false, autoRestart: true, createdAt: 0 } as never)
+    await s.start()
+    await s.waitForExit()
+    expect(s.state.status).toBe('crashed')
+    await new Promise((r) => setTimeout(r, 5600))
+    expect(viaApp).toEqual(['crashy'])
+    expect(s.isRunning()).toBe(false)
+  }, 20_000)
+})
+
+describe('restoring a backup', () => {
+  it('no start while the world is being replaced; afterwards it starts normally', async () => {
+    const { core, id } = await setupServer('server-port=0\nlevel-name=world\n', process.execPath)
+    const dir = core.server(id).dir
+    mkdirSync(join(dir, 'world', 'region'), { recursive: true })
+    writeFileSync(join(dir, 'world', 'level.dat'), 'OLD')
+    writeFileSync(join(dir, 'world', 'region', 'r.0.0.mca'), Buffer.alloc(2 * 1024 * 1024, 1))
+    const backup = await core.backups.createBackup(id, 'manual', 'test')
+    writeFileSync(join(dir, 'world', 'level.dat'), 'NEW')
+    const restoring = core.backups.restore(id, backup.id, false)
+    // the very start of the server process is refused while the files are replaced
+    await expect(core.server(id).start()).rejects.toThrow(/восстановление из бэкапа/)
+    await restoring
+    const { readFileSync } = await import('node:fs')
+    expect(readFileSync(join(dir, 'world', 'level.dat'), 'utf8')).toBe('OLD')
+    expect(core.backups.isRestoring(id)).toBe(false)
+  }, 30_000)
+})
+
+describe('pressing START twice', () => {
+  it('launches one server process, the second start is refused', async () => {
+    const { ServerProcessManager } = await import('../src/main/core/ServerProcessManager')
+    const dir = tmp()
+    writeFileSync(join(dir, 'server.jar'), 'x')
+    writeFileSync(join(dir, 'eula.txt'), 'eula=true')
+    writeFileSync(join(dir, 'server.properties'), 'server-port=0\n')
+    const pm = new ServerProcessManager({ stopTimeoutSec: () => 5, onConfigChange: () => undefined })
+    const s = pm.add({ id: 'twice', name: 'Twice', directory: dir, jarFile: 'server.jar', javaPath: process.execPath, memoryMinGB: 0, memoryMaxGB: 1, jvmArgs: '', serverArgs: '', type: 'vanilla', version: '1.21.1', autoRcon: false, autoRestart: false, createdAt: 0 } as never)
+    const r = await Promise.allSettled([s.start(), s.start()])
+    expect(r.map((x) => x.status).sort()).toEqual(['fulfilled', 'rejected'])
+    expect(s.getLogs().filter((l) => /Запуск:/.test(l.text))).toHaveLength(1)
+    await s.waitForExit()
+  }, 20_000)
+
+  it('through the app too: a start while another is still in its checks is refused', async () => {
+    const { core, id } = await setupServer('server-port=0\n', process.execPath)
+    const r = await Promise.allSettled([core.startServer(id), core.startServer(id)])
+    expect(r.filter((x) => x.status === 'rejected').map((x) => String((x as PromiseRejectedResult).reason))).toEqual([expect.stringMatching(/RUNNING/)])
+    await core.server(id).waitForExit()
+  }, 20_000)
+})
+
+describe('STOP while a start is still being prepared', () => {
+  it('calls the start off instead of launching the server anyway', async () => {
+    const gone = join(tmpdir(), 'no-such-java-dir', 'bin', 'java.exe')
+    const { core, id } = await setupServer('server-port=0\n', gone)
+    ;(globalThis as { javaDelay?: number }).javaDelay = 400
+    try {
+      const starting = core.startServer(id)
+      await new Promise((r) => setTimeout(r, 100))
+      await core.stopServer(id)
+      await starting
+    } finally {
+      ;(globalThis as { javaDelay?: number }).javaDelay = 0
+    }
+    const s = core.server(id)
+    expect(s.isRunning()).toBe(false)
+    const log = s.getLogs().map((l) => l.text).join('\n')
+    expect(log).toMatch(/Запуск отменён/)
+    expect(log).not.toMatch(/Запуск: /)
   })
 })

@@ -59,9 +59,16 @@ export class BackupManager extends EventEmitter {
   private targets = new Map<string, BackupTarget>()
   private running = new Map<string, { type: BackupType; phase: string; progress: number }>()
 
+  /** Servers whose files are being replaced by a restore right now: they must not start. */
+  private restoring = new Set<string>()
+
   /** A backup or a restore of this server is in progress. */
   isBusy(id: string): boolean {
-    return this.running.has(id)
+    return this.running.has(id) || this.restoring.has(id)
+  }
+
+  isRestoring(id: string): boolean {
+    return this.restoring.has(id)
   }
   private nextAutoAt = new Map<string, number>()
   private lastAutoAt = new Map<string, number>()
@@ -318,8 +325,18 @@ export class BackupManager extends EventEmitter {
     const t = this.targets.get(id)
     if (!t) throw new Error(tr(tr("Сервер не найден")))
     if (t.isRunning()) throw new Error(tr(tr("Остановите сервер перед восстановлением")))
-    if (this.running.has(id)) throw new Error(tr(tr("Дождитесь окончания текущего бэкапа")))
+    if (this.running.has(id) || this.restoring.has(id)) throw new Error(tr(tr("Дождитесь окончания текущего бэкапа")))
     const zipPath = this.resolve(id, backupId)
+    // from here until the files are in place nothing may start the server on a half-replaced world
+    this.restoring.add(id)
+    try {
+      await this.restoreFiles(t, id, backupId, zipPath, safetySnapshot)
+    } finally {
+      this.restoring.delete(id)
+    }
+  }
+
+  private async restoreFiles(t: NonNullable<ReturnType<typeof this.targets.get>>, id: string, backupId: string, zipPath: string, safetySnapshot: boolean): Promise<void> {
     if (safetySnapshot) await this.createBackup(id, 'manual', tr(tr("Снимок перед восстановлением {0}"), backupId.split('/')[1]))
     this.setPhase(id, 'manual', tr(tr("Восстановление…")), 0.1)
     const tmp = join(t.dir, '.blockpilot-restore')
