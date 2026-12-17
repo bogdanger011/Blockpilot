@@ -213,6 +213,15 @@ const CATALOG_LABELS: Record<CatalogType, string> = {
   neoforge: 'NeoForge'
 }
 
+/**
+ * The value from a `gamerule <name>` reply. Up to 1.21.10: "Gamerule keepInventory is currently set to: false";
+ * 26.x: "Game rule keep_inventory is currently set to false". An unknown rule gets an error text: null.
+ */
+export function parseGameruleValue(reply: string): string | null {
+  const m = /is (?:currently|now|already) set to:?\s*([^\s.]+)/i.exec(reply)
+  return m ? m[1] : null
+}
+
 export class CraftCore {
   readonly settings: JsonStore<AppSettings>
   readonly serversStore: JsonStore<ServersFile>
@@ -1695,8 +1704,7 @@ export class CraftCore {
     for (const name of names) {
       if (!/^[a-zA-Z0-9_:]+$/.test(name)) continue
       const res = await s.query(`gamerule ${name}`)
-      const m = res ? /set to:\s*(\S+)/i.exec(res) : null
-      out.push({ name, value: m ? m[1] : null })
+      out.push({ name, value: res ? parseGameruleValue(res) : null })
     }
     return out
   }

@@ -13,8 +13,10 @@ import { t } from '@shared/i18n'
 function countdown(ms: number): string {
   if (ms <= 0) return t("сейчас")
   const s = Math.ceil(ms / 1000)
-  const m = Math.floor(s / 60)
-  return `${m}:${String(s % 60).padStart(2, '0')}`
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const ss = String(s % 60).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
 }
 
 export function BackupsTab({ serverId }: { serverId: string }) {
@@ -118,7 +120,15 @@ export function BackupsTab({ serverId }: { serverId: string }) {
                 </div>
               </div>
             </div>
-            <ProgressBar value={autos.length / (settings?.maxAutoBackups || 5)} tone="blue" />
+            {/* how much of the interval has passed until the next auto backup */}
+            <ProgressBar
+              value={
+                settings?.autoEnabled && status?.nextAutoAt && !(settings.onlyWhenRunning && server?.state.status !== 'online')
+                  ? Math.min(1, Math.max(0, 1 - (status.nextAutoAt - now) / (Math.max(1, settings.intervalMinutes) * 60_000)))
+                  : 0
+              }
+              tone="blue"
+            />
             <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-[12.5px]">
               <label className="flex items-center justify-between gap-2">
                 <span className="text-ink-2">{t("Интервал")}</span>
