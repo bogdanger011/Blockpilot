@@ -2,7 +2,7 @@
 // literally `null`, cut off in the middle, or filled with zero bytes. Many mods then crash the whole server
 // at start ("Cannot read field … because config is null"). Such files are found here and set aside (renamed,
 // never deleted) so each mod writes its defaults again on the next start.
-import { readFile, readdir, rename, stat } from 'node:fs/promises'
+import { open, readdir, rename } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
 
 const CONFIG_DIRS = ['config', 'defaultconfigs']
@@ -47,9 +47,17 @@ export async function findBrokenConfigs(serverDir: string): Promise<{ file: stri
       if (e.isDirectory()) await walk(full, depth + 1)
       else if (e.isFile() && TEXT_RE.test(e.name)) {
         if (++seen > MAX_FILES) return
-        const st = await stat(full).catch(() => null)
-        if (!st || st.size > MAX_SIZE) continue
-        const problem = configProblem(e.name, await readFile(full))
+        // size and contents from one open file: no check-then-read window
+        const handle = await open(full, 'r').catch(() => null)
+        if (!handle) continue
+        let buf: Buffer | null = null
+        try {
+          if ((await handle.stat()).size <= MAX_SIZE) buf = await handle.readFile()
+        } finally {
+          await handle.close()
+        }
+        if (!buf) continue
+        const problem = configProblem(e.name, buf)
         if (problem) out.push({ file: relative(serverDir, full).split(sep).join('/'), problem })
       }
     }

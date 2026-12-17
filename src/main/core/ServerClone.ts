@@ -169,14 +169,16 @@ const COPY_CHUNK = 1024 * 1024
  * being read is reported with `retry` set. Returns the bytes copied.
  */
 export async function copyOneFile(from: string, to: string, rel: string): Promise<number> {
-  const before = await lstat(from).catch(() => null)
-  if (!before || !before.isFile()) throw new CloneError(t("Файл пропал или изменился во время копирования: {0}", rel))
+  // open first (never following a final symlink where the OS allows it), then make sure the path is that very
+  // regular file: everything after reads through the descriptor, never through the path again
   const noFollow = process.platform === 'win32' ? 0 : ((constants as typeof constants & { O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0)
   const source = await open(from, constants.O_RDONLY | noFollow).catch(() => null)
   if (!source) throw new CloneError(t("Файл пропал или изменился во время копирования: {0}", rel))
   try {
     const opened = await source.stat()
-    if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino) throw new CloneError(t("Файл был подменён во время копирования: {0}", rel))
+    const atPath = await lstat(from).catch(() => null)
+    if (!atPath || !atPath.isFile() || !opened.isFile()) throw new CloneError(t("Файл пропал или изменился во время копирования: {0}", rel))
+    if (opened.dev !== atPath.dev || opened.ino !== atPath.ino) throw new CloneError(t("Файл был подменён во время копирования: {0}", rel))
     const target = await open(to, 'wx', 0o600)
     let copied = 0
     try {
