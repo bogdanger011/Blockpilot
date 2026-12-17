@@ -1031,7 +1031,7 @@ export function createMockApi(): CraftApi {
         bannedPlayers: (players[id] ?? []).filter((p) => p.banned).map((p) => ({ name: p.name, uuid: p.uuid, reason: p.banReason })),
         bannedIps: [{ ip: '203.0.113.77', reason: L('Спам-боты', 'Spam bots') }]
       }),
-      gamerules: async (_id, names) => names.map((n) => ({ name: n, value: /_/.test(n) ? null : ['doDaylightCycle', 'doWeatherCycle', 'doMobSpawning', 'naturalRegeneration', 'announceAdvancements', 'showDeathMessages', 'mobGriefing', 'doFireTick', 'doInsomnia'].includes(n) ? 'true' : 'false' })),
+      gamerules: async (_id, names) => names.map((n) => ({ name: n, value: /_/.test(n) ? null : n === 'playersSleepingPercentage' ? '100' : ['pvp', 'fallDamage', 'doDaylightCycle', 'doWeatherCycle', 'doMobSpawning', 'naturalRegeneration', 'announceAdvancements', 'showDeathMessages', 'mobGriefing', 'doFireTick', 'doInsomnia'].includes(n) ? 'true' : 'false' })),
       setGamerule: async (_id, name, value) => ({ ok: true, via: 'rcon', output: `Gamerule ${name} is now set to: ${value}` })
     },
     mods: {

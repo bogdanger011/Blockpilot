@@ -1,6 +1,6 @@
 // Admin panel: world controls, game rules, whitelist, operators and ban lists.
 import { useEffect, useState } from 'react'
-import { CloudLightning, CloudRain, Crown, Gavel, Globe2, ListChecks, Megaphone, Moon, Plus, RefreshCw, Save, ShieldCheck, Sun, Sunrise, Sunset, UserMinus, X } from 'lucide-react'
+import { CloudLightning, CloudRain, Crown, Gavel, Globe2, ListChecks, Megaphone, Moon, Pickaxe, Plus, RefreshCw, Save, ShieldCheck, Sun, Sunrise, Sunset, UserMinus, Wand2, X } from 'lucide-react'
 import type { AdminLists, GameruleValue } from '@shared/types'
 import { api } from '../api'
 import { run, useApp } from '../store'
@@ -12,8 +12,14 @@ import { t } from '@shared/i18n'
 /**
  * Each rule under every name it had: up to 1.21.10 camelCase, 26.x renamed them (some entirely).
  * `fire` is a number in 26.x (spread radius around players): 0 = off; turning it on restores 128.
+ * `number.exact`: on only at exactly that value (sleeping 0 % = one sleeper is enough; off = the default 100 %).
+ * `property`: before the rule existed it was a server.properties line (PvP up to 1.21.8), applied on restart.
  */
-const RULES: { id: string; names: string[]; label: string; number?: { on: string } }[] = [
+type Rule = { id: string; names: string[]; label: string; number?: { on: string; off?: string; exact?: boolean }; property?: string }
+const RULES: Rule[] = [
+  { id: 'playersSleepingPercentage', names: ['playersSleepingPercentage', 'players_sleeping_percentage'], label: t("Ночь пропускает один спящий"), number: { on: '0', off: '100', exact: true } },
+  { id: 'pvp', names: ['pvp'], label: t("PvP: игроки могут бить друг друга"), property: 'pvp' },
+  { id: 'fallDamage', names: ['fallDamage', 'fall_damage'], label: t("Урон от падения") },
   { id: 'keepInventory', names: ['keepInventory', 'keep_inventory'], label: t("Сохранять инвентарь после смерти") },
   { id: 'doDaylightCycle', names: ['doDaylightCycle', 'advance_time'], label: t("Смена дня и ночи") },
   { id: 'doWeatherCycle', names: ['doWeatherCycle', 'advance_weather'], label: t("Смена погоды") },
@@ -28,7 +34,7 @@ const RULES: { id: string; names: string[]; label: string; number?: { on: string
 ]
 
 /** A rule shown as a switch: booleans, and the 26.x fire radius (0 = off). */
-const isOn = (v: string) => v === 'true' || (/^\d+$/.test(v) && v !== '0')
+const isOn = (v: string, r?: Rule) => (r?.number?.exact ? v === r.number.on : v === 'true' || (/^\d+$/.test(v) && v !== '0'))
 const isSwitch = (v: string | null | undefined): v is string => v === 'true' || v === 'false' || (!!v && /^\d+$/.test(v))
 
 export function AdminTab({ serverId }: { serverId: string }) {
@@ -36,6 +42,7 @@ export function AdminTab({ serverId }: { serverId: string }) {
   const online = server?.state.status === 'online'
   const [lists, setLists] = useState<AdminLists | null>(null)
   const [rules, setRules] = useState<Record<string, GameruleValue>>({})
+  const [props, setProps] = useState<Record<string, string> | null>(null)
   const [broadcast, setBroadcast] = useState('')
   const [addWl, setAddWl] = useState('')
   const [addOp, setAddOp] = useState('')
@@ -59,6 +66,7 @@ export function AdminTab({ serverId }: { serverId: string }) {
   useEffect(() => {
     void loadLists()
     void loadRules()
+    void api.properties.get(serverId).then(setProps).catch(() => setProps(null))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serverId, online])
 
@@ -104,6 +112,17 @@ export function AdminTab({ serverId }: { serverId: string }) {
                 </Button>
               </div>
             </div>
+            <div>
+              <div className="mb-1.5 text-[11.5px] text-ink-3">{t("Режим всем, кто онлайн")}</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <Button disabled={!online} icon={<Wand2 className="size-3.5" />} onClick={() => void cmd('gamemode creative @a', t("Всем включён творческий режим"))}>
+                  {t("Творческий")}
+                </Button>
+                <Button disabled={!online} icon={<Pickaxe className="size-3.5" />} onClick={() => void cmd('gamemode survival @a', t("Всем включено выживание"))}>
+                  {t("Выживание")}
+                </Button>
+              </div>
+            </div>
             <div className="flex items-center gap-2">
               <span className="flex-1 text-[12.5px]">{t("Сложность")}</span>
               <Select className="w-40" disabled={!online} defaultValue="" onChange={(e) => e.target.value && void cmd(`difficulty ${e.target.value}`, t("Сложность изменена"))}>
@@ -141,8 +160,14 @@ export function AdminTab({ serverId }: { serverId: string }) {
         }
       >
         <div className="divide-y divide-line-soft">
+          {props && (
+            <PropertyRow label={t("Защита спавна (строит только админ)")} prop="spawn-protection" props={props} on="16" off="0" onSaved={setProps} serverId={serverId} />
+          )}
           {RULES.map((r) => {
             const v = rules[r.id]
+            // an older server keeps this in server.properties: the switch writes the file, the server reads it on restart
+            if (!v && r.property && props && r.property in props)
+              return <PropertyRow key={r.id} label={r.label} prop={r.property} props={props} on="true" off="false" onSaved={setProps} serverId={serverId} />
             return (
               <div key={r.id} className="flex items-center gap-3 px-4 py-2.5">
                 <div className="min-w-0 flex-1">
@@ -151,9 +176,9 @@ export function AdminTab({ serverId }: { serverId: string }) {
                 </div>
                 {v && isSwitch(v.value) ? (
                   <Toggle
-                    checked={isOn(v.value)}
+                    checked={isOn(v.value, r)}
                     onChange={async (on) => {
-                      const value = /^\d+$/.test(v.value ?? '') ? (on ? (r.number?.on ?? '1') : '0') : String(on)
+                      const value = /^\d+$/.test(v.value ?? '') ? (on ? (r.number?.on ?? '1') : (r.number?.off ?? '0')) : String(on)
                       const res = await run(() => api.admin.setGamerule(serverId, v.name, value))
                       if (res?.ok) setRules({ ...rules, [r.id]: { ...v, value } })
                       else if (res) useApp.getState().toast('warning', t("Не удалось изменить"), res.output)
@@ -280,6 +305,32 @@ export function AdminTab({ serverId }: { serverId: string }) {
           </div>
         </Card>
       </div>
+    </div>
+  )
+}
+
+/** A server.properties switch: works with the server stopped too, applied on the next start. */
+function PropertyRow({ serverId, label, prop, props, on, off, onSaved }: { serverId: string; label: string; prop: string; props: Record<string, string>; on: string; off: string; onSaved: (p: Record<string, string>) => void }) {
+  // a missing line means the server's default, which is "on" for both switches here
+  const value = props[prop] ?? on
+  const running = useApp((s) => s.servers.find((x) => x.config.id === serverId)?.state.status !== 'offline')
+  return (
+    <div className="flex items-center gap-3 px-4 py-2.5">
+      <div className="min-w-0 flex-1">
+        <div className="text-[12.5px]">{label}</div>
+        <div className="font-mono text-[10.5px] text-ink-3">
+          server.properties · {prop}
+          {running ? ` · ${t("после перезапуска")}` : ''}
+        </div>
+      </div>
+      <Toggle
+        checked={value !== off}
+        onChange={async (v) => {
+          const next = v ? on : off
+          const saved = await run(async () => (await api.properties.save(serverId, { [prop]: next }), true), running ? t("Сохранено — применится после перезапуска сервера") : t("Сохранено"))
+          if (saved) onSaved({ ...props, [prop]: next })
+        }}
+      />
     </div>
   )
 }
