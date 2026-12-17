@@ -1,6 +1,6 @@
 // The welcome and tour show on a real first start only — never after an update.
 import { afterAll, describe, expect, it } from 'vitest'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CraftCore } from '../src/main/CraftCore'
@@ -10,6 +10,8 @@ afterAll(() => rmSync(tmp, { recursive: true, force: true }))
 
 async function boot(dir: string): Promise<boolean | undefined> {
   const core = new CraftCore({ dataDir: dir, emit: () => undefined, serversDir: join(dir, 'servers') } as never)
+  // the flag is written in the background: wait for the file (slow CI disks need more than a few ms)
+  for (let i = 0; i < 100 && !existsSync(join(dir, 'settings.json')); i++) await new Promise((r) => setTimeout(r, 50))
   await new Promise((r) => setTimeout(r, 50))
   const v = core.settings.get().onboardingDone
   await core.shutdown()

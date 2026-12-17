@@ -1317,7 +1317,10 @@ export class CraftCore {
     this.clonePortQueue = new Promise<void>((resolve) => { release = resolve })
     await previous
     try {
-      const unavailable = new Set([...taken, ...this.cloneReservedPorts])
+      // what registered servers use is read again here, inside the queue: a parallel clone may have
+      // registered (and dropped its reservation) while this one was waiting with an older list
+      const now = await this.takenPorts()
+      const unavailable = new Set([...taken, ...now.game, ...now.rcon, ...now.bedrock, ...this.cloneReservedPorts])
       const port = udp ? await freeUdpPort(start, unavailable) : await freePort(start, unavailable)
       this.cloneReservedPorts.add(port)
       return port
