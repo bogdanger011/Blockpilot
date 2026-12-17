@@ -11,7 +11,7 @@ vi.mock('../src/main/core/JavaInstaller', async (orig) => {
   return {
     ...real,
     javaRequirement: async () => 21,
-    ensureJava: async (major: number) => ({ path: join(tmpdir(), 'bp-fake-java', 'bin', 'java.exe'), version: `${major}.0.5`, major, vendor: 'Temurin · BlockPilot', managed: true })
+    ensureJava: async (major: number) => (await new Promise((r) => setTimeout(r, (globalThis as { javaDelay?: number }).javaDelay ?? 0)), { path: join(tmpdir(), 'bp-fake-java', 'bin', 'java.exe'), version: `${major}.0.5`, major, vendor: 'Temurin · BlockPilot', managed: true })
   }
 })
 
@@ -172,4 +172,48 @@ describe('restoring a backup', () => {
     expect(readFileSync(join(dir, 'world', 'level.dat'), 'utf8')).toBe('OLD')
     expect(core.backups.isRestoring(id)).toBe(false)
   }, 30_000)
+})
+
+describe('pressing START twice', () => {
+  it('launches one server process, the second start is refused', async () => {
+    const { ServerProcessManager } = await import('../src/main/core/ServerProcessManager')
+    const dir = tmp()
+    writeFileSync(join(dir, 'server.jar'), 'x')
+    writeFileSync(join(dir, 'eula.txt'), 'eula=true')
+    writeFileSync(join(dir, 'server.properties'), 'server-port=0\n')
+    const pm = new ServerProcessManager({ stopTimeoutSec: () => 5, onConfigChange: () => undefined })
+    const s = pm.add({ id: 'twice', name: 'Twice', directory: dir, jarFile: 'server.jar', javaPath: process.execPath, memoryMinGB: 0, memoryMaxGB: 1, jvmArgs: '', serverArgs: '', type: 'vanilla', version: '1.21.1', autoRcon: false, autoRestart: false, createdAt: 0 } as never)
+    const r = await Promise.allSettled([s.start(), s.start()])
+    expect(r.map((x) => x.status).sort()).toEqual(['fulfilled', 'rejected'])
+    expect(s.getLogs().filter((l) => /Запуск:/.test(l.text))).toHaveLength(1)
+    await s.waitForExit()
+  }, 20_000)
+
+  it('through the app too: a start while another is still in its checks is refused', async () => {
+    const { core, id } = await setupServer('server-port=0\n', process.execPath)
+    const r = await Promise.allSettled([core.startServer(id), core.startServer(id)])
+    expect(r.filter((x) => x.status === 'rejected').map((x) => String((x as PromiseRejectedResult).reason))).toEqual([expect.stringMatching(/RUNNING/)])
+    await core.server(id).waitForExit()
+  }, 20_000)
+})
+
+describe('STOP while a start is still being prepared', () => {
+  it('calls the start off instead of launching the server anyway', async () => {
+    const gone = join(tmpdir(), 'no-such-java-dir', 'bin', 'java.exe')
+    const { core, id } = await setupServer('server-port=0\n', gone)
+    ;(globalThis as { javaDelay?: number }).javaDelay = 400
+    try {
+      const starting = core.startServer(id)
+      await new Promise((r) => setTimeout(r, 100))
+      await core.stopServer(id)
+      await starting
+    } finally {
+      ;(globalThis as { javaDelay?: number }).javaDelay = 0
+    }
+    const s = core.server(id)
+    expect(s.isRunning()).toBe(false)
+    const log = s.getLogs().map((l) => l.text).join('\n')
+    expect(log).toMatch(/Запуск отменён/)
+    expect(log).not.toMatch(/Запуск: /)
+  })
 })

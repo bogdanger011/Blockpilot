@@ -2290,4 +2290,6 @@ export const EN: Record<string, string> = {
   "Вкладки сервера": "Server tabs",
   "Перетащите, чтобы поменять порядок; глаз — показать или скрыть. «Обзор» скрыть нельзя.": "Drag to reorder; the eye shows or hides a tab. «Overview» cannot be hidden.",
   "Идёт восстановление из бэкапа — сервер можно будет запустить, когда оно закончится": "A backup is being restored — the server can be started when it finishes",
+  "Сервер уже запускается": "The server is already starting",
+  "Запуск отменён": "Start cancelled",
 }

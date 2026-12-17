@@ -356,9 +356,25 @@ export class ManagedServer extends EventEmitter {
     this.setState({ eulaRequired: false, lastError: undefined })
   }
 
+  /** A start is between its checks and the spawn: a second one must not launch another process. */
+  private launching = false
+
   async start(): Promise<void> {
     if (this.deps.closing?.()) throw new CraftError('CLOSING', t("BlockPilot закрывается — серверы сейчас не запускаются"))
-    if (this.isRunning()) throw new CraftError('RUNNING', t("Сервер уже запущен"))
+    if (this.isRunning() || this.launching) throw new CraftError('RUNNING', t("Сервер уже запущен"))
+    this.launching = true
+    this.launchCancelled = false
+    try {
+      await this.launch()
+    } finally {
+      this.launching = false
+    }
+  }
+
+  /** STOP while a start is still before its spawn: the start gives up instead of launching anyway. */
+  private launchCancelled = false
+
+  private async launch(): Promise<void> {
     const blocked = this.deps.startBlocked?.()
     if (blocked) throw new CraftError('INVALID', blocked)
     const cfg = this.config
@@ -388,6 +404,10 @@ export class ManagedServer extends EventEmitter {
     const hasUserJvmArgs = existsSync(join(cfg.directory, 'user_jvm_args.txt'))
     // the app may have started shutting down while the checks above awaited
     if (this.deps.closing?.()) throw new CraftError('CLOSING', t("BlockPilot закрывается — серверы сейчас не запускаются"))
+    if (this.launchCancelled) {
+      this.systemLine(t("Запуск отменён"))
+      return
+    }
     const args = buildLaunchArgs(this.config, hasUserJvmArgs)
     const java = this.config.javaPath || 'java'
     this.stopRequested = false
@@ -492,6 +512,7 @@ export class ManagedServer extends EventEmitter {
   }
 
   async stop(): Promise<void> {
+    if (this.launching) this.launchCancelled = true
     if (!this.proc) {
       if (this.state.status !== 'offline' && this.state.status !== 'crashed') this.setState({ status: 'offline' })
       return

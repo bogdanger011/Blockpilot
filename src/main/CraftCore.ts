@@ -495,7 +495,25 @@ export class CraftCore {
   }
 
   /** Start with a licence check (bans block starting servers) and a mod check for modded servers. */
+  /** Servers in the middle of startServer (its checks can take a while): a second start is refused. */
+  private startingNow = new Set<string>()
+
   async startServer(id: string, opts: { skipModCheck?: boolean; by?: 'user' | 'watchdog' } = {}): Promise<void> {
+    if (this.startingNow.has(id)) throw new Error(`[RUNNING] ${tr(tr("Сервер уже запускается"))}`)
+    this.startingNow.add(id)
+    this.startCancelled.delete(id)
+    try {
+      await this.startServerOnce(id, opts)
+    } finally {
+      this.startingNow.delete(id)
+      this.startCancelled.delete(id)
+    }
+  }
+
+  /** STOP pressed while startServer is still in its checks (mod scan, Java, …): the start is called off. */
+  private startCancelled = new Set<string>()
+
+  private async startServerOnce(id: string, opts: { skipModCheck?: boolean; by?: 'user' | 'watchdog' }): Promise<void> {
     await this.recovered
     const recoveryReason = this.updateRecoveryRequired.get(id)
     if (recoveryReason) throw new Error(tr(tr("Запуск заблокирован: прерванное обновление не удалось откатить ({0}). Проверьте файлы и разрешите запуск во вкладке «Обновления».", recoveryReason)))
@@ -513,6 +531,10 @@ export class CraftCore {
     await ensureFloodgateAuth(s.dir).catch(() => false)
     await this.ensureServerJava(s)
     this.warnMemory(s)
+    if (this.startCancelled.has(id)) {
+      s.systemLine(tr(tr("Запуск отменён")))
+      return
+    }
     await s.start()
   }
 
@@ -613,8 +635,9 @@ export class CraftCore {
   /** Stop; for a sleeping server this means "stop waiting for players" (closes the port too). */
   async stopServer(id: string): Promise<void> {
     const s = this.server(id)
-    // a manual stop always wins over automatic recovery
+    // a manual stop always wins over automatic recovery, and over a start that is still in its checks
     this.watchdog.onManualStop(id)
+    if (this.startingNow.has(id)) this.startCancelled.add(id)
     if (await this.sleep.cancel(id)) {
       await this.network.onServerStopped(s)
       return
