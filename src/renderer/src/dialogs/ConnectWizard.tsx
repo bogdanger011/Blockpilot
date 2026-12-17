@@ -120,7 +120,7 @@ function FriendHelp({ id, address }: { id: string; address: string }) {
                   onClick={async () => {
                     if (!(await useApp.getState().confirm({ title: t("Пускать без лицензии?"), message: t("В server.properties будет online-mode=false. Зайти под любым ником сможет кто угодно, кто знает адрес, поэтому лучше включить белый список во вкладке «Админ-панель». Изменение вступит в силу после перезапуска сервера."), confirmLabel: t("Разрешить") })).ok)
                       return
-                    if ((await run(() => api.properties.save(id, { 'online-mode': 'false' }), t("Готово — перезапустите сервер"))) !== undefined) setProps({ ...props, 'online-mode': 'false' })
+                    if (await run(async () => (await api.properties.save(id, { 'online-mode': 'false' }), true), t("Готово — перезапустите сервер"))) setProps({ ...props, 'online-mode': 'false' })
                   }}
                 >
                   {t("Разрешить вход без лицензии")}
