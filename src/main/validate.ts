@@ -261,7 +261,8 @@ export const SCHEMAS: Schemas = {
       obj(
         {
           geoIpEnabled: bool,
-          backupRoot: PATH,
+          // empty = the default folder (the field shows it as a placeholder)
+          backupRoot: str({ max: 4096 }),
           stopTimeoutSec: num(1, 3600),
           confirmOnQuit: bool,
           afkMinutes: num(0, 1440),

@@ -95,3 +95,13 @@ describe('IPC argument validation', () => {
     expect(seen).toEqual([[ID, { name: 'B' }]])
   })
 })
+
+describe('saving the app settings as the settings dialog sends them', () => {
+  it('accepts the stored defaults (an empty backup folder means the default one)', async () => {
+    const { DEFAULT_SETTINGS } = await import('../src/main/CraftCore')
+    expect(() => ok('app', 'updateSettings', { ...DEFAULT_SETTINGS })).not.toThrow()
+    expect(() => ok('app', 'updateSettings', { ...DEFAULT_SETTINGS, backupRoot: '', backupMirror: '' })).not.toThrow()
+    expect(() => ok('app', 'updateSettings', { ...DEFAULT_SETTINGS, backupRoot: 'D:\\Backups' })).not.toThrow()
+    bad('app', 'updateSettings', { ...DEFAULT_SETTINGS, backupRoot: 'x'.repeat(5000) })
+  })
+})
