@@ -20,6 +20,10 @@ export interface TgUpdate {
       invoice_payload: string
       telegram_payment_charge_id: string
       provider_payment_charge_id?: string
+      /** Star subscriptions: when the paid period ends (unix seconds). */
+      subscription_expiration_date?: number
+      is_recurring?: boolean
+      is_first_recurring?: boolean
     }
   }
   callback_query?: { id: string; from: TgUser; data?: string; message?: { chat: { id: number }; message_id: number } }

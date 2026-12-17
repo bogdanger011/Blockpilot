@@ -20,6 +20,12 @@ const RANKS = [
 ]
 const rankOf = (total: number) => RANKS.find((r) => total >= r.stars)
 const rankName = (r: (typeof RANKS)[number], lang: Lang) => `${r.emoji} ${L(lang, r.ru, r.en)}`
+/** Telegram Stars subscriptions renew every 30 days (the only period the Bot API accepts). */
+const SUBSCRIPTION_PERIOD_S = 2_592_000
+const day = (ms: number) => {
+  const d = new Date(ms)
+  return `${String(d.getUTCDate()).padStart(2, '0')}.${String(d.getUTCMonth() + 1).padStart(2, '0')}.${d.getUTCFullYear()}`
+}
 
 export class Bot {
   private offset = 0
@@ -88,6 +94,8 @@ export class Bot {
         return this.showPacks(m.from, m.chat.id)
       case '/donate':
         return this.donateMenu(m.from, m.chat.id)
+      case '/rollback':
+        return this.rollbackMenu(m.from, m.chat.id)
       case '/thanks':
         return this.thanks(m.from, m.chat.id)
       case '/invite':
@@ -114,6 +122,10 @@ export class Bot {
     return this.svc.cfg.donations.length > 0
   }
 
+  private get rollbackOn(): boolean {
+    return this.svc.cfg.rollbackStars > 0
+  }
+
   private get referralOn(): boolean {
     return this.svc.cfg.referralInvites > 0 && this.svc.cfg.referralServers > 0
   }
@@ -132,12 +144,23 @@ export class Bot {
         lang,
         `Лимит серверов: <b>${limit}</b> (бесплатно ${this.svc.cfg.freeServers} + куплено ${u.extra_servers}${refPart}${donPart}). Привязано установок: ${installs.length}.`,
         `Server limit: <b>${limit}</b> (free ${this.svc.cfg.freeServers} + purchased ${u.extra_servers}${refPart}${donPart}). Linked installs: ${installs.length}.`
-      ) + (rank ? L(lang, `\nВаше звание: <b>${rankName(rank, lang)}</b>`, `\nYour rank: <b>${rankName(rank, lang)}</b>`) : '')
+      ) +
+      (rank ? L(lang, `\nВаше звание: <b>${rankName(rank, lang)}</b>`, `\nYour rank: <b>${rankName(rank, lang)}</b>`) : '') +
+      this.rollbackLine(u, lang)
     )
+  }
+
+  private rollbackLine(u: { rollback_until: number | null; rollback_canceled: number }, lang: Lang): string {
+    if (!u.rollback_until || u.rollback_until <= Date.now()) return ''
+    const until = day(u.rollback_until)
+    return u.rollback_canceled
+      ? L(lang, `\n⏪ Откат игрока: оплачен до ${until}, автопродление выключено`, `\n⏪ Player rollback: paid until ${until}, auto-renewal off`)
+      : L(lang, `\n⏪ Откат игрока: подписка до ${until}, продлится сама`, `\n⏪ Player rollback: subscribed until ${until}, renews automatically`)
   }
 
   private buyKeyboard(lang: Lang) {
     const rows = [[{ text: L(lang, '⭐ Увеличить лимит', '⭐ Increase limit'), callback_data: 'menu:buy' }]]
+    if (this.rollbackOn) rows.push([{ text: L(lang, `⏪ Откат игрока — ${this.svc.cfg.rollbackStars} ⭐/мес`, `⏪ Player rollback — ${this.svc.cfg.rollbackStars} ⭐/mo`), callback_data: 'menu:rollback' }])
     if (this.referralOn) rows.push([{ text: L(lang, '👥 Пригласить друзей', '👥 Invite friends'), callback_data: 'menu:invite' }])
     if (this.donationsOn) rows.push([{ text: L(lang, '💚 Поддержать проект', '💚 Support the project'), callback_data: 'menu:donate' }])
     return { inline_keyboard: rows }
@@ -158,6 +181,7 @@ export class Bot {
     if (code === 'buy') return this.showPacks(from, chatId)
     if (code === 'invite') return this.invite(from, chatId)
     if (code === 'donate') return this.donateMenu(from, chatId)
+    if (code === 'rollback') return this.rollbackMenu(from, chatId)
     const ref = /^ref_(\d{1,15})$/.exec(code)
     if (ref) {
       const invited = this.svc.attachReferral(tgu.id, Number(ref[1]), isNew)
@@ -191,10 +215,12 @@ export class Bot {
         lang,
         `👋 Это бот <b>BlockPilot</b> — менеджера серверов Minecraft.\n\n1. В приложении откройте <b>Настройки → Аккаунт → Привязать Telegram</b>.\n2. Здесь можно увеличить лимит серверов за ⭐ Telegram Stars: /buy` +
           (this.referralOn ? `\n3. Или бесплатно: ${this.referralRule(lang)} — /invite` : '') +
+          (this.rollbackOn ? `\n\n⏪ Вернуть вещи игрока из бэкапа: /rollback` : '') +
           (this.donationsOn ? `\n\n💚 BlockPilot бесплатный. Если он вам помог — поддержите проект: /donate` : '') +
           `\n\n/status — ваш лимит · /terms — условия · /paysupport — помощь с оплатой`,
         `👋 This is the <b>BlockPilot</b> bot — a Minecraft server manager.\n\n1. In the app open <b>Settings → Account → Link Telegram</b>.\n2. Increase your server limit with ⭐ Telegram Stars: /buy` +
           (this.referralOn ? `\n3. Or for free: ${this.referralRule(lang)} — /invite` : '') +
+          (this.rollbackOn ? `\n\n⏪ Return a player's items from a backup: /rollback` : '') +
           (this.donationsOn ? `\n\n💚 BlockPilot is free. If it helped you, support the project: /donate` : '') +
           `\n\n/status — your limit · /terms — terms · /paysupport — payment help`
       ),
@@ -215,18 +241,18 @@ export class Bot {
   private termsText(lang: Lang): string {
     return L(
       lang,
-      `<b>Условия покупки</b>\n\n• Покупка увеличивает лимит серверов в BlockPilot для всех установок, привязанных к этому Telegram-аккаунту.\n• Это цифровая услуга, оплата только в Telegram Stars.\n• Слоты действуют бессрочно, пока работает сервис. Администратор может заблокировать аккаунт за нарушения (мошенничество, злоупотребление возвратами).\n• Пожертвования (/donate) добровольны: основные функции BlockPilot бесплатны и от них не зависят. Звание, подарочные слоты и место на стене спонсоров — благодарность, а не товар; при возврате пожертвования они пересчитываются.\n• Вопросы по оплате и возвратам: /paysupport. Возврат возможен по обоснованному запросу.\n• BlockPilot — неофициальное приложение, не связанное с Mojang и Microsoft.`,
-      `<b>Terms of purchase</b>\n\n• A purchase increases the BlockPilot server limit for every install linked to this Telegram account.\n• This is a digital service paid only in Telegram Stars.\n• Slots do not expire while the service runs. The administrator may ban accounts for abuse (fraud, refund abuse).\n• Donations (/donate) are voluntary: the core of BlockPilot is free and does not depend on them. The rank, gift slots and the supporters wall are a thank-you, not a product; they are recalculated if a donation is refunded.\n• Payment questions and refunds: /paysupport. Refunds are possible on a reasonable request.\n• BlockPilot is an unofficial app, not affiliated with Mojang or Microsoft.`
+      `<b>Условия покупки</b>\n\n• Покупка увеличивает лимит серверов в BlockPilot для всех установок, привязанных к этому Telegram-аккаунту.\n• Это цифровая услуга, оплата только в Telegram Stars.\n• Подписка «Откат игрока» (/rollback) открывает в BlockPilot возврат вещей игрока из бэкапа для всех установок, привязанных к этому Telegram-аккаунту. Она продлевается сама каждые 30 дней, пока вы её не отмените (в боте или в настройках Telegram); оплаченный срок после отмены сохраняется. Просмотр бэкапов и всё остальное остаются бесплатными.\n• Слоты действуют бессрочно, пока работает сервис. Администратор может заблокировать аккаунт за нарушения (мошенничество, злоупотребление возвратами).\n• Пожертвования (/donate) добровольны: основные функции BlockPilot бесплатны и от них не зависят. Звание, подарочные слоты и место на стене спонсоров — благодарность, а не товар; при возврате пожертвования они пересчитываются.\n• Вопросы по оплате и возвратам: /paysupport. Возврат возможен по обоснованному запросу.\n• BlockPilot — неофициальное приложение, не связанное с Mojang и Microsoft.`,
+      `<b>Terms of purchase</b>\n\n• A purchase increases the BlockPilot server limit for every install linked to this Telegram account.\n• This is a digital service paid only in Telegram Stars.\n• The “Player rollback” subscription (/rollback) unlocks returning a player's items from a backup in BlockPilot for every install linked to this Telegram account. It renews every 30 days until you cancel it (in the bot or in Telegram settings); the paid period stays after cancelling. Viewing backups and everything else stay free.\n• Slots do not expire while the service runs. The administrator may ban accounts for abuse (fraud, refund abuse).\n• Donations (/donate) are voluntary: the core of BlockPilot is free and does not depend on them. The rank, gift slots and the supporters wall are a thank-you, not a product; they are recalculated if a donation is refunded.\n• Payment questions and refunds: /paysupport. Refunds are possible on a reasonable request.\n• BlockPilot is an unofficial app, not affiliated with Mojang or Microsoft.`
     )
   }
 
-  private async terms(from: TgUser, chatId: number, askAccept: boolean, next: 'buy' | 'donate' = 'buy'): Promise<void> {
+  private async terms(from: TgUser, chatId: number, askAccept: boolean, next: 'buy' | 'donate' | 'rollback' = 'buy'): Promise<void> {
     const lang = langOf(from)
     const tgu = this.user(from)
     const accepted = !!tgu.terms_accepted_at
     await this.tg.send(chatId, this.termsText(lang), {
       reply_markup:
-        askAccept || !accepted ? { inline_keyboard: [[{ text: L(lang, '✅ Принимаю условия', '✅ I accept the terms'), callback_data: next === 'donate' ? 'terms:accept:donate' : 'terms:accept' }]] } : undefined
+        askAccept || !accepted ? { inline_keyboard: [[{ text: L(lang, '✅ Принимаю условия', '✅ I accept the terms'), callback_data: next === 'buy' ? 'terms:accept' : `terms:accept:${next}` }]] } : undefined
     })
   }
 
@@ -366,7 +392,7 @@ export class Bot {
     const s = this.svc.stats()
     await this.tg.send(
       chatId,
-      `📊 Установок: ${s.installs} (активны за сутки: ${s.active24h}, за неделю: ${s.active7d})\nПривязано к Telegram: ${s.linked} · Забанено: ${s.banned}\nПлатежей: ${s.payments} · Звёзд: ${s.stars} ⭐ (из них донатов ${s.donations} на ${s.donatedStars} ⭐) · Приглашено друзей: ${s.referrals}\nАдминка: ${esc(this.svc.cfg.publicUrl)}/admin`,
+      `📊 Установок: ${s.installs} (активны за сутки: ${s.active24h}, за неделю: ${s.active7d})\nПривязано к Telegram: ${s.linked} · Забанено: ${s.banned}\nПлатежей: ${s.payments} · Звёзд: ${s.stars} ⭐ (из них донатов ${s.donations} на ${s.donatedStars} ⭐) · Приглашено друзей: ${s.referrals} · Подписок на откат: ${s.subscribers}\nАдминка: ${esc(this.svc.cfg.publicUrl)}/admin`,
       { reply_markup: { inline_keyboard: [[{ text: '🛠 Админ-панель', callback_data: 'adm:menu' }]] } }
     )
   }
@@ -387,15 +413,18 @@ export class Bot {
     if (data === 'menu:invite') return this.invite(q.from, chatId)
     if (data === 'menu:donate') return this.donateMenu(q.from, chatId)
     if (data === 'menu:thanks') return this.thanks(q.from, chatId)
+    if (data === 'menu:rollback') return this.rollbackMenu(q.from, chatId)
+    if (data === 'sub:cancel' || data === 'sub:resume') return this.setRenewal(q.from, chatId, data === 'sub:cancel')
     if (data === 'wall:on' || data === 'wall:off') {
       this.user(q.from)
       if (this.svc.donatedStars(q.from.id) > 0) this.svc.setWall(q.from.id, data === 'wall:on')
       return this.thanks(q.from, chatId)
     }
-    if (data === 'terms:accept' || data === 'terms:accept:donate') {
+    if (data === 'terms:accept' || data === 'terms:accept:donate' || data === 'terms:accept:rollback') {
       this.user(q.from)
       this.svc.db.sql.prepare('UPDATE tg_users SET terms_accepted_at = ? WHERE id = ?').run(Date.now(), q.from.id)
       this.svc.db.audit(`tg:${q.from.id}`, 'accept-terms', String(q.from.id))
+      if (data === 'terms:accept:rollback') return this.rollbackMenu(q.from, chatId)
       return data === 'terms:accept:donate' ? this.donateMenu(q.from, chatId) : this.showPacks(q.from, chatId)
     }
     if (data.startsWith('don:')) {
@@ -444,6 +473,15 @@ export class Bot {
       await this.tg.call('answerPreCheckoutQuery', error ? { pre_checkout_query_id: q.id, ok: false, error_message: error } : { pre_checkout_query_id: q.id, ok: true })
       return
     }
+    if (packId === 'rollback') {
+      const price = this.svc.cfg.rollbackStars
+      if (!price || Number(tgId) !== q.from.id) error = L(lang, 'Счёт недействителен, откройте /rollback ещё раз', 'Invalid invoice, open /rollback again')
+      else if (q.currency !== 'XTR' || q.total_amount !== price) error = L(lang, 'Цена изменилась, откройте /rollback ещё раз', 'The price changed, open /rollback again')
+      else if (!tgu || tgu.banned) error = L(lang, 'Аккаунт заблокирован.', 'This account is banned.')
+      else if (!tgu.terms_accepted_at) error = L(lang, 'Сначала примите условия: /terms', 'Accept the terms first: /terms')
+      await this.tg.call('answerPreCheckoutQuery', error ? { pre_checkout_query_id: q.id, ok: false, error_message: error } : { pre_checkout_query_id: q.id, ok: true })
+      return
+    }
     const pack = this.svc.pack(packId)
     if (!pack || Number(tgId) !== q.from.id) error = L(lang, 'Счёт недействителен, запросите новый: /buy', 'Invalid invoice, request a new one: /buy')
     else if (q.currency !== 'XTR' || q.total_amount !== pack.stars) error = L(lang, 'Цена изменилась, запросите новый счёт: /buy', 'The price changed, request a new invoice: /buy')
@@ -456,6 +494,7 @@ export class Bot {
     const lang = langOf(from)
     const [packId, tgId] = p.invoice_payload.split(':')
     if (packId === 'donate') return this.onDonated(from, chatId, p)
+    if (packId === 'rollback') return this.onSubscribed(from, chatId, p)
     const pack = this.svc.pack(packId)
     if (!pack || Number(tgId) !== from.id || p.currency !== 'XTR') {
       await this.notifyAdmins(`⚠️ Неожиданный платёж ${esc(p.telegram_payment_charge_id)} от ${from.id}: ${esc(p.invoice_payload)}`)
@@ -499,6 +538,83 @@ export class Bot {
       reply_markup: tgu.show_on_wall ? undefined : { inline_keyboard: [[{ text: L(lang, '🏆 Показать меня на стене спонсоров', '🏆 Show me on the supporters wall'), callback_data: 'wall:on' }]] }
     })
     await this.notifyAdmins(`💚 Донат ${p.total_amount} ⭐ от ${esc(from.username ? '@' + from.username : String(from.id))} (всего ${total} ⭐)`)
+  }
+
+  // ------------------------------------------------------------------ player rollback subscription
+
+  private async rollbackMenu(from: TgUser, chatId: number): Promise<void> {
+    const lang = langOf(from)
+    const tgu = this.user(from)
+    if (!this.rollbackOn) return this.help(from, chatId)
+    if (tgu.banned) return void (await this.tg.send(chatId, L(lang, '⛔ Аккаунт заблокирован.', '⛔ This account is banned.')))
+    const price = this.svc.cfg.rollbackStars
+    const about = L(
+      lang,
+      `⏪ <b>Откат игрока</b> — ${price} ⭐ в месяц\n\nДруг умер в лаве с незеритом или его обокрали? BlockPilot достаёт из бэкапа инвентарь, эндер-сундук, опыт и место этого игрока и возвращает только ему. Мир у остальных не откатывается.\n\nПосмотреть, что было у игрока в бэкапе, можно бесплатно. Подписка нужна, чтобы вернуть вещи.`,
+      `⏪ <b>Player rollback</b> — ${price} ⭐ a month\n\nA friend died in lava with netherite or got robbed? BlockPilot takes that player's inventory, ender chest, XP and position from a backup and returns them to that player only. Nobody else's world is rolled back.\n\nSeeing what the player had in a backup is free. The subscription is needed to return the items.`
+    )
+    const active = !!tgu.rollback_until && tgu.rollback_until > Date.now()
+    if (active) {
+      const button = tgu.rollback_canceled
+        ? { text: L(lang, '🔁 Включить автопродление', '🔁 Turn auto-renewal on'), callback_data: 'sub:resume' }
+        : { text: L(lang, '✖️ Отменить автопродление', '✖️ Cancel auto-renewal'), callback_data: 'sub:cancel' }
+      await this.tg.send(chatId, about + '\n' + this.rollbackLine(tgu, lang), { reply_markup: { inline_keyboard: [[button]] } })
+      return
+    }
+    if (!tgu.terms_accepted_at) return this.terms(from, chatId, true, 'rollback')
+    const linked = this.svc.installsOf(tgu.id).length
+    const warn = linked
+      ? ''
+      : L(lang, '\n\n⚠️ К этому Telegram ещё не привязан BlockPilot. Подписка заработает после привязки (Настройки → Аккаунт).', '\n\n⚠️ No BlockPilot is linked to this Telegram yet. The subscription works once you link one (Settings → Account).')
+    const url = await this.tg.call<string>('createInvoiceLink', {
+      title: L(lang, 'BlockPilot: откат игрока', 'BlockPilot: player rollback'),
+      description: L(lang, 'Возврат вещей, опыта и места игрока из бэкапа. Продлевается каждые 30 дней, отмена в любой момент.', "Returns a player's items, XP and position from a backup. Renews every 30 days, cancel any time."),
+      payload: `rollback:${tgu.id}:${randomBytes(6).toString('hex')}`,
+      currency: 'XTR',
+      prices: [{ label: L(lang, '30 дней', '30 days'), amount: price }],
+      subscription_period: SUBSCRIPTION_PERIOD_S
+    })
+    await this.tg.send(chatId, about + warn, { reply_markup: { inline_keyboard: [[{ text: L(lang, `Оформить за ${price} ⭐`, `Subscribe for ${price} ⭐`), url }]] } })
+  }
+
+  private async setRenewal(from: TgUser, chatId: number, cancel: boolean): Promise<void> {
+    const lang = langOf(from)
+    const tgu = this.user(from)
+    const charge = this.svc.latestSubscriptionCharge(tgu.id)
+    if (!charge || !tgu.rollback_until || tgu.rollback_until <= Date.now()) return this.rollbackMenu(from, chatId)
+    await this.tg.call('editUserStarSubscription', { user_id: tgu.id, telegram_payment_charge_id: charge, is_canceled: cancel })
+    this.svc.setRollbackCanceled(tgu.id, cancel)
+    const until = day(tgu.rollback_until)
+    await this.tg.send(
+      chatId,
+      cancel
+        ? L(lang, `Автопродление выключено. Откат работает до ${until}.`, `Auto-renewal is off. Rollback works until ${until}.`)
+        : L(lang, `Автопродление снова включено. Следующее списание — ${until}.`, `Auto-renewal is back on. Next charge: ${until}.`)
+    )
+  }
+
+  private async onSubscribed(from: TgUser, chatId: number, p: NonNullable<NonNullable<TgUpdate['message']>['successful_payment']>): Promise<void> {
+    const lang = langOf(from)
+    const tgId = Number(p.invoice_payload.split(':')[1])
+    if (tgId !== from.id || p.currency !== 'XTR' || !(p.total_amount > 0)) {
+      await this.notifyAdmins(`⚠️ Неожиданная подписка ${esc(p.telegram_payment_charge_id)} от ${from.id}: ${esc(p.invoice_payload)}`)
+      return
+    }
+    this.user(from)
+    const expiresAt = p.subscription_expiration_date ? p.subscription_expiration_date * 1000 : Date.now() + SUBSCRIPTION_PERIOD_S * 1000
+    if (!this.svc.recordSubscription(p.telegram_payment_charge_id, from.id, p.total_amount, expiresAt)) return
+    const renewal = !!p.is_recurring && !p.is_first_recurring
+    await this.tg.send(
+      chatId,
+      renewal
+        ? L(lang, `⏪ Подписка на откат игрока продлена до ${day(expiresAt)}.`, `⏪ Player rollback renewed until ${day(expiresAt)}.`)
+        : L(
+            lang,
+            `🎉 Подписка оформлена! Откат игрока работает до ${day(expiresAt)} и продлится сам.\n\nВ BlockPilot откройте игрока → «Откат». Если кнопка ещё заблокирована, нажмите «Обновить» в Настройки → Аккаунт.`,
+            `🎉 Subscribed! Player rollback works until ${day(expiresAt)} and renews automatically.\n\nIn BlockPilot open a player → “Rollback”. If it is still locked, press “Refresh” in Settings → Account.`
+          )
+    )
+    await this.notifyAdmins(`⏪ ${renewal ? 'Продление' : 'Подписка'} ${p.total_amount} ⭐ от ${esc(from.username ? '@' + from.username : String(from.id))} до ${day(expiresAt)}`)
   }
 
   /** Used by the admin panel. */

@@ -34,7 +34,7 @@ beforeAll(async () => {
         setTimeout(() => res.end(JSON.stringify({ ok: true, result: items })), items.length ? 0 : 150)
         return
       }
-      res.end(JSON.stringify({ ok: true, result: method === 'sendMessage' ? { message_id: 1 } : true }))
+      res.end(JSON.stringify({ ok: true, result: method === 'sendMessage' ? { message_id: 1 } : method === 'createInvoiceLink' ? 'https://t.me/$invoice-test' : true }))
     })
   })
   await new Promise<void>((r) => tgServer.listen(0, '127.0.0.1', () => r()))
@@ -354,6 +354,68 @@ describe('BlockPilot Cloud', () => {
     await cloud.bot.refund('don-1', 'test')
     expect(cloud.svc.donatedStars(555)).toBe(0)
     expect((await client.sync(1)).maxServers).toBe(before)
+  })
+
+  it('player rollback: a 200-star monthly subscription in the signed token; renewal, cancel, refund', async () => {
+    const from = { id: 555, username: 'player', language_code: 'ru' }
+    const toUser = () => [...calls].reverse().find((c) => c.method === 'sendMessage' && c.params.chat_id === 555)!.params
+    expect((await client.sync(1)).rollbackUntil).toBeUndefined()
+    await cloud.bot.handle(msg('/rollback') as any)
+    const link = lastCall('createInvoiceLink')!.params
+    expect(link).toMatchObject({ currency: 'XTR', prices: [{ amount: 200 }], subscription_period: 2592000 })
+    expect(link.payload).toMatch(/^rollback:555:/)
+    const offer = lastCall('sendMessage')!.params
+    expect(offer.text).toMatch(/Откат игрока[\s\S]*200 ⭐ в месяц[\s\S]*бесплатно/)
+    expect(offer.reply_markup.inline_keyboard[0][0]).toMatchObject({ text: 'Оформить за 200 ⭐', url: 'https://t.me/$invoice-test' })
+
+    await cloud.bot.handle({ update_id: 30, pre_checkout_query: { id: 'pr1', from, currency: 'XTR', total_amount: 50, invoice_payload: link.payload } } as any)
+    expect(lastCall('answerPreCheckoutQuery')!.params).toMatchObject({ ok: false })
+    await cloud.bot.handle({ update_id: 31, pre_checkout_query: { id: 'pr2', from: { ...from, id: 777 }, currency: 'XTR', total_amount: 200, invoice_payload: link.payload } } as any)
+    expect(lastCall('answerPreCheckoutQuery')!.params).toMatchObject({ ok: false }) // someone else's invoice
+    await cloud.bot.handle({ update_id: 32, pre_checkout_query: { id: 'pr3', from, currency: 'XTR', total_amount: 200, invoice_payload: link.payload } } as any)
+    expect(lastCall('answerPreCheckoutQuery')!.params).toMatchObject({ ok: true })
+
+    const sec = Math.floor(Date.now() / 1000)
+    const pay = (charge: string, exp: number, first: boolean, update_id: number) => ({
+      update_id,
+      message: { message_id: 9, from, chat: { id: 555, type: 'private' }, successful_payment: { currency: 'XTR', total_amount: 200, invoice_payload: link.payload, telegram_payment_charge_id: charge, subscription_expiration_date: exp, is_recurring: true, is_first_recurring: first } }
+    })
+    await cloud.bot.handle(pay('sub-1', sec + 2592000, true, 33) as any)
+    await cloud.bot.handle(pay('sub-1', sec + 2592000, true, 33) as any) // duplicate delivery
+    expect(toUser().text).toMatch(/Подписка оформлена/)
+    expect((await client.sync(1)).rollbackUntil).toBe((sec + 2592000) * 1000)
+
+    // a tampered token cannot add a subscription
+    const file = join(tmp, 'identity.json')
+    const original = readFileSync(file, 'utf8')
+    const id = JSON.parse(original)
+    const [body, sig] = id.token.split('.')
+    const payload = JSON.parse(Buffer.from(body, 'base64url').toString())
+    payload.rollbackUntil = Date.now() + 365 * 86400_000
+    id.token = `${Buffer.from(JSON.stringify(payload)).toString('base64url')}.${sig}`
+    writeFileSync(file, JSON.stringify(id))
+    expect(makeClient(file).status().rollbackUntil).toBeUndefined()
+    writeFileSync(file, original)
+
+    // Telegram renews it a month later
+    await cloud.bot.handle(pay('sub-2', sec + 2 * 2592000, false, 34) as any)
+    expect(toUser().text).toMatch(/продлена/)
+    expect((await client.sync(1)).rollbackUntil).toBe((sec + 2 * 2592000) * 1000)
+
+    // cancel and resume auto-renewal from the bot
+    await cloud.bot.handle(cb('sub:cancel') as any)
+    expect(lastCall('editUserStarSubscription')!.params).toMatchObject({ user_id: 555, telegram_payment_charge_id: 'sub-2', is_canceled: true })
+    expect(toUser().text).toMatch(/Автопродление выключено/)
+    await cloud.bot.handle(msg('/status') as any)
+    expect(toUser().text).toMatch(/Откат игрока: оплачен до .*автопродление выключено/)
+    await cloud.bot.handle(cb('sub:resume') as any)
+    expect(lastCall('editUserStarSubscription')!.params).toMatchObject({ is_canceled: false })
+
+    // refunds take the paid periods back
+    await cloud.bot.refund('sub-2', 'test')
+    expect((await client.sync(1)).rollbackUntil).toBe((sec + 2592000) * 1000)
+    await cloud.bot.refund('sub-1', 'test')
+    expect((await client.sync(1)).rollbackUntil).toBeUndefined()
   })
 
   it('bot long-polling picks up updates', async () => {

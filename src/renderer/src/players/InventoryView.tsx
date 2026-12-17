@@ -8,7 +8,7 @@ import { Button } from '../components/ui'
 import { api } from '../api'
 
 /** Item id → texture (data: URL). Missing entries fall back to the colored letters. */
-const IconsContext = createContext<Record<string, string | null>>({})
+export const IconsContext = createContext<Record<string, string | null>>({})
 import { t } from '@shared/i18n'
 
 const MATERIAL_COLORS: [RegExp, string][] = [
@@ -54,7 +54,7 @@ function tooltip(item: InventoryItem): string {
   return lines.join('\n')
 }
 
-function Slot({ item, selected, onClick, label }: { item?: InventoryItem; selected?: boolean; onClick?: () => void; label?: string }) {
+export function Slot({ item, selected, onClick, label }: { item?: InventoryItem; selected?: boolean; onClick?: () => void; label?: string }) {
   const color = item ? itemColor(item.id) : undefined
   const icons = useContext(IconsContext)
   const icon = item ? icons[item.id.includes(':') ? item.id : `minecraft:${item.id}`] : undefined

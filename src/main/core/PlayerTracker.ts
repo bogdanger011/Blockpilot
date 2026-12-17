@@ -479,7 +479,7 @@ export class PlayerTracker extends EventEmitter {
     }
   }
 
-  private async levelDir(): Promise<string> {
+  async levelDir(): Promise<string> {
     const props = await this.server.properties()
     return join(this.server.dir, props['level-name'] || 'world')
   }

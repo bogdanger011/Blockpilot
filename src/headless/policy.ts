@@ -169,7 +169,11 @@ export const RULES: Rules = {
     list: S('players.view'),
     inventory: S('players.view'),
     action: SW('players.manage'),
-    itemIcons: S('players.view')
+    itemIcons: S('players.view'),
+    rollbackPreview: S('backups.view'),
+    rollback: SW('backups.restore', { lock: 'world' }),
+    rollbackUndoList: S('backups.view'),
+    rollbackUndo: SW('backups.restore', { lock: 'world' })
   },
   cloud: {
     status: R('any', { result: cloudForViewers }),
@@ -177,7 +181,8 @@ export const RULES: Rules = {
     decline: W('integrations'),
     refresh: R('integrations'),
     linkTelegram: W('integrations'),
-    openBot: R('integrations')
+    openBot: R('integrations'),
+    openRollback: R('integrations')
   },
   tools: {
     status: S('server.view'),

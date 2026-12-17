@@ -353,9 +353,13 @@ export const SCHEMAS: Schemas = {
     list: [ID],
     inventory: [ID, PLAYER],
     action: [ID, PLAYER_ACTION],
-    itemIcons: [ID, arr(str({ min: 1, max: 120, pattern: /^[a-z0-9_:./-]+$/ }), 1000)]
+    itemIcons: [ID, arr(str({ min: 1, max: 120, pattern: /^[a-z0-9_:./-]+$/ }), 1000)],
+    rollbackPreview: [ID, PLAYER, str({ min: 1, max: 300 })],
+    rollback: [ID, PLAYER, str({ min: 1, max: 300 }), arr(oneOf('inventory', 'ender', 'xp', 'position'), 4)],
+    rollbackUndoList: [ID],
+    rollbackUndo: [ID, str({ min: 1, max: 64, pattern: /^[\w-]+$/ })]
   },
-  cloud: { status: [], acceptConsent: [], decline: [], refresh: [], linkTelegram: [], openBot: [] },
+  cloud: { status: [], acceptConsent: [], decline: [], refresh: [], linkTelegram: [], openBot: [], openRollback: [] },
   tools: {
     status: [ID],
     install: [ID, oneOf('spark', 'chunky', 'bluemap')],

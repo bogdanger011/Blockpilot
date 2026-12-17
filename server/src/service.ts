@@ -130,6 +130,7 @@ export class Service {
       banned,
       banReason: banned ? (install.ban_reason ?? tg?.ban_reason ?? undefined) : undefined,
       telegram: tg ? { id: tg.id, username: tg.username ?? undefined } : undefined,
+      rollbackUntil: !banned && tg?.rollback_until && tg.rollback_until > now ? tg.rollback_until : undefined,
       iat: now,
       exp: now + TOKEN_TTL_MS
     }
@@ -214,12 +215,46 @@ export class Service {
     return true
   }
 
+  // ---------------- player rollback subscription (payments with pack_id 'rollback', one row per paid period)
+
+  /** Idempotent. `expiresAt` = end of the period this payment covers (Telegram's subscription_expiration_date). */
+  recordSubscription(chargeId: string, tgId: number, stars: number, expiresAt: number): boolean {
+    const res = this.db.sql
+      .prepare(`INSERT OR IGNORE INTO payments (charge_id, tg_user_id, pack_id, stars, servers, created_at, expires_at) VALUES (?, ?, 'rollback', ?, 0, ?, ?)`)
+      .run(chargeId, tgId, stars, Date.now(), expiresAt)
+    if (Number(res.changes) === 0) return false
+    this.db.sql.prepare('UPDATE tg_users SET rollback_canceled = 0 WHERE id = ?').run(tgId)
+    this.recalcRollback(tgId)
+    this.db.audit(`tg:${tgId}`, 'subscription', String(tgId), { chargeId, stars, expiresAt })
+    return true
+  }
+
+  /** Paid-until = the latest period of a payment that was not refunded. */
+  recalcRollback(tgId: number): number | null {
+    const row = this.db.sql.prepare(`SELECT MAX(expires_at) n FROM payments WHERE tg_user_id = ? AND pack_id = 'rollback' AND refunded_at IS NULL`).get(tgId) as { n: number | null }
+    const until = row.n === null ? null : Number(row.n)
+    this.db.sql.prepare('UPDATE tg_users SET rollback_until = ? WHERE id = ?').run(until, tgId)
+    return until
+  }
+
+  /** The charge that started the subscription chain Telegram renews (needed to cancel or resume it). */
+  latestSubscriptionCharge(tgId: number): string | undefined {
+    const row = this.db.sql.prepare(`SELECT charge_id FROM payments WHERE tg_user_id = ? AND pack_id = 'rollback' AND refunded_at IS NULL ORDER BY expires_at DESC LIMIT 1`).get(tgId) as { charge_id: string } | undefined
+    return row?.charge_id
+  }
+
+  setRollbackCanceled(tgId: number, canceled: boolean): void {
+    this.db.sql.prepare('UPDATE tg_users SET rollback_canceled = ? WHERE id = ?').run(canceled ? 1 : 0, tgId)
+    this.db.audit(`tg:${tgId}`, canceled ? 'subscription-cancel' : 'subscription-resume', String(tgId))
+  }
+
   markRefunded(chargeId: string, actor: string): PaymentRow {
     const p = this.db.sql.prepare('SELECT * FROM payments WHERE charge_id = ?').get(chargeId) as PaymentRow | undefined
     if (!p) throw new Error('payment not found')
     if (p.refunded_at) throw new Error('already refunded')
     this.db.sql.prepare('UPDATE payments SET refunded_at = ? WHERE charge_id = ?').run(Date.now(), chargeId)
     this.db.sql.prepare('UPDATE tg_users SET extra_servers = MAX(0, extra_servers - ?) WHERE id = ?').run(p.servers, p.tg_user_id)
+    if (p.pack_id === 'rollback') this.recalcRollback(p.tg_user_id)
     this.db.audit(actor, 'refund', chargeId, { stars: p.stars, servers: p.servers })
     return p
   }
@@ -267,6 +302,7 @@ export class Service {
       stars: one('SELECT COALESCE(SUM(stars), 0) n FROM payments WHERE refunded_at IS NULL'),
       donations: one(`SELECT COUNT(*) n FROM payments WHERE pack_id = 'donate' AND refunded_at IS NULL`),
       donatedStars: one(`SELECT COALESCE(SUM(stars), 0) n FROM payments WHERE pack_id = 'donate' AND refunded_at IS NULL`),
+      subscribers: one('SELECT COUNT(*) n FROM tg_users WHERE rollback_until > ?', now),
       servers: one('SELECT COALESCE(SUM(servers_count), 0) n FROM installs')
     }
   }

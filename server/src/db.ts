@@ -33,6 +33,9 @@ export interface TgUserRow {
   referral_qualified_at: number | null
   /** 1 = the user agreed to be listed on the supporters wall (/thanks). */
   show_on_wall: number
+  /** Player rollback subscription: paid until (ms), and whether auto-renewal was turned off. */
+  rollback_until: number | null
+  rollback_canceled: number
 }
 
 export interface PaymentRow {
@@ -43,6 +46,8 @@ export interface PaymentRow {
   servers: number
   created_at: number
   refunded_at: number | null
+  /** Subscription payments: the period this payment pays for ends here (ms). */
+  expires_at: number | null
 }
 
 export class Db {
@@ -98,6 +103,10 @@ export class Db {
     if (!cols.has('referred_by')) this.sql.exec('ALTER TABLE tg_users ADD COLUMN referred_by INTEGER')
     if (!cols.has('referral_qualified_at')) this.sql.exec('ALTER TABLE tg_users ADD COLUMN referral_qualified_at INTEGER')
     if (!cols.has('show_on_wall')) this.sql.exec('ALTER TABLE tg_users ADD COLUMN show_on_wall INTEGER NOT NULL DEFAULT 0')
+    if (!cols.has('rollback_until')) this.sql.exec('ALTER TABLE tg_users ADD COLUMN rollback_until INTEGER')
+    if (!cols.has('rollback_canceled')) this.sql.exec('ALTER TABLE tg_users ADD COLUMN rollback_canceled INTEGER NOT NULL DEFAULT 0')
+    const pcols = new Set((this.sql.prepare('PRAGMA table_info(payments)').all() as { name: string }[]).map((c) => c.name))
+    if (!pcols.has('expires_at')) this.sql.exec('ALTER TABLE payments ADD COLUMN expires_at INTEGER')
     this.sql.exec('CREATE INDEX IF NOT EXISTS tg_users_ref ON tg_users(referred_by)')
   }
 
