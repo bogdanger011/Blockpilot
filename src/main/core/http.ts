@@ -135,7 +135,19 @@ export async function downloadFile(url: string, dest: string, opts: DownloadOpti
     }
     await rename(partial, dest)
   } catch (err) {
-    out?.destroy()
+    // the stream must be fully closed before the file is removed: otherwise its pending open/close can
+    // recreate or hold the .partial file after rm (seen on macOS)
+    if (out && !out.closed) {
+      const s = out
+      await new Promise<void>((resolve) => {
+        const done = setTimeout(resolve, 5000)
+        s.once('close', () => {
+          clearTimeout(done)
+          resolve()
+        })
+        s.destroy()
+      })
+    }
     await rm(partial, { force: true }).catch(() => undefined)
     throw reason ?? err
   } finally {
