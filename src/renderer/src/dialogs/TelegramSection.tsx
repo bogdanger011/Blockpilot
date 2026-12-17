@@ -6,6 +6,7 @@ import { api } from '../api'
 import { run, useApp } from '../store'
 import { Button, Input, Toggle } from '../components/ui'
 import { t } from '@shared/i18n'
+import { PlusLock, usePlus } from '../components/PlusLock'
 
 const EVENTS: { key: keyof TelegramEvents; label: string }[] = [
   { key: 'crash', label: t("Падения сервера и ошибки бэкапов") },
@@ -19,6 +20,7 @@ export function TelegramSection() {
   const [token, setToken] = useState('')
   const [busy, setBusy] = useState(false)
   const toast = useApp((s) => s.toast)
+  const plus = usePlus()
   useEffect(() => {
     void api.telegram.status().then(setSt)
     // the chat gets linked in Telegram — refresh while the dialog is open
@@ -84,6 +86,25 @@ export function TelegramSection() {
               </label>
             ))}
           </div>
+          {st.linked && (
+            <div className="rounded-lg border border-line px-3 py-2">
+              <label className="flex items-center justify-between gap-2 text-[12px] text-ink">
+                <span>
+                  <b>{t("Чат-мост")}</b> <span className="text-ink-3">· {t("чат игры ↔ этот Telegram-чат")}</span>
+                </span>
+                {plus && <Toggle checked={st.bridge} onChange={async (v) => setSt((await run(() => api.telegram.setBridge(v))) ?? st)} />}
+              </label>
+              {plus ? (
+                <p className="mt-1 text-[11px] leading-relaxed text-ink-3">
+                  {t("Сообщения игроков приходят в чат, а то, что пишут в чат, видно в игре на всех запущенных серверах. Если чат — группа, сделайте бота админом группы или выключите ему Privacy mode в @BotFather, иначе он не видит сообщения.")}
+                </p>
+              ) : (
+                <div className="mt-2">
+                  <PlusLock title={t("Чат-мост — в подписке")} />
+                </div>
+              )}
+            </div>
+          )}
           {st.error && <p className="text-[11px] text-danger-ink">{st.error}</p>}
           <button
             className="text-[11.5px] text-ink-3 hover:text-danger-ink"

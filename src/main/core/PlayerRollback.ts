@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
-import type { BackupInfo, PlayerInventory, RollbackPart, RollbackPreview, RollbackResult, RollbackState, RollbackUndo } from '@shared/types'
+import type { BackupInfo, ItemTimeline, ItemTimelinePoint, PlayerInventory, RollbackPart, RollbackPreview, RollbackResult, RollbackState, RollbackUndo } from '@shared/types'
 import { parseNbt, type NbtCompound } from './NbtReader'
 import { readNbtTree, writeNbtTree, type CompoundTag } from './NbtTree'
 import { inventoryFromNbt } from './PlayerTracker'
@@ -74,6 +74,18 @@ export function missingItems(then: PlayerInventory, now: PlayerInventory): { id:
     if (lost > 0) out.push({ id, count: lost })
   }
   return out.sort((x, y) => y.count - x.count || x.id.localeCompare(y.id))
+}
+
+/** How much a lost item hurts: netherite and diamonds first, dirt last. */
+export function itemWeight(id: string): number {
+  if (/netherite|elytra|totem_of_undying|enchanted_golden_apple|beacon|nether_star|dragon_egg|shulker_box|trident|heavy_core|mace/.test(id)) return 64
+  if (/diamond|emerald|ancient_debris|enchanted_book|golden_apple|ender_chest|spawner/.test(id)) return 16
+  if (/gold|iron|lapis|redstone_block|ender_pearl|blaze_rod|experience_bottle|_horse_armor|saddle/.test(id)) return 4
+  return 1
+}
+
+export function lossScore(lost: { id: string; count: number }[]): number {
+  return lost.reduce((a, l) => a + itemWeight(l.id) * l.count, 0)
 }
 
 const emptyState = (player: string): RollbackState => ({ found: false, items: { player, found: false, inventory: [], armor: {}, enderChest: [] } })
@@ -166,6 +178,44 @@ export class PlayerRollback {
       compatible,
       message: compatible ? undefined : t("Бэкап сделан на другой версии Minecraft: предметы из него нельзя вернуть в текущий мир. Выберите бэкап, сделанный после обновления сервера.")
     }
+  }
+
+  /**
+   * The player's items over time: now, then every backup (newest first, at most `limit`), each with what
+   * it lost and gained since the previous (older) moment. Points at the backup right before the worst loss.
+   */
+  async timeline(player: string, limit = 30): Promise<ItemTimeline> {
+    const backups = (await this.d.backups()).slice(0, limit)
+    const online = this.d.isRunning() && this.d.isOnline(player)
+    if (online) await this.d.saveAll()
+    const uuids = await this.d.uuidCandidates(player)
+    let nowState: RollbackState = emptyState(player)
+    for (const uuid of uuids) {
+      const file = await this.playerFile(uuid)
+      if (existsSync(file)) {
+        nowState = stateFromNbt(parseNbt(await readFile(file)), player)
+        break
+      }
+    }
+    const states: { backupId?: string; at: number; s: RollbackState }[] = [{ at: Date.now(), s: nowState }]
+    for (const b of backups) {
+      let s = emptyState(player)
+      try {
+        s = stateFromNbt(parseNbt((await this.fromBackup(b, player)).data), player)
+      } catch {
+        /* the player is not in this backup (or the archive is damaged): an empty moment */
+      }
+      states.push({ backupId: b.id, at: b.createdAt, s })
+    }
+    const points: ItemTimelinePoint[] = states.map((cur, i) => {
+      const older = states[i + 1]
+      const lost = older?.s.found && cur.s.found ? missingItems(older.s.items, cur.s.items) : []
+      const gained = older?.s.found && cur.s.found ? missingItems(cur.s.items, older.s.items) : []
+      return { backupId: cur.backupId, at: cur.at, found: cur.s.found, xpLevel: cur.s.xpLevel, pos: cur.s.pos, lost, gained, lossScore: lossScore(lost) }
+    })
+    let worst = -1
+    for (let i = 0; i < points.length - 1; i++) if (points[i].lossScore > 0 && (worst < 0 || points[i].lossScore > points[worst].lossScore)) worst = i
+    return { player, points, suggestedBackupId: worst >= 0 ? points[worst + 1].backupId : undefined }
   }
 
   /** Kicks an online player and waits until they have left (the server saves their file then). */

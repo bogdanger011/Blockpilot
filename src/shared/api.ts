@@ -1,6 +1,10 @@
 // The typed contract between renderer and main process.
 // Every method of `InvokeApi` becomes an IPC channel named `<namespace>.<method>`.
 import type {
+  AreaPreview,
+  AreaSpec,
+  AreaUndo,
+  ItemTimeline,
   RollbackPart,
   RollbackPreview,
   RollbackResult,
@@ -148,6 +152,8 @@ export interface InvokeApi {
     /** Undo copies kept before each rollback, newest first. */
     rollbackUndoList(id: string): Promise<RollbackUndo[]>
     rollbackUndo(id: string, undoId: string): Promise<RollbackResult>
+    /** The player's items over the backups: when what disappeared (subscription). */
+    rollbackTimeline(id: string, player: string): Promise<ItemTimeline>
   }
   cloud: {
     status(): Promise<CloudStatus>
@@ -181,6 +187,8 @@ export interface InvokeApi {
     /** Opens t.me/<bot>?start=<code> — pressing Start links that chat. */
     link(): Promise<void>
     setEvents(patch: Partial<TelegramEvents>): Promise<TelegramStatus>
+    /** Chat bridge between the linked chat and the game (turning it on needs BlockPilot+). */
+    setBridge(on: boolean): Promise<TelegramStatus>
     test(): Promise<void>
   }
   network: {
@@ -273,6 +281,12 @@ export interface InvokeApi {
     remove(id: string, backupId: string): Promise<void>
     reveal(id: string, backupId: string): Promise<void>
     updateSettings(id: string, patch: Partial<BackupSettings>): Promise<BackupSettings>
+    /** How much of a rectangle differs between a backup and now (free). */
+    areaPreview(id: string, backupId: string, area: AreaSpec): Promise<AreaPreview>
+    /** Takes a rectangle of the world back from a backup (subscription); `restart` stops and starts a running server. */
+    areaRollback(id: string, backupId: string, area: AreaSpec, restart: boolean): Promise<AreaUndo>
+    areaUndoList(id: string): Promise<AreaUndo[]>
+    areaUndo(id: string, undoId: string, restart: boolean): Promise<AreaUndo>
   }
   vps: {
     /** "Server 24/7" wizard: saved VPS (Oracle Cloud…) and whether this app can install. */
@@ -418,10 +432,10 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
     'cancelClone',
     'exportClientPack'
   ],
-  players: ['list', 'inventory', 'action', 'itemIcons', 'rollbackPreview', 'rollback', 'rollbackUndoList', 'rollbackUndo'],
+  players: ['list', 'inventory', 'action', 'itemIcons', 'rollbackPreview', 'rollback', 'rollbackUndoList', 'rollbackUndo', 'rollbackTimeline'],
   cloud: ['status', 'acceptConsent', 'decline', 'refresh', 'linkTelegram', 'openBot', 'openRollback'],
   tools: ['status', 'install', 'sparkProfile', 'chunky', 'acceptBluemap', 'resetDimension'],
-  telegram: ['status', 'setToken', 'clear', 'link', 'setEvents', 'test'],
+  telegram: ['status', 'setToken', 'clear', 'link', 'setEvents', 'setBridge', 'test'],
   network: ['tunnelStatus', 'tunnelStart', 'tunnelUnlink', 'tunnelStop', 'setTunnelAddress', 'addresses', 'diagnose', 'openPort', 'closePort', 'checkExternal', 'allowFirewall', 'unblockJava', 'setAutoOpen', 'bedrockStatus', 'installBedrock'],
   admin: ['lists', 'gamerules', 'setGamerule'],
   mods: [
@@ -449,7 +463,7 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
   ],
   files: ['list', 'read', 'write', 'mkdir', 'createFile', 'remove', 'rename', 'reveal', 'openExternal', 'importFiles'],
   properties: ['get', 'save'],
-  backups: ['list', 'status', 'createManual', 'runAutoNow', 'restore', 'remove', 'reveal', 'updateSettings'],
+  backups: ['list', 'status', 'createManual', 'runAutoNow', 'restore', 'remove', 'reveal', 'updateSettings', 'areaPreview', 'areaRollback', 'areaUndoList', 'areaUndo'],
   watchdog: ['status', 'check', 'reset'],
   access: ['me', 'users', 'updateUser', 'removeUser', 'invite', 'invites', 'revokeInvite', 'sessions', 'endSession', 'endUserSessions', 'audit', 'changePassword'],
   updates: ['status', 'check', 'apply', 'rollback', 'setPinned', 'clearRecovery'],

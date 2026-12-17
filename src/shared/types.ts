@@ -569,6 +569,66 @@ export interface RollbackResult {
   kicked: boolean
 }
 
+/** One moment in a player's item history: now, or a backup. */
+export interface ItemTimelinePoint {
+  /** Absent for "now". */
+  backupId?: string
+  at: number
+  found: boolean
+  xpLevel?: number
+  pos?: { x: number; y: number; z: number; dimension: string }
+  /** What this moment has less of than the previous (older) one, and more of. */
+  lost: { id: string; count: number }[]
+  gained: { id: string; count: number }[]
+  /** Rough value of what was lost (netherite and diamonds weigh most), to point at the worst moment. */
+  lossScore: number
+}
+
+export interface ItemTimeline {
+  player: string
+  /** Newest first; the first point is the player's file right now. */
+  points: ItemTimelinePoint[]
+  /** The backup made right before the biggest loss: the one to roll back from. */
+  suggestedBackupId?: string
+}
+
+/** A rectangle of the world to take back from a backup (block coordinates, corners inclusive). */
+export interface AreaSpec {
+  dimension: 'overworld' | 'nether' | 'end'
+  x1: number
+  z1: number
+  x2: number
+  z2: number
+}
+
+export interface AreaPreview {
+  /** Chunks (16×16 columns) in the rectangle. */
+  chunks: number
+  /** Of them, chunks whose blocks differ between the backup and now. */
+  changed: number
+  /** Chunks the backup does not have (not generated then): they would be generated anew. */
+  missingInBackup: number
+  regionFiles: number
+  running: boolean
+}
+
+export interface AreaUndo {
+  id: string
+  createdAt: number
+  backupId: string
+  area: AreaSpec
+  chunks: number
+}
+
+/** The biggest area one rollback may touch: 64×64 chunks = 1024×1024 blocks. */
+export const MAX_AREA_CHUNKS = 4096
+
+/** The paid subscription (BlockPilot+) is active, or this build has no cloud (then everything is unlocked). */
+export function plusActive(st: CloudStatus | null | undefined, now = Date.now()): boolean {
+  if (!st || !st.enabled) return true
+  return !st.banned && !!st.rollbackUntil && st.rollbackUntil > now
+}
+
 export type PlayerAction =
   | { type: 'kick'; player: string; reason?: string }
   | { type: 'ban'; player: string; reason?: string }
@@ -1073,6 +1133,8 @@ export interface TelegramStatus {
   linked: boolean
   chatTitle?: string
   events: TelegramEvents
+  /** Chat bridge: game chat goes to the linked chat and messages from it go into the game (BlockPilot+). */
+  bridge: boolean
   polling: boolean
   error?: string
 }

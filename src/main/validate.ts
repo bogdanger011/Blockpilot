@@ -136,6 +136,8 @@ const SHORT = str({ max: 200 })
 const SECRET = str({ min: 1, max: 1024 })
 const VERSION = str({ max: 100 })
 const PROJECT = str({ min: 1, max: 128, pattern: /^[\w./-]+$/ })
+const COORD = num(-30_000_000, 30_000_000, true)
+const AREA = obj({ dimension: oneOf('overworld', 'nether', 'end'), x1: COORD, z1: COORD, x2: COORD, z2: COORD })
 const PLAYER = str({ min: 1, max: 40, pattern: /^[A-Za-z0-9_.*-]+$/ })
 const REASON = opt(str({ max: 256 }))
 /** One console line: no newline, or a single call could run several commands. */
@@ -357,7 +359,8 @@ export const SCHEMAS: Schemas = {
     rollbackPreview: [ID, PLAYER, str({ min: 1, max: 300 })],
     rollback: [ID, PLAYER, str({ min: 1, max: 300 }), arr(oneOf('inventory', 'ender', 'xp', 'position'), 4)],
     rollbackUndoList: [ID],
-    rollbackUndo: [ID, str({ min: 1, max: 64, pattern: /^[\w-]+$/ })]
+    rollbackUndo: [ID, str({ min: 1, max: 64, pattern: /^[\w-]+$/ })],
+    rollbackTimeline: [ID, PLAYER]
   },
   cloud: { status: [], acceptConsent: [], decline: [], refresh: [], linkTelegram: [], openBot: [], openRollback: [] },
   tools: {
@@ -374,6 +377,7 @@ export const SCHEMAS: Schemas = {
     clear: [],
     link: [],
     setEvents: [obj({ crash: bool, startStop: bool, players: bool, backups: bool }, { partial: true })],
+    setBridge: [bool],
     test: []
   },
   network: {
@@ -449,7 +453,11 @@ export const SCHEMAS: Schemas = {
     restore: [ID, str({ min: 1, max: 300 }), bool],
     remove: [ID, str({ min: 1, max: 300 })],
     reveal: [ID, str({ min: 1, max: 300 })],
-    updateSettings: [ID, obj(BACKUP, { unknown: 'drop', partial: true })]
+    updateSettings: [ID, obj(BACKUP, { unknown: 'drop', partial: true })],
+    areaPreview: [ID, str({ min: 1, max: 300 }), AREA],
+    areaRollback: [ID, str({ min: 1, max: 300 }), AREA, bool],
+    areaUndoList: [ID],
+    areaUndo: [ID, str({ min: 1, max: 64, pattern: /^[\w-]+$/ }), bool]
   },
   vps: {
     status: [],

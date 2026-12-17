@@ -1,6 +1,7 @@
 // Hybrid backups UI: independent Auto (interval + FIFO rotation) and Manual (unlimited) backups.
 import { useEffect, useMemo, useState } from 'react'
-import { Archive, ArchiveRestore, Clock, FolderOpen, Hand, Info, Pause, Play, Plus, RefreshCw, Timer, Trash2, ArrowLeftRight } from 'lucide-react'
+import { Archive, ArchiveRestore, Clock, FolderOpen, Hand, Info, Map as MapIcon, Pause, Play, Plus, RefreshCw, Timer, Trash2, ArrowLeftRight } from 'lucide-react'
+import { AreaRollbackDialog } from '../dialogs/AreaRollbackDialog'
 import type { BackupInfo } from '@shared/types'
 import { api } from '../api'
 import { run, useApp } from '../store'
@@ -27,6 +28,7 @@ export function BackupsTab({ serverId }: { serverId: string }) {
   const [filter, setFilter] = useState<'all' | 'auto' | 'manual'>('all')
   const [comment, setComment] = useState('')
   const [creating, setCreating] = useState(false)
+  const [areaOf, setAreaOf] = useState<BackupInfo | null>(null)
   const settings = server?.config.backup
   const running = server ? server.state.status !== 'offline' && server.state.status !== 'crashed' : false
 
@@ -274,6 +276,9 @@ export function BackupsTab({ serverId }: { serverId: string }) {
                         <Button size="sm" icon={<ArchiveRestore className="size-3.5" />} onClick={() => void restore(b)}>
                           {t("Восстановить")}
                         </Button>
+                        <IconButton title={t("Откатить только участок мира")} className="size-7" onClick={() => setAreaOf(b)}>
+                          <MapIcon className="size-3.5" />
+                        </IconButton>
                         <IconButton title={t("Открыть в проводнике")} className="size-7" onClick={() => void run(() => api.backups.reveal(serverId, b.id))}>
                           <FolderOpen className="size-3.5" />
                         </IconButton>
@@ -299,6 +304,7 @@ export function BackupsTab({ serverId }: { serverId: string }) {
           </div>
         )}
       </Card>
+      {areaOf && <AreaRollbackDialog serverId={serverId} backup={areaOf} onClose={() => setAreaOf(null)} />}
     </div>
   )
 }

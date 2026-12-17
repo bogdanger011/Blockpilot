@@ -8,7 +8,7 @@ import { configureEnv } from '../src/main/core/env'
 
 const TOKEN = '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw0'
 // fake Telegram Bot API: queues updates, records sent messages
-const sent: { chat_id: number; text: string; reply_markup?: { inline_keyboard: { callback_data: string }[][] } }[] = []
+const sent: { chat_id: number; text: string; disable_notification?: boolean; reply_markup?: { inline_keyboard: { callback_data: string }[][] } }[] = []
 let queue: object[] = []
 let server: Server
 let base = ''
@@ -198,5 +198,83 @@ describe('Telegram settings from an older version', () => {
   it('keeps a private chat working and locks commands in a group until it is linked again', async () => {
     expect(await make(777)).toEqual([777])
     expect(await make(-100555)).toEqual([])
+  })
+})
+
+describe('Telegram chat bridge (BlockPilot+)', () => {
+  const GROUP = -100777
+  const OWNER = 3131
+  const FRIEND = 3232
+  const toGame: string[] = []
+  let paid = false
+  const host = {
+    servers: () => [],
+    start: async () => undefined,
+    stop: async () => undefined,
+    restart: async () => undefined,
+    bridgeAllowed: () => paid,
+    chatToGame: async (from: string, text: string) => {
+      toGame.push(`${from}: ${text}`)
+      return 1
+    }
+  }
+  let upd = 20_000
+  const say = (from: { id: number; username?: string; first_name?: string; is_bot?: boolean }, text: string) =>
+    queue.push({ update_id: upd++, message: { text, chat: { id: GROUP, type: 'supergroup', title: 'Friends' }, from } })
+  let tg: TelegramService
+
+  it('carries messages both ways only while switched on and paid', async () => {
+    tg = new TelegramService(join(mkdtempSync(join(tmpdir(), 'tg-b-')), 'telegram.json'), host, undefined, base)
+    await tg.setToken(TOKEN)
+    const code = tg.linkUrl().split('=')[1]
+    say({ id: OWNER }, `/start ${code}`)
+    expect(await until(() => tg.status().linked)).toBe(true)
+
+    // off: nothing goes anywhere
+    say({ id: FRIEND, username: 'vasya' }, 'привет из телеги')
+    await new Promise((r) => setTimeout(r, 400))
+    expect(toGame).toEqual([])
+
+    // on but not paid: still nothing
+    await tg.setBridge(true)
+    expect(tg.status().bridge).toBe(true)
+    say({ id: FRIEND, username: 'vasya' }, 'ещё раз')
+    await new Promise((r) => setTimeout(r, 400))
+    expect(toGame).toEqual([])
+
+    paid = true
+    say({ id: FRIEND, username: 'vasya' }, 'го на сервер')
+    say({ id: FRIEND, first_name: 'Петя' }, 'я тут')
+    say({ id: 99, is_bot: true, username: 'otherbot' }, 'spam') // bots are ignored
+    say({ id: FRIEND, username: 'vasya' }, '/status') // commands are not chat
+    expect(await until(() => toGame.length >= 2)).toBe(true)
+    await new Promise((r) => setTimeout(r, 300))
+    expect(toGame).toEqual(['@vasya: го на сервер', 'Петя: я тут'])
+
+    // game → Telegram: lines are batched into one silent message, HTML-escaped
+    sent.length = 0
+    tg.bridgeOut(undefined, 'Steve', 'кто <b>тут</b>?')
+    tg.bridgeOut('Skyblock', 'Alex', 'я')
+    expect(await until(() => sent.some((m) => m.chat_id === GROUP), 5000)).toBe(true)
+    const out = sent.filter((m) => m.chat_id === GROUP)
+    expect(out).toHaveLength(1)
+    expect(out[0].text).toBe('💬 <b>Steve</b>: кто &lt;b&gt;тут&lt;/b&gt;?\n💬 <i>Skyblock</i> · <b>Alex</b>: я')
+
+    // the subscription ends: the bridge goes quiet even though the switch is on
+    paid = false
+    sent.length = 0
+    tg.bridgeOut(undefined, 'Steve', 'алло')
+    await new Promise((r) => setTimeout(r, 3500))
+    expect(sent.filter((m) => m.chat_id === GROUP)).toHaveLength(0)
+    tg.stopPolling()
+  }, 15_000)
+})
+
+describe('chat lines for the bridge', () => {
+  it('reads signed and unsigned chat lines', async () => {
+    const { parseEvent, classifyLine } = await import('../src/main/core/LogParser')
+    expect(parseEvent('[12:00:01] [Server thread/INFO]: <Steve> привет')).toEqual({ kind: 'chat', name: 'Steve', message: 'привет' })
+    expect(parseEvent('[12:00:01] [Server thread/INFO]: [Not Secure] <Alex> hi')).toEqual({ kind: 'chat', name: 'Alex', message: 'hi' })
+    expect(classifyLine('[12:00:01] [Server thread/INFO]: [Not Secure] <Alex> hi', 'info')).toBe('chat')
   })
 })
