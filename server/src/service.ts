@@ -242,10 +242,43 @@ export class Service {
     return until
   }
 
-  /** The charge that started the subscription chain Telegram renews (needed to cancel or resume it). */
+  /** The charge that started the subscription chain Telegram renews (needed to cancel or resume it); gifts are not Telegram charges. */
   latestSubscriptionCharge(tgId: number): string | undefined {
-    const row = this.db.sql.prepare(`SELECT charge_id FROM payments WHERE tg_user_id = ? AND pack_id = 'rollback' AND refunded_at IS NULL ORDER BY expires_at DESC LIMIT 1`).get(tgId) as { charge_id: string } | undefined
+    const row = this.db.sql.prepare(`SELECT charge_id FROM payments WHERE tg_user_id = ? AND pack_id = 'rollback' AND refunded_at IS NULL AND charge_id NOT LIKE 'grant:%' ORDER BY expires_at DESC LIMIT 1`).get(tgId) as { charge_id: string } | undefined
     return row?.charge_id
+  }
+
+  /** A paid (not gifted) subscription period is running now. */
+  hasPaidSubscription(tgId: number, now = Date.now()): boolean {
+    return !!this.db.sql.prepare(`SELECT 1 FROM payments WHERE tg_user_id = ? AND pack_id = 'rollback' AND refunded_at IS NULL AND charge_id NOT LIKE 'grant:%' AND expires_at > ? LIMIT 1`).get(tgId, now)
+  }
+
+  /**
+   * Gives BlockPilot+ for `days` without a payment (stored as a 0-star 'rollback' row with a grant: id,
+   * so paid periods, refunds and recalculation keep working). Extends a running subscription.
+   */
+  grantPlus(tgId: number, days: number, actor: string): number {
+    const d = Math.floor(days)
+    if (!Number.isFinite(d) || d < 1 || d > 3650) throw new Error('days must be 1..3650')
+    const u = this.db.tgUser(tgId)
+    if (!u) throw new Error('telegram user not found')
+    const now = Date.now()
+    const from = u.rollback_until && u.rollback_until > now ? u.rollback_until : now
+    const until = from + d * 86_400_000
+    const id = `grant:${tgId}:${now}:${randomBytes(3).toString('hex')}`
+    this.db.sql.prepare(`INSERT INTO payments (charge_id, tg_user_id, pack_id, stars, servers, created_at, expires_at) VALUES (?, ?, 'rollback', 0, 0, ?, ?)`).run(id, tgId, now, until)
+    this.recalcRollback(tgId)
+    this.db.audit(actor, 'grant-plus', String(tgId), { days: d, until })
+    return until
+  }
+
+  /** Takes back every gift (paid periods stay: those go away only by a refund). Returns the new paid-until. */
+  revokePlus(tgId: number, actor: string): number | null {
+    if (!this.db.tgUser(tgId)) throw new Error('telegram user not found')
+    this.db.sql.prepare(`UPDATE payments SET refunded_at = ? WHERE tg_user_id = ? AND pack_id = 'rollback' AND charge_id LIKE 'grant:%' AND refunded_at IS NULL`).run(Date.now(), tgId)
+    const until = this.recalcRollback(tgId)
+    this.db.audit(actor, 'revoke-plus', String(tgId), { until })
+    return until
   }
 
   setRollbackCanceled(tgId: number, canceled: boolean): void {
@@ -342,6 +375,8 @@ export class Service {
       r.tg_ref_servers = r.tg_id ? this.referralServersOf(Number(r.tg_id)) : 0
       r.tg_donated = r.tg_id ? this.donatedStars(Number(r.tg_id)) : 0
       r.tg_donor_servers = r.tg_id ? this.donorServersOf(Number(r.tg_id)) : 0
+      r.tg_plus_until = r.tg_rollback_until && Number(r.tg_rollback_until) > Date.now() ? Number(r.tg_rollback_until) : null
+      r.tg_plus_paid = r.tg_plus_until ? this.hasPaidSubscription(Number(r.tg_id)) : false
       r.tg_sub_servers = r.tg_id ? this.subscriptionServersOf({ rollback_until: (r.tg_rollback_until as number | null) ?? null, banned: Number(r.tg_banned ?? 0) }) : 0
       r.max_servers = this.cfg.freeServers + Number(r.bonus_servers) + Number(r.tg_extra ?? 0) + Number(r.tg_ref_servers) + Number(r.tg_donor_servers) + Number(r.tg_sub_servers)
     }

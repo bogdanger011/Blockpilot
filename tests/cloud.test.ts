@@ -424,6 +424,41 @@ describe('BlockPilot Cloud', () => {
     expect(after.maxServers).toBe(baseLimit) // the slots go away with the subscription
   })
 
+  it('admins can gift BlockPilot+ (web panel and bot), extend it and take gifts back without touching paid periods', async () => {
+    const before = await client.sync(1)
+    expect(before.rollbackUntil).toBeUndefined()
+    const base = before.maxServers!
+    // web panel
+    const r = await admin('tg/555/plus', { days: 30 })
+    expect(r.status).toBe(200)
+    const st = await client.sync(1)
+    expect(st.rollbackUntil).toBeGreaterThan(Date.now() + 29 * 86400_000)
+    expect(st.maxServers).toBe(base + 2)
+    expect(calls.some((c) => c.method === 'sendMessage' && c.params.chat_id === 555 && /подарили <b>BlockPilot\+/.test(c.params.text))).toBe(true)
+    // the user sees it as a gift, with no cancel button (there is no Telegram subscription to cancel)
+    await cloud.bot.handle(msg('/rollback') as any)
+    const m = [...calls].reverse().find((c) => c.method === 'sendMessage' && c.params.chat_id === 555)!.params
+    expect(m.text).toMatch(/подарен до/)
+    expect(m.reply_markup).toBeUndefined()
+    // bot admin: /plus extends it
+    const adm = { id: 999, username: 'boss', language_code: 'ru' }
+    await cloud.bot.handle(msg('/plus @player 10', adm) as any)
+    const st2 = await client.sync(1)
+    expect(st2.rollbackUntil! - st.rollbackUntil!).toBeGreaterThan(9.9 * 86400_000)
+    // a real payment on top, then the gifts are taken back: the paid period stays
+    const sec = Math.floor(Date.now() / 1000)
+    const paid = { update_id: 77, message: { message_id: 9, from: { id: 555, username: 'player', language_code: 'ru' }, chat: { id: 555, type: 'private' }, successful_payment: { currency: 'XTR', total_amount: 200, invoice_payload: 'rollback:555:x', telegram_payment_charge_id: 'sub-paid', subscription_expiration_date: sec + 5 * 86400, is_recurring: true, is_first_recurring: true } } }
+    await cloud.bot.handle(paid as any)
+    await cloud.bot.handle(cb('adm:plus:555:0', adm) as any)
+    const st3 = await client.sync(1)
+    expect(st3.rollbackUntil).toBe((sec + 5 * 86400) * 1000)
+    expect(cloud.svc.listAudit(20).map((a: any) => a.action)).toEqual(expect.arrayContaining(['grant-plus', 'revoke-plus']))
+    // bad input is refused
+    expect((await admin('tg/555/plus', { days: 99999 })).status).toBeGreaterThanOrEqual(400)
+    await cloud.bot.refund('sub-paid', 'test')
+    expect((await client.sync(1)).rollbackUntil).toBeUndefined()
+  })
+
   it('bot long-polling picks up updates', async () => {
     const before = calls.filter((c) => c.method === 'sendMessage').length
     queue.push(msg('/status'))

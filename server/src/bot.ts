@@ -38,7 +38,7 @@ export class Bot {
     private svc: Service,
     private tg: TelegramApi
   ) {
-    this.admin = new BotAdmin(svc, tg, (chargeId, actor) => this.refund(chargeId, actor))
+    this.admin = new BotAdmin(svc, tg, (chargeId, actor) => this.refund(chargeId, actor), (tgId, until) => this.notifyGrant(tgId, until))
   }
 
   start(): void {
@@ -156,9 +156,10 @@ export class Bot {
     )
   }
 
-  private rollbackLine(u: { rollback_until: number | null; rollback_canceled: number }, lang: Lang): string {
+  private rollbackLine(u: { id: number; rollback_until: number | null; rollback_canceled: number }, lang: Lang): string {
     if (!u.rollback_until || u.rollback_until <= Date.now()) return ''
     const until = day(u.rollback_until)
+    if (!this.svc.hasPaidSubscription(u.id)) return L(lang, `\n🎁 BlockPilot+: подарен до ${until}`, `\n🎁 BlockPilot+: gifted until ${until}`)
     return u.rollback_canceled
       ? L(lang, `\n⭐ BlockPilot+: оплачен до ${until}, автопродление выключено`, `\n⭐ BlockPilot+: paid until ${until}, auto-renewal off`)
       : L(lang, `\n⭐ BlockPilot+: подписка до ${until}, продлится сама`, `\n⭐ BlockPilot+: subscribed until ${until}, renews automatically`)
@@ -573,6 +574,10 @@ export class Bot {
         `\n\nViewing backups and everything else in BlockPilot stay free.`
     )
     const active = !!tgu.rollback_until && tgu.rollback_until > Date.now()
+    if (active && !this.svc.hasPaidSubscription(tgu.id)) {
+      await this.tg.send(chatId, about + '\n' + this.rollbackLine(tgu, lang))
+      return
+    }
     if (active) {
       const button = tgu.rollback_canceled
         ? { text: L(lang, '🔁 Включить автопродление', '🔁 Turn auto-renewal on'), callback_data: 'sub:resume' }
@@ -639,11 +644,23 @@ export class Bot {
     await this.notifyAdmins(`⏪ ${renewal ? 'Продление' : 'Подписка'} ${p.total_amount} ⭐ от ${esc(from.username ? '@' + from.username : String(from.id))} до ${day(expiresAt)}`)
   }
 
+  /** Tells the user about a gift from the admin (best effort). */
+  async notifyGrant(tgId: number, until: number): Promise<void> {
+    const u = this.svc.db.tgUser(tgId)
+    if (!u) return
+    const lang: Lang = 'ru'
+    await this.tg
+      .send(tgId, L(lang, `🎁 Вам подарили <b>BlockPilot+</b> до ${day(until)}!\n\nОткат игрока и участков мира, история вещей, чат-мост с Telegram и +${this.svc.cfg.subscriptionServers} к лимиту серверов. В BlockPilot нажмите «Обновить» в Настройки → Аккаунт.`, `🎁 You got <b>BlockPilot+</b> as a gift until ${day(until)}!`))
+      .catch(() => undefined)
+  }
+
   /** Used by the admin panel. */
   async refund(chargeId: string, actor: string): Promise<void> {
     const p = this.svc.db.sql.prepare('SELECT * FROM payments WHERE charge_id = ?').get(chargeId) as { tg_user_id: number; refunded_at: number | null } | undefined
     if (!p) throw new Error('payment not found')
     if (p.refunded_at) throw new Error('already refunded')
+    // a gift from the admin was never a Telegram payment: there is nothing to send back
+    if (chargeId.startsWith('grant:')) return void this.svc.markRefunded(chargeId, actor)
     await this.tg.call('refundStarPayment', { user_id: p.tg_user_id, telegram_payment_charge_id: chargeId })
     this.svc.markRefunded(chargeId, actor)
   }
