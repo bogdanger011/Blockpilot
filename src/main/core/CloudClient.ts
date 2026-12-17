@@ -1,5 +1,6 @@
 // BlockPilot Cloud client: install identity, signed check-ins, verified entitlements (server limit, bans).
-// Without a configured cloud URL (e.g. self-built from source) everything is unlimited and nothing is sent.
+// Without a configured cloud URL (e.g. self-built from source) nothing is sent and the app stays on the free tier:
+// paid features need a subscription in a token signed by the cloud, which such a build can never get.
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { existsSync, readFileSync } from 'node:fs'
@@ -11,7 +12,7 @@ import { env } from './env'
 import { t } from '@shared/i18n'
 
 export interface CloudOptions {
-  /** '' disables the cloud (unlimited, no network). */
+  /** '' disables the cloud (free tier, no network). */
   url: string
   /** Server Ed25519 public key (base64 SPKI DER) embedded at build time. */
   serverPublicKey: string
@@ -101,7 +102,7 @@ export class CloudClient extends EventEmitter {
   /** Current entitlements, computed locally from the last verified token. */
   status(now = Date.now()): CloudStatus {
     const defaultFree = this.o.defaultFree ?? 2
-    if (!this.enabled) return { enabled: false, consent: true, mode: 'disabled', maxServers: null, free: defaultFree, banned: false }
+    if (!this.enabled) return { enabled: false, consent: true, mode: 'disabled', maxServers: defaultFree, free: defaultFree, banned: false }
     const id = this.id
     const consent = !!id?.consentAt
     if (!consent) return { enabled: true, consent: false, mode: 'needs-consent', maxServers: defaultFree, free: defaultFree, banned: false, installId: id?.installId }
@@ -123,7 +124,7 @@ export class CloudClient extends EventEmitter {
     return { ...base, mode: 'offline', maxServers: free, free, banned: !!id!.bannedSticky, banReason: id!.bannedSticky?.reason }
   }
 
-  /** Player rollback is unlocked: a paid subscription in a verified token, or a build without the cloud. */
+  /** BlockPilot+ is unlocked: a paid subscription in a verified token (never in a build without the cloud). */
   rollbackAllowed(now = Date.now()): boolean {
     return plusActive(this.status(now), now)
   }

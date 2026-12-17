@@ -223,9 +223,9 @@ describe('PlayerRollback', () => {
 })
 
 describe('rollback entitlement', () => {
-  it('a build without the cloud has it unlocked; a cloud build without a subscription does not', () => {
+  it('neither a build without the cloud nor a cloud build without a subscription has it unlocked', () => {
     const off = new CloudClient({ url: '', serverPublicKey: '', file: join(tmp, 'off.json'), appVersion: '1', os: 'x', arch: 'x', locale: 'en' })
-    expect(off.rollbackAllowed()).toBe(true)
+    expect(off.rollbackAllowed()).toBe(false)
     const on = new CloudClient({ url: 'https://cloud.invalid', serverPublicKey: 'x', file: join(tmp, 'on.json'), appVersion: '1', os: 'x', arch: 'x', locale: 'en' })
     expect(on.rollbackAllowed()).toBe(false)
   })

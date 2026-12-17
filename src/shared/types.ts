@@ -623,9 +623,10 @@ export interface AreaUndo {
 /** The biggest area one rollback may touch: 64×64 chunks = 1024×1024 blocks. */
 export const MAX_AREA_CHUNKS = 4096
 
-/** The paid subscription (BlockPilot+) is active, or this build has no cloud (then everything is unlocked). */
+/** The paid subscription (BlockPilot+) is active in a token signed by the cloud. */
 export function plusActive(st: CloudStatus | null | undefined, now = Date.now()): boolean {
-  if (!st || !st.enabled) return true
+  // no status yet, or a build without the cloud: nothing can prove a subscription
+  if (!st || !st.enabled) return false
   return !st.banned && !!st.rollbackUntil && st.rollbackUntil > now
 }
 
@@ -1105,7 +1106,7 @@ export interface AppInfo {
 
 /** Account / licence state from BlockPilot Cloud. */
 export interface CloudStatus {
-  /** false = this build has no cloud configured: unlimited, nothing is sent. */
+  /** false = this build has no cloud configured: free tier, nothing is sent. */
   enabled: boolean
   /** The user accepted the data notice. */
   consent: boolean

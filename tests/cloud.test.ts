@@ -85,9 +85,10 @@ describe('BlockPilot Cloud', () => {
     client = makeClient()
   })
 
-  it('disabled cloud = unlimited, no consent needed', () => {
+  it('disabled cloud = free tier, no consent needed, no subscription', () => {
     const off = new CloudClient({ url: '', serverPublicKey: '', file: join(tmp, 'off.json'), appVersion: '1', os: 'x', arch: 'x', locale: 'en' })
-    expect(off.status()).toMatchObject({ enabled: false, mode: 'disabled', maxServers: null, banned: false })
+    expect(off.status()).toMatchObject({ enabled: false, mode: 'disabled', maxServers: 2, free: 2, banned: false })
+    expect(off.rollbackAllowed()).toBe(false)
   })
 
   it('requires consent, then registers and gets a signed free-tier token', async () => {

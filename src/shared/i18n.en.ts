@@ -2506,4 +2506,7 @@ export const EN: Record<string, string> = {
   "Быстрый тур": "Quick tour",
   "Где создать и запустить сервер, позвать друзей, настроить бэкапы, моды и смотреть игроков": "Where to create and start a server, invite friends, set up backups and mods, and watch players",
   "Пройти тур заново": "Take the tour again",
+  "Подписка BlockPilot+ и дополнительные слоты есть только в официальной версии BlockPilot: эта сборка не подключена к облаку BlockPilot.": "BlockPilot+ and extra server slots are only available in the official BlockPilot app: this build is not connected to the BlockPilot cloud.",
+  "Скачать официальную версию": "Download the official app",
+  "Бесплатно доступно {0} сервера": "{0} servers are free",
 }
