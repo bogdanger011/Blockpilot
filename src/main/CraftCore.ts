@@ -213,6 +213,15 @@ const CATALOG_LABELS: Record<CatalogType, string> = {
   neoforge: 'NeoForge'
 }
 
+/**
+ * The value from a `gamerule <name>` reply. Up to 1.21.10: "Gamerule keepInventory is currently set to: false";
+ * 26.x: "Game rule keep_inventory is currently set to false". An unknown rule gets an error text: null.
+ */
+export function parseGameruleValue(reply: string): string | null {
+  const m = /is (?:currently|now|already) set to:?\s*([^\s.]+)/i.exec(reply)
+  return m ? m[1] : null
+}
+
 export class CraftCore {
   readonly settings: JsonStore<AppSettings>
   readonly serversStore: JsonStore<ServersFile>
@@ -264,8 +273,10 @@ export class CraftCore {
         this.bus.emit(e, p)
       }) as Emit
     }
+    const settingsExisted = existsSync(join(opts.dataDir, 'settings.json'))
     this.settings = new JsonStore<AppSettings>(join(opts.dataDir, 'settings.json'), DEFAULT_SETTINGS)
     this.serversStore = new JsonStore<ServersFile>(join(opts.dataDir, 'servers.json'), { servers: [] })
+    this.markOnboarding(settingsExisted)
     this.geo.enabled = this.settings.get().geoIpEnabled
     this.updates = new UpdateCenter(this.mods, join(opts.dataDir, 'updates'))
     this.modScanner = new ModScanner(join(opts.dataDir, 'mod-scan-cache.json'))
@@ -1695,8 +1706,7 @@ export class CraftCore {
     for (const name of names) {
       if (!/^[a-zA-Z0-9_:]+$/.test(name)) continue
       const res = await s.query(`gamerule ${name}`)
-      const m = res ? /set to:\s*(\S+)/i.exec(res) : null
-      out.push({ name, value: m ? m[1] : null })
+      out.push({ name, value: res ? parseGameruleValue(res) : null })
     }
     return out
   }
@@ -1704,6 +1714,17 @@ export class CraftCore {
   async setGamerule(id: string, name: string, value: string): Promise<CommandResult> {
     if (!/^[a-zA-Z0-9_:]+$/.test(name) || !/^[a-zA-Z0-9_-]+$/.test(value)) throw new Error(tr(tr("Неверное правило")))
     return this.server(id).exec(`gamerule ${name} ${value}`, 'rcon')
+  }
+
+  /**
+   * The welcome and tour are for a real first start only: no settings file before this run and no
+   * servers. An update (settings already there) or a damaged settings file with servers counts as done,
+   * so the tour never comes back after an update. Decided once, then kept in settings.json.
+   */
+  private markOnboarding(settingsExisted: boolean): void {
+    if (this.settings.get().onboardingDone !== undefined) return
+    const firstRun = !settingsExisted && this.serversStore.get().servers.length === 0
+    this.settings.set({ ...this.settings.get(), onboardingDone: !firstRun }).catch(() => undefined)
   }
 
   totalMemGB(): number {

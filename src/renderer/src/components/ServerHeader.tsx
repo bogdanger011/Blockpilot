@@ -58,7 +58,7 @@ export function ServerHeader({ server }: { server: ServerSummary }) {
 
       <div className="flex items-center gap-2">
         {canNetwork && (
-          <Button icon={<Share2 className="size-4" />} onClick={() => openDialog({ kind: 'connect', id })} title={t("Как друзьям подключиться к серверу")}>
+          <Button data-tour="friends" icon={<Share2 className="size-4" />} onClick={() => openDialog({ kind: 'connect', id })} title={t("Как друзьям подключиться к серверу")}>
             <span className="max-[1480px]:hidden">{t("Друзьям")}</span>
           </Button>
         )}
@@ -83,6 +83,7 @@ export function ServerHeader({ server }: { server: ServerSummary }) {
           <RotateCw className="size-4" />
         </IconButton>
         <div className="mx-1 h-6 w-px bg-line" />
+        <div data-tour="server-controls" className="flex items-center gap-2">
         <Button
           variant="success-solid"
           size="lg"
@@ -123,6 +124,7 @@ export function ServerHeader({ server }: { server: ServerSummary }) {
         >
           RELOAD
         </Button>
+        </div>
       </div>
     </div>
   )

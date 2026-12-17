@@ -79,7 +79,7 @@ function AddButton() {
   const full = max !== null && max !== undefined && count >= max
   return (
     <>
-      <Button className="w-full" icon={full ? <Star className="size-4" /> : <Plus className="size-4" />} variant={full ? 'warn' : 'secondary'} onClick={() => openDialog(full ? { kind: 'limit' } : { kind: 'add' })}>
+      <Button data-tour="add-server" className="w-full" icon={full ? <Star className="size-4" /> : <Plus className="size-4" />} variant={full ? 'warn' : 'secondary'} onClick={() => openDialog(full ? { kind: 'limit' } : { kind: 'add' })}>
         {full ? t("Увеличить лимит") : t("Добавить сервер")}
       </Button>
       {max !== null && max !== undefined && (
@@ -124,9 +124,8 @@ export function Sidebar() {
               >
                 {active && <span className="absolute top-2 bottom-2 left-0 w-[3px] rounded-r bg-brand" />}
                 <ServerIcon preset={s.config.icon} dataUrl={s.iconDataUrl} size={34} className={clsx(st !== 'online' && st !== 'starting' && 'opacity-60 grayscale-[45%]')} />
-                {st === 'starting' && <span className="absolute inset-0.5 animate-spin rounded-[10px] border-2 border-warn/80 border-t-transparent" />}
                 <span className="absolute right-1 bottom-1">
-                  <StatusDot status={st} sleeping={s.state.sleeping} />
+                  <StatusDot status={st} sleeping={s.state.sleeping} className={clsx(st === 'starting' && 'animate-pulse ring-2 ring-sidebar')} />
                 </span>
               </button>
             )
@@ -134,7 +133,7 @@ export function Sidebar() {
         </nav>
         <div className="flex flex-col items-center gap-1 border-t border-line-soft pt-2">
           {canCreate && (
-            <button className="rounded-md p-2 text-ink-3 hover:bg-elevated hover:text-ink" title={t("Добавить сервер")} onClick={() => openDialog({ kind: 'add' })}>
+            <button data-tour="add-server" className="rounded-md p-2 text-ink-3 hover:bg-elevated hover:text-ink" title={t("Добавить сервер")} onClick={() => openDialog({ kind: 'add' })}>
               <Plus className="size-4" />
             </button>
           )}
@@ -186,7 +185,7 @@ export function Sidebar() {
                   size={34}
                   className={clsx('transition-[filter,opacity]', st !== 'online' && st !== 'starting' && 'opacity-60 grayscale-[45%]')}
                 />
-                {st === 'starting' && <span className="absolute -inset-1 animate-spin rounded-[9px] border-2 border-warn/80 border-t-transparent" />}
+                {st === 'starting' && <span className="absolute -right-1 -bottom-1 size-2.5 animate-pulse rounded-full bg-warn ring-2 ring-sidebar" title={meta.label} />}
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">

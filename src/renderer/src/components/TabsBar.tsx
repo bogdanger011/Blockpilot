@@ -34,6 +34,7 @@ export function TabsBar({ playersOnline, mods = true }: { playersOnline: number;
       {tabs.map((t) => (
         <button
           key={t.id}
+          data-tour={`tab-${t.id}`}
           onClick={() => setTab(t.id)}
           className={clsx(
             'relative flex h-10 shrink-0 items-center gap-2 rounded-t-lg px-3 text-[12.5px] font-medium transition-colors',

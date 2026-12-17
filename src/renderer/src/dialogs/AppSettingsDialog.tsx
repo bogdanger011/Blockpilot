@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ClipboardCopy, Download, FolderOpen, Languages, RefreshCw, ScrollText, Send, Settings, Star, Users } from 'lucide-react'
+import { ClipboardCopy, Download, FolderOpen, Languages, RefreshCw, Rocket, ScrollText, Send, Settings, Star, Users } from 'lucide-react'
 import { DEFAULT_PROTECTION, type AppSettings, type ProtectionSettings } from '@shared/types'
 import { api } from '../api'
 import { run, useApp } from '../store'
@@ -11,6 +11,7 @@ import { TelegramSection } from './TelegramSection'
 import { AppearanceSection } from './AppearanceSection'
 import { CurseForgeSection } from './CurseForgeSection'
 import { AuditDialog } from './AuditDialog'
+import { restartTour } from '../components/Onboarding'
 import { checkForUpdates, downloadUpdateManually, installUpdate } from '../updates'
 
 const UPDATE_TEXT: Record<string, string> = {
@@ -195,6 +196,15 @@ export function AppSettingsDialog() {
           </Button>
         </div>
         {journal && <AuditDialog onClose={() => setJournal(false)} />}
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-line-soft bg-card p-3">
+          <span>
+            {t("Быстрый тур")}
+            <span className="block text-[11px] text-ink-3">{t("Где создать и запустить сервер, позвать друзей, настроить бэкапы, моды и смотреть игроков")}</span>
+          </span>
+          <Button size="sm" icon={<Rocket className="size-3.5" />} onClick={restartTour}>
+            {t("Пройти тур заново")}
+          </Button>
+        </div>
         <div className="space-y-2.5 rounded-xl border border-line-soft bg-card p-3">
           <label className="flex items-center justify-between gap-3">
             <span>

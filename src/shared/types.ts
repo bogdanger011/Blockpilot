@@ -1046,6 +1046,8 @@ export interface AppSettings {
   language: 'auto' | 'ru' | 'en'
   /** Resource protection thresholds (absent = defaults). */
   protection?: ProtectionSettings
+  /** false = the welcome and quick tour are still to show (a real first start only). */
+  onboardingDone?: boolean
 }
 
 export interface ProtectionSettings {

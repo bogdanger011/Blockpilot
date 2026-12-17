@@ -110,17 +110,30 @@ export class BackupManager extends EventEmitter {
     this.nextAutoAt.delete(id)
   }
 
-  /** Called when backup settings change (interval, pause…). */
+  /**
+   * Called when backup settings change (interval, pause…). The time already waited counts: the next
+   * backup is the new interval after the last one (at least half a minute from now), not a fresh full interval.
+   */
   reschedule(id: string): void {
-    this.scheduleNext(id)
+    const t = this.targets.get(id)
+    const last = this.lastAutoAt.get(id) ?? this.cycleStart.get(id)
+    const now = Date.now()
+    if (t && last && last <= now) {
+      const next = last + Math.max(1, t.settings.intervalMinutes) * 60_000
+      this.nextAutoAt.set(id, Math.max(next, now + 30_000))
+    } else this.scheduleNext(id)
     void this.emitStatus(id)
   }
 
   private scheduleNext(id: string, from = Date.now()): void {
     const t = this.targets.get(id)
     if (!t) return
+    this.cycleStart.set(id, from)
     this.nextAutoAt.set(id, from + Math.max(1, t.settings.intervalMinutes) * 60_000)
   }
+
+  /** When the current wait for the next auto backup began. */
+  private cycleStart = new Map<string, number>()
 
   serverDir(id: string): string {
     return join(this.rootDir(), id)

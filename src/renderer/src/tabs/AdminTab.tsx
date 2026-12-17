@@ -9,22 +9,27 @@ import { Badge, Button, Card, IconButton, Input, Select, Toggle } from '../compo
 import { doAction } from '../players/PlayerActionDialog'
 import { t } from '@shared/i18n'
 
-const RULES: { id: string; label: string }[] = [
-  { id: 'keepInventory', label: t("Сохранять инвентарь после смерти") },
-  { id: 'doDaylightCycle', label: t("Смена дня и ночи") },
-  { id: 'doWeatherCycle', label: t("Смена погоды") },
-  { id: 'mobGriefing', label: t("Мобы ломают блоки (крипер, эндермен)") },
-  { id: 'doFireTick', label: t("Распространение огня") },
-  { id: 'doMobSpawning', label: t("Спавн мобов") },
-  { id: 'doInsomnia', label: t("Фантомы") },
-  { id: 'doImmediateRespawn', label: t("Мгновенное возрождение") },
-  { id: 'naturalRegeneration', label: t("Естественная регенерация") },
-  { id: 'announceAdvancements', label: t("Объявлять достижения") },
-  { id: 'showDeathMessages', label: t("Сообщения о смерти") }
+/**
+ * Each rule under every name it had: up to 1.21.10 camelCase, 26.x renamed them (some entirely).
+ * `fire` is a number in 26.x (spread radius around players): 0 = off; turning it on restores 128.
+ */
+const RULES: { id: string; names: string[]; label: string; number?: { on: string } }[] = [
+  { id: 'keepInventory', names: ['keepInventory', 'keep_inventory'], label: t("Сохранять инвентарь после смерти") },
+  { id: 'doDaylightCycle', names: ['doDaylightCycle', 'advance_time'], label: t("Смена дня и ночи") },
+  { id: 'doWeatherCycle', names: ['doWeatherCycle', 'advance_weather'], label: t("Смена погоды") },
+  { id: 'mobGriefing', names: ['mobGriefing', 'mob_griefing'], label: t("Мобы ломают блоки (крипер, эндермен)") },
+  { id: 'doFireTick', names: ['doFireTick', 'fire_spread_radius_around_player'], label: t("Распространение огня"), number: { on: '128' } },
+  { id: 'doMobSpawning', names: ['doMobSpawning', 'spawn_mobs'], label: t("Спавн мобов") },
+  { id: 'doInsomnia', names: ['doInsomnia', 'spawn_phantoms'], label: t("Фантомы") },
+  { id: 'doImmediateRespawn', names: ['doImmediateRespawn', 'immediate_respawn'], label: t("Мгновенное возрождение") },
+  { id: 'naturalRegeneration', names: ['naturalRegeneration', 'natural_health_regeneration'], label: t("Естественная регенерация") },
+  { id: 'announceAdvancements', names: ['announceAdvancements', 'show_advancement_messages'], label: t("Объявлять достижения") },
+  { id: 'showDeathMessages', names: ['showDeathMessages', 'show_death_messages'], label: t("Сообщения о смерти") }
 ]
 
-/** Newer versions (1.21.11+/26.x) renamed rules to snake_case. */
-const snake = (s: string) => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)
+/** A rule shown as a switch: booleans, and the 26.x fire radius (0 = off). */
+const isOn = (v: string) => v === 'true' || (/^\d+$/.test(v) && v !== '0')
+const isSwitch = (v: string | null | undefined): v is string => v === 'true' || v === 'false' || (!!v && /^\d+$/.test(v))
 
 export function AdminTab({ serverId }: { serverId: string }) {
   const server = useApp((s) => s.servers.find((x) => x.config.id === serverId))
@@ -41,12 +46,12 @@ export function AdminTab({ serverId }: { serverId: string }) {
   }
   const loadRules = async () => {
     if (!online) return
-    const names = RULES.flatMap((r) => [r.id, snake(r.id)])
+    const names = RULES.flatMap((r) => r.names)
     const res = await run(() => api.admin.gamerules(serverId, names))
     if (!res) return
     const map: Record<string, GameruleValue> = {}
     for (const r of RULES) {
-      const v = res.find((x) => x.name === r.id && x.value !== null) ?? res.find((x) => x.name === snake(r.id) && x.value !== null)
+      const v = res.find((x) => r.names.includes(x.name) && x.value !== null)
       if (v) map[r.id] = v
     }
     setRules(map)
@@ -144,12 +149,13 @@ export function AdminTab({ serverId }: { serverId: string }) {
                   <div className="text-[12.5px]">{r.label}</div>
                   <div className="font-mono text-[10.5px] text-ink-3">{v?.name ?? r.id}</div>
                 </div>
-                {v && (v.value === 'true' || v.value === 'false') ? (
+                {v && isSwitch(v.value) ? (
                   <Toggle
-                    checked={v.value === 'true'}
+                    checked={isOn(v.value)}
                     onChange={async (on) => {
-                      const res = await run(() => api.admin.setGamerule(serverId, v.name, String(on)))
-                      if (res?.ok) setRules({ ...rules, [r.id]: { ...v, value: String(on) } })
+                      const value = /^\d+$/.test(v.value ?? '') ? (on ? (r.number?.on ?? '1') : '0') : String(on)
+                      const res = await run(() => api.admin.setGamerule(serverId, v.name, value))
+                      if (res?.ok) setRules({ ...rules, [r.id]: { ...v, value } })
                       else if (res) useApp.getState().toast('warning', t("Не удалось изменить"), res.output)
                     }}
                   />
