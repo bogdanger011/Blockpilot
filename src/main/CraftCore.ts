@@ -222,6 +222,19 @@ export function parseGameruleValue(reply: string): string | null {
   return m ? m[1] : null
 }
 
+/** whitelist.json for an offline-mode server: offline UUIDs, each nick once (case-insensitive, like the server). */
+export function offlineWhitelist(players: string[]): { uuid: string; name: string }[] {
+  const seen = new Set<string>()
+  const out: { uuid: string; name: string }[] = []
+  for (const raw of players) {
+    const name = raw.trim()
+    if (!name || seen.has(name.toLowerCase())) continue
+    seen.add(name.toLowerCase())
+    out.push({ uuid: offlineUuid(name), name })
+  }
+  return out
+}
+
 export class CraftCore {
   readonly settings: JsonStore<AppSettings>
   readonly serversStore: JsonStore<ServersFile>
@@ -1053,7 +1066,17 @@ export class CraftCore {
       step++
       progress(tr(tr("Настройка server.properties…")))
       const port = await this.freeGamePort()
-      await writePropertiesFile(join(dir, 'server.properties'), { motd: name, 'server-port': String(port), 'query.port': String(port), 'white-list': 'false', 'enforce-whitelist': 'false' })
+      // without a licence anyone could take any nick, so such a server lets in only the nicks given here
+      const offline = input.offlineMode
+      await writePropertiesFile(join(dir, 'server.properties'), {
+        motd: name,
+        'server-port': String(port),
+        'query.port': String(port),
+        'white-list': offline ? 'true' : 'false',
+        'enforce-whitelist': offline ? 'true' : 'false',
+        ...(offline ? { 'online-mode': 'false' } : {})
+      })
+      if (offline) await writeFile(join(dir, 'whitelist.json'), JSON.stringify(offlineWhitelist(offline.players), null, 2))
       const summary = await this.addServer({
         name,
         directory: dir,

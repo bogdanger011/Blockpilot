@@ -173,6 +173,38 @@ function IconPicker({ value, onChange }: { value: ServerIconPreset; onChange: (v
   )
 }
 
+/** "Friends play on TLauncher?": the answer for a new server, and the nicks let in by its whitelist. */
+export interface CrackedChoice {
+  on: boolean
+  nicks: string
+}
+
+/** Nicks as the server accepts them: letters, digits, _ . * - (commas, spaces or new lines between them). */
+export function crackedNicks(c: CrackedChoice): string[] {
+  return c.nicks.split(/[\s,;]+/).filter((n) => /^[A-Za-z0-9_.*-]{1,40}$/.test(n))
+}
+
+export const crackedInput = (c: CrackedChoice) => (c.on ? { offlineMode: { players: crackedNicks(c) } } : {})
+
+export function CrackedFriendsField({ value, onChange }: { value: CrackedChoice; onChange: (v: CrackedChoice) => void }) {
+  return (
+    <div className="space-y-2 rounded-xl border border-line-soft bg-card p-3 text-[12.5px]">
+      <label className="flex items-center justify-between gap-3">
+        <span>
+          {t("Друзья играют на TLauncher (без лицензии)")}
+          <span className="block text-[11px] text-ink-3">{t("Сервер пустит их, но только по нику из списка: иначе зайти под чужим ником сможет кто угодно.")}</span>
+        </span>
+        <Toggle checked={value.on} onChange={(on) => onChange({ ...value, on })} />
+      </label>
+      {value.on && (
+        <Field label={t("Ники игроков, включая ваш")} hint={t("Через запятую. Добавить кого-то позже — одна кнопка, когда он попробует зайти.")}>
+          <Input value={value.nicks} onChange={(e) => onChange({ ...value, nicks: e.target.value })} placeholder="Steve, Alex" />
+        </Field>
+      )}
+    </div>
+  )
+}
+
 export function EulaCheckbox({ checked, onChange, note }: { checked: boolean; onChange: (v: boolean) => void; note?: string }) {
   return (
     <label className="flex cursor-pointer items-start gap-2 text-[12.5px]">
@@ -247,6 +279,7 @@ function CreateWizard({ onClose }: { onClose: () => void }) {
   const [parent, setParent] = useState('')
   const [eula, setEula] = useState(false)
   const [startAfter, setStartAfter] = useState(true)
+  const [cracked, setCracked] = useState<CrackedChoice>({ on: false, nicks: '' })
   const [autoRcon, setAutoRcon] = useState(true)
   const [aikar, setAikar] = useState(true)
   const [icon, setIcon] = useState<ServerIconPreset>('grass')
@@ -330,7 +363,8 @@ function CreateWizard({ onClose }: { onClose: () => void }) {
           autoRcon,
           icon,
           jvmArgs: aikar ? AIKAR_FLAGS : '',
-          startAfter: startAfter && eula
+          startAfter: startAfter && eula,
+          ...crackedInput(cracked)
         },
         id
       )
@@ -532,6 +566,8 @@ function CreateWizard({ onClose }: { onClose: () => void }) {
           <EulaCheckbox checked={eula} onChange={setEula} note={startAfter ? t("(нужно для запуска)") : undefined} />
         </div>
       </div>
+
+      <CrackedFriendsField value={cracked} onChange={setCracked} />
 
       <div>
         <button type="button" className="flex items-center gap-1.5 text-[12px] text-ink-2 hover:text-ink" onClick={() => setAdvanced(!advanced)}>

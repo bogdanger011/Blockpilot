@@ -280,6 +280,17 @@ export class ManagedServer extends EventEmitter {
       case 'bind-failed':
         this.setState({ lastError: t("Порт {0} уже занят другим процессом", this.state.port) })
         break
+      case 'login-failed':
+      {
+        // the same refusal is often logged twice ("Disconnecting …" and "… lost connection"): one notice, keeping the nick
+        const prev = this.state.failedLogin
+        const sameMoment = prev && prev.reason === ev.reason && Date.now() - prev.at < 5000
+        this.setState({ failedLogin: { name: ev.name ?? (sameMoment ? prev.name : undefined), reason: ev.reason, need: ev.need ?? (sameMoment ? prev.need : undefined), at: Date.now() } })
+      }
+        break
+      case 'join':
+        if (this.state.failedLogin?.name?.toLowerCase() === ev.name.toLowerCase()) this.setState({ failedLogin: undefined })
+        break
       default:
         break
     }
@@ -419,6 +430,7 @@ export class ManagedServer extends EventEmitter {
       startedAt: Date.now(),
       onlineAt: undefined,
       playersOnline: 0,
+      failedLogin: undefined,
       lastError: undefined,
       lastExitCode: undefined,
       eulaRequired: false,
