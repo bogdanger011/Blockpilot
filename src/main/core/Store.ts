@@ -27,13 +27,15 @@ export class JsonStore<T> {
   set(data: T): Promise<void> {
     this.data = data
     const snapshot = JSON.stringify(data, null, 2)
-    this.writing = this.writing.then(async () => {
+    // writes run one after another; a failed write is reported to its caller but never blocks the next ones
+    const run = this.writing.then(async () => {
       await mkdir(dirname(this.file), { recursive: true })
       const tmp = `${this.file}.tmp`
       await writeFile(tmp, snapshot, 'utf8')
       await rename(tmp, this.file)
     })
-    return this.writing
+    this.writing = run.catch(() => undefined)
+    return run
   }
 
   update(fn: (d: T) => T): Promise<void> {

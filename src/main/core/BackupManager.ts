@@ -9,7 +9,8 @@ import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { BackupInfo, BackupScope, BackupSettings, BackupStatus, BackupType } from '@shared/types'
-import { listTopLevel } from './zip'
+import { listTopLevel, openZip } from './zip'
+import { ensureSpace, freeBytes } from './diskSpace'
 import { createZip, extractZipSafe, isSafeEntryName, walkFiles, type ZipSource } from './safeZip'
 import { t as tr } from '@shared/i18n'
 
@@ -29,7 +30,17 @@ export interface BackupTarget {
   log(text: string): void
 }
 
-const FULL_EXCLUDES = new Set(['logs', 'cache', 'crash-reports', 'libraries', 'versions', 'debug', '.blockpilot-restore'])
+const FULL_EXCLUDES = new Set(['logs', 'cache', 'crash-reports', 'libraries', 'versions', 'debug', '.blockpilot-restore', '.blockpilot-restore-old'])
+
+/** File operations the restore uses; tests swap them to simulate a failing disk. */
+export interface BackupIo {
+  rename(from: string, to: string): Promise<void>
+  freeBytes(path: string): Promise<number | null>
+}
+const realIo: BackupIo = { rename: (a, b) => rename(a, b), freeBytes }
+
+/** Thrown when a restore failed and the previous files could not all be put back: the user must look. */
+export class RestoreRollbackError extends Error {}
 
 function stamp(d = new Date()): string {
   const p = (n: number) => String(n).padStart(2, '0')
@@ -53,6 +64,8 @@ interface Sidecar {
   worlds: string[]
   serverName?: string
   serverVersion?: string
+  /** Set when the archive was made but something about it is not certain (e.g. save-all was not confirmed). */
+  warning?: string
 }
 
 export class BackupManager extends EventEmitter {
@@ -75,7 +88,10 @@ export class BackupManager extends EventEmitter {
   private lastError = new Map<string, string>()
   private ticker: NodeJS.Timeout
 
-  constructor(private rootDir: () => string) {
+  constructor(
+    private rootDir: () => string,
+    private io: BackupIo = realIo
+  ) {
     super()
     this.ticker = setInterval(() => void this.tick(), 15_000)
   }
@@ -154,7 +170,8 @@ export class BackupManager extends EventEmitter {
           comment: side.comment,
           scope: side.scope ?? 'worlds',
           worlds: side.worlds ?? [],
-          serverVersion: side.serverVersion
+          serverVersion: side.serverVersion,
+          warning: side.warning
         })
       }
     }
@@ -197,6 +214,7 @@ export class BackupManager extends EventEmitter {
     this.setPhase(id, type, tr(tr("Подготовка…")), 0)
     const hot = t.isRunning()
     let savingDisabled = false
+    const warnings: string[] = []
     const progressTimer = setInterval(() => void this.emitStatus(id), 700)
     try {
       const scope = t.settings.scope
@@ -206,8 +224,14 @@ export class BackupManager extends EventEmitter {
       if (hot) {
         this.setPhase(id, type, tr(tr("Сохранение мира (save-all)…")), 0)
         t.log(tr(tr("Бэкап ({0}): save-off / save-all flush"), type))
-        savingDisabled = await t.command('save-off')
-        if (!(await t.saveAll(120_000))) t.log(tr(tr("Не дождались \"Saved the game\" — продолжаем архивацию")))
+        // from here on save-on is always attempted, even if save-off itself failed half-way
+        savingDisabled = true
+        await t.command('save-off').catch(() => false)
+        const saved = await t.saveAll(120_000).catch(() => false)
+        if (!saved) {
+          warnings.push(tr(tr("сервер не подтвердил сохранение мира (save-all) — в архиве могут не хватать последних минут игры")))
+          t.log(tr(tr("Не дождались \"Saved the game\" — архивируем то, что уже на диске; бэкап будет помечен как неполный")))
+        }
       }
 
       const dir = this.typeDir(id, type)
@@ -228,6 +252,8 @@ export class BackupManager extends EventEmitter {
         files = await walkFiles(t.dir, '', (rel) => FULL_EXCLUDES.has(rel.split('/')[0]) || isLock(rel))
       }
       const total = files.reduce((a, f) => a + f.size, 0)
+      // worlds compress to roughly half; refuse to start an archive that would fill the disk half-way
+      await ensureSpace(dir, Math.round(total * 0.7), tr(tr("бэкап")), await this.io.freeBytes(dir))
 
       this.setPhase(id, type, tr(tr("Архивация…")), 0)
       try {
@@ -247,7 +273,8 @@ export class BackupManager extends EventEmitter {
         scope,
         worlds: scope === 'worlds' ? worlds : [],
         serverName: t.name,
-        serverVersion: t.version
+        serverVersion: t.version,
+        warning: warnings.length ? warnings.join('; ') : undefined
       }
       await writeFile(filePath.replace(/\.zip$/, '.json'), JSON.stringify(side, null, 2), 'utf8')
       const size = (await stat(filePath)).size
@@ -259,7 +286,10 @@ export class BackupManager extends EventEmitter {
         if (removed.length) t.log(tr(tr("Ротация автобэкапов: удалено {0} старых ({1})"), removed.length, removed.join(', ')))
       }
       this.lastError.delete(id)
-      t.log(tr(tr("Бэкап ({0}) создан: {1}"), type === 'auto' ? tr("авто") : tr("ручной"), fileName))
+      if (side.warning) {
+        this.lastError.set(id, tr(tr("Бэкап {0} создан, но неполный: {1}"), fileName, side.warning))
+        t.log(tr(tr("Бэкап ({0}) создан с предупреждением: {1}"), type === 'auto' ? tr("авто") : tr("ручной"), side.warning))
+      } else t.log(tr(tr("Бэкап ({0}) создан: {1}"), type === 'auto' ? tr("авто") : tr("ручной"), fileName))
       this.emit('changed', id)
       return {
         id: `${type}/${fileName}`,
@@ -270,7 +300,8 @@ export class BackupManager extends EventEmitter {
         size,
         comment: side.comment,
         scope,
-        worlds: side.worlds
+        worlds: side.worlds,
+        warning: side.warning
       }
     } catch (err) {
       this.lastError.set(id, (err as Error).message)
@@ -279,11 +310,29 @@ export class BackupManager extends EventEmitter {
       throw err
     } finally {
       clearInterval(progressTimer)
-      if (savingDisabled && t.isRunning()) await t.command('save-on')
+      if (savingDisabled && t.isRunning()) await this.saveOn(t)
       this.running.delete(id)
       void this.emitStatus(id)
     }
   }
+
+  /**
+   * Turns world saving back on after a hot backup, with retries. If it still fails the world on a running
+   * server stops being saved — that is reported loudly (log, status, 'critical' event), never swallowed.
+   */
+  private async saveOn(t: BackupTarget): Promise<void> {
+    for (let i = 0; i < 3; i++) {
+      if ((await t.command('save-on').catch(() => false)) === true) return
+      await new Promise((r) => setTimeout(r, this.retryDelayMs))
+    }
+    const msg = tr(tr("КРИТИЧНО: не удалось снова включить сохранение мира после бэкапа (save-on). Пока это так, сервер не записывает мир на диск — выполните в консоли save-on или перезапустите сервер."))
+    t.log(msg)
+    this.lastError.set(t.id, msg)
+    this.emit('critical', { serverId: t.id, message: msg })
+  }
+
+  /** Pause between save-on attempts (tests shorten it). */
+  retryDelayMs = 1000
 
   /** Keeps the newest `max` auto backups. Never touches the manual folder. */
   async rotateAuto(id: string, max: number): Promise<string[]> {
@@ -337,30 +386,80 @@ export class BackupManager extends EventEmitter {
   }
 
   private async restoreFiles(t: NonNullable<ReturnType<typeof this.targets.get>>, id: string, backupId: string, zipPath: string, safetySnapshot: boolean): Promise<void> {
-    if (safetySnapshot) await this.createBackup(id, 'manual', tr(tr("Снимок перед восстановлением {0}"), backupId.split('/')[1]))
-    this.setPhase(id, 'manual', tr(tr("Восстановление…")), 0.1)
     const tmp = join(t.dir, '.blockpilot-restore')
+    const old = join(t.dir, '.blockpilot-restore-old')
+    const moved: { name: string; hadOld: boolean; placed: boolean }[] = []
     try {
+      // 1. check the archive and the free space before touching anything
       const top = await listTopLevel(zipPath).catch((err: Error) => {
         throw new Error(tr(tr("Архив повреждён или небезопасен: {0}"), err.message))
       })
       // a crafted archive must not be able to point the replace step at the parent folder
-      const bad = top.find((n) => !isSafeEntryName(n) || n === '.' || n === '.blockpilot-restore')
+      const bad = top.find((n) => !isSafeEntryName(n) || n === '.' || n === '.blockpilot-restore' || n === '.blockpilot-restore-old')
       if (bad !== undefined) throw new Error(tr(tr("Архив повреждён или небезопасен (запись «{0}»)"), bad))
+      if (!top.length) throw new Error(tr(tr("Архив пустой")))
+      const unpacked = await this.unpackedSize(zipPath)
+      await ensureSpace(t.dir, unpacked, tr(tr("восстановление бэкапа")), await this.io.freeBytes(t.dir))
+      if (safetySnapshot) await this.createBackup(id, 'manual', tr(tr("Снимок перед восстановлением {0}"), backupId.split('/')[1]))
+      this.setPhase(id, 'manual', tr(tr("Восстановление…")), 0.1)
+      // 2. unpack everything into a staging folder (every entry is read, so a damaged archive fails here)
       await rm(tmp, { recursive: true, force: true })
+      await rm(old, { recursive: true, force: true })
       await mkdir(tmp, { recursive: true })
       await extractZipSafe(zipPath, tmp)
+      // 3. swap: the current files move aside (same volume, no copy), the restored ones take their place
       this.setPhase(id, 'manual', tr(tr("Замена файлов…")), 0.8)
+      await mkdir(old, { recursive: true })
       for (const name of top) {
         if (!existsSync(join(tmp, name))) continue
-        await rm(join(t.dir, name), { recursive: true, force: true })
-        await rename(join(tmp, name), join(t.dir, name))
+        const entry = { name, hadOld: existsSync(join(t.dir, name)), placed: false }
+        moved.push(entry)
+        if (entry.hadOld) await this.io.rename(join(t.dir, name), join(old, name))
+        await this.io.rename(join(tmp, name), join(t.dir, name))
+        entry.placed = true
       }
+      moved.length = 0
+      await rm(old, { recursive: true, force: true })
       t.log(tr(tr("Восстановлен бэкап {0}"), backupId))
+    } catch (err) {
+      if (moved.length) await this.rollbackSwap(t, old, moved, err as Error)
+      throw err
     } finally {
       await rm(tmp, { recursive: true, force: true })
       this.running.delete(id)
       void this.emitStatus(id)
     }
+  }
+
+  /** Total unpacked size of an archive (from its directory, checked again while extracting). */
+  private async unpackedSize(zipPath: string): Promise<number> {
+    const z = await openZip(zipPath)
+    try {
+      let n = 0
+      for (const e of z.entries.values()) n += e.uncompressedSize
+      return n
+    } finally {
+      z.close()
+    }
+  }
+
+  /** Puts the previous files back after a failed swap; if even that fails, the copies stay in .blockpilot-restore-old. */
+  private async rollbackSwap(t: NonNullable<ReturnType<typeof this.targets.get>>, old: string, moved: { name: string; hadOld: boolean; placed: boolean }[], cause: Error): Promise<void> {
+    const failed: string[] = []
+    for (const m of [...moved].reverse()) {
+      try {
+        if (m.placed) await rm(join(t.dir, m.name), { recursive: true, force: true })
+        if (m.hadOld && existsSync(join(old, m.name))) await this.io.rename(join(old, m.name), join(t.dir, m.name))
+      } catch {
+        failed.push(m.name)
+      }
+    }
+    if (failed.length) {
+      const msg = tr(tr("Восстановление прервалось ({0}), и вернуть прежние файлы не удалось: {1}. Их копии лежат в папке сервера в .blockpilot-restore-old — не запускайте сервер, перенесите их обратно вручную."), cause.message, failed.join(', '))
+      t.log(msg)
+      throw new RestoreRollbackError(msg)
+    }
+    await rm(old, { recursive: true, force: true }).catch(() => undefined)
+    t.log(tr(tr("Восстановление прервалось ({0}). Прежние файлы возвращены, сервер в том же состоянии, что до восстановления."), cause.message))
   }
 }
