@@ -235,7 +235,10 @@ export const RULES: Rules = {
     setCurseforgeKey: W('integrations'),
     searchCatalog: S('mods.view'),
     featured: S('mods.view'),
-    installCatalog: SW('mods.manage')
+    installCatalog: SW('mods.manage'),
+    securityScan: S('mods.view'),
+    // letting a file with a malware finding run is the owner's call alone
+    trustJar: { perm: 'app.settings', server: 0, audit: true }
   },
   files: {
     list: S('files.view'),

@@ -23,6 +23,7 @@ import { AddServerDialog } from './dialogs/AddServerDialog'
 import { ServerSettingsDialog } from './dialogs/ServerSettingsDialog'
 import { AppSettingsDialog } from './dialogs/AppSettingsDialog'
 import { UsersDialog } from './dialogs/UsersDialog'
+import { ModSecurityDialog } from './dialogs/ModSecurityDialog'
 import { EulaDialog } from './dialogs/EulaDialog'
 import { ConnectDialog } from './dialogs/ConnectDialog'
 import { LimitDialog } from './dialogs/LimitDialog'
@@ -115,6 +116,8 @@ function Dialogs() {
       return <CloneDialog key={dialog.id} id={dialog.id} />
     case 'mods-doctor':
       return <ModDoctorDialog id={dialog.id} fromStart={dialog.fromStart} />
+    case 'mod-security':
+      return <ModSecurityDialog id={dialog.id} fromStart={dialog.fromStart} />
   }
 }
 

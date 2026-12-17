@@ -1,6 +1,6 @@
 // Mods & plugins: list with metadata, enable/disable toggles, delete, open folder, Modrinth updates, drag & drop.
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowUpCircle, Download, FolderOpen, MoreVertical, Package, Puzzle, RefreshCw, Search, Stethoscope, Store, Trash2, Upload } from 'lucide-react'
+import { ArrowUpCircle, Download, FolderOpen, MoreVertical, Package, Puzzle, RefreshCw, Search, ShieldCheck, Stethoscope, Store, Trash2, Upload } from 'lucide-react'
 import type { ModInfo } from '@shared/types'
 import { api, errorMessage } from '../api'
 import { run, useApp } from '../store'
@@ -145,11 +145,14 @@ export function ModsTab({ serverId }: { serverId: string }) {
           )}
           {folders.includes('mods') && (
             <Button icon={<Stethoscope className="size-4" />} title={t("Найти недостающие моды и конфликты")} onClick={() => useApp.getState().openDialog({ kind: 'mods-doctor', id: serverId })}>
-              {t("Проверить")}
+              <span className="max-[1400px]:hidden">{t("Проверить")}</span>
             </Button>
           )}
-          <Button icon={<Store className="size-4" />} onClick={() => setModrinth(true)}>
-            {t("Каталог")}
+          <Button icon={<ShieldCheck className="size-4" />} title={t("Проверить моды и плагины на вредоносный код")} onClick={() => useApp.getState().openDialog({ kind: 'mod-security', id: serverId })}>
+            <span className="max-[1400px]:hidden">{t("Безопасность")}</span>
+          </Button>
+          <Button icon={<Store className="size-4" />} title={t("Каталог")} onClick={() => setModrinth(true)}>
+            <span className="max-[1400px]:hidden">{t("Каталог")}</span>
           </Button>
           <Button
             variant="primary"

@@ -1012,7 +1012,26 @@ export function createMockApi(): CraftApi {
         await wait(1200)
         demoDoctorFixed = true
         return { fixed: ['structure-pool-api-1.2.1+1.21.1-fabric.jar'], failed: [] }
-      }
+      },
+      securityScan: async (id: string) => {
+        await wait(900)
+        const mods = await (api.mods.list as (id: string) => Promise<{ fileName: string; folder: string; enabled: boolean }[]>)(id)
+        const sha = (n: string) => [...n].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, '0').repeat(5)
+        const items = mods.map((m, i) => ({
+          folder: m.folder,
+          fileName: m.fileName,
+          sha1: sha(m.fileName),
+          enabled: m.enabled,
+          risk: (i === 2 ? 'unknown' : 'verified') as 'unknown' | 'verified',
+          findings: [],
+          projectId: i === 2 ? undefined : 'demo',
+          trusted: false
+        }))
+        if (demoFlag('malware'))
+          items.unshift({ folder: 'mods', fileName: 'free-diamonds-1.0.jar', sha1: 'a'.repeat(40), enabled: true, risk: 'danger' as never, findings: [{ kind: 'ioc', level: 'danger', detail: L('скрытый адрес известного вредоноса «85.217.144.130» в dev/neko/Utility.class', 'hidden address of known malware «85.217.144.130» in dev/neko/Utility.class') }] as never, projectId: undefined, trusted: false })
+        return { scannedAt: now(), items, host: [], modrinth: 'ok' as const }
+      },
+      trustJar: async () => undefined
     },
     files: {
       list: async (_id, rel) =>

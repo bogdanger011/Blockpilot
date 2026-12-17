@@ -29,6 +29,7 @@ import type {
   ClonePlan,
   ModDoctorReport,
   ModFixResult,
+  ModSecurityReport,
   LocalAddress,
   AppInfo,
   AppSettings,
@@ -227,6 +228,10 @@ export interface InvokeApi {
     doctor(id: string): Promise<ModDoctorReport>
     /** Fixes what can be fixed automatically (all errors, or only the given mod ids). */
     fixIssues(id: string, modIds?: string[]): Promise<ModFixResult>
+    /** Security check of every mod and plugin (Modrinth lookup by SHA-1 + known malware indicators). */
+    securityScan(id: string): Promise<ModSecurityReport>
+    /** The owner trusts (or no longer trusts) one file despite a finding, by its SHA-1. */
+    trustJar(id: string, sha1: string, trusted: boolean): Promise<void>
   }
   files: {
     list(id: string, rel: string): Promise<FileEntry[]>
@@ -422,7 +427,9 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
     'setCurseforgeKey',
     'searchCatalog',
     'featured',
-    'installCatalog'
+    'installCatalog',
+    'securityScan',
+    'trustJar'
   ],
   files: ['list', 'read', 'write', 'mkdir', 'createFile', 'remove', 'rename', 'reveal', 'openExternal', 'importFiles'],
   properties: ['get', 'save'],

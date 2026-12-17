@@ -394,6 +394,8 @@ export const SCHEMAS: Schemas = {
     setGamerule: [ID, str({ min: 1, max: 64, pattern: /^\w+$/ }), str({ max: 32, pattern: /^[\w.-]*$/ })]
   },
   mods: {
+    securityScan: [ID],
+    trustJar: [ID, str({ min: 40, max: 40, pattern: /^[a-f0-9]{40}$/ }), bool],
     list: [ID],
     setEnabled: [ID, FOLDER, FILE_NAME, bool],
     remove: [ID, FOLDER, FILE_NAME],

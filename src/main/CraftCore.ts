@@ -43,6 +43,7 @@ import { Secrets } from './core/Secrets'
 import { geyserPort } from './core/NetworkHelper'
 import { UpdateCenter, type UpdateHost, type UpdateServer } from './core/UpdateCenter'
 import { Watchdog } from './core/Watchdog'
+import { ModScanner } from './core/ModScanner'
 import {
   abortError,
   assertWritable,
@@ -209,6 +210,9 @@ export class CraftCore {
   readonly processes: ServerProcessManager
   readonly monitor = new ResourceMonitor()
   readonly mods = new ModManager()
+  readonly modScanner: ModScanner
+  /** Machine-level malware traces are reported once per run. */
+  private hostWarned = false
   readonly doctor = new ModFixer(this.mods)
   readonly updates: UpdateCenter
   readonly watchdog: Watchdog
@@ -247,6 +251,7 @@ export class CraftCore {
     this.serversStore = new JsonStore<ServersFile>(join(opts.dataDir, 'servers.json'), { servers: [] })
     this.geo.enabled = this.settings.get().geoIpEnabled
     this.updates = new UpdateCenter(this.mods, join(opts.dataDir, 'updates'))
+    this.modScanner = new ModScanner(join(opts.dataDir, 'mod-scan-cache.json'))
     this.watchdog = new Watchdog({
       dataDir: opts.dataDir,
       start: (id) => this.startServer(id, { skipModCheck: true, by: 'watchdog' }),
@@ -492,6 +497,8 @@ export class CraftCore {
     if (opts.by !== 'watchdog') this.watchdog.onManualStart(id)
     this.checkLicense(false)
     const s = this.server(id)
+    // every start (also by the watchdog, the schedule or Telegram): no file with a malware finding runs
+    if (!s.isRunning()) await this.modSecurityGate(s)
     if (!opts.skipModCheck && !s.isRunning() && loaderOf(s.config.type) !== 'none') {
       const report = await this.doctor.report(this.modRef(id)).catch(() => null)
       // the renderer opens the mod doctor on the [MODS] prefix
@@ -500,6 +507,45 @@ export class CraftCore {
     await this.sleep.beforeStart(id)
     await ensureFloodgateAuth(s.dir).catch(() => false)
     await s.start()
+  }
+
+  // ------------------------------------------------------------ mod and plugin security (ModScanner.ts)
+
+  private scanTarget(s: ManagedServer) {
+    return { dir: s.dir, folders: ['mods', 'plugins'], trusted: s.config.trustedJars ?? [] }
+  }
+
+  /** Offline check before a start (cached per file): dangerous untrusted files stop it. */
+  private async modSecurityGate(s: ManagedServer): Promise<void> {
+    const report = await this.modScanner.scan(s.id, this.scanTarget(s), { online: false }).catch(() => null)
+    if (!report) return
+    if (report.host.length && !this.hostWarned) {
+      this.hostWarned = true
+      const text = report.host.map((h) => h.detail).join('; ')
+      s.systemLine(tr(tr("ВНИМАНИЕ: {0}. Проверьте компьютер антивирусом и смените пароли.", text)))
+      this.opts.emit('toast', { kind: 'error', title: tr(tr("Найдены следы вредоноса")), message: text })
+      void this.telegram.notify(tr("🚨 {0}", escapeHtml(text)), 'crash')
+    }
+    const bad = ModScanner.blocking(report)
+    if (!bad.length) return
+    const list = bad.map((b) => `${b.folder}/${b.fileName}`).join(', ')
+    s.systemLine(tr(tr("ЗАПУСК ЗАБЛОКИРОВАН: в файлах найдены признаки вредоносного кода: {0}", list)))
+    // the renderer opens the security check on the [MODSEC] prefix
+    throw new Error(`[MODSEC] ${tr(tr("Запуск заблокирован: в модах или плагинах найдены признаки вредоносного кода ({0}). Удалите эти файлы или откройте проверку безопасности.", list))}`)
+  }
+
+  async modSecurityScan(id: string) {
+    const s = this.server(id)
+    return this.modScanner.scan(id, this.scanTarget(s), { online: true })
+  }
+
+  async trustJar(id: string, sha1: string, trusted: boolean): Promise<void> {
+    const s = this.server(id)
+    const list = new Set(s.config.trustedJars ?? [])
+    if (trusted) list.add(sha1)
+    else list.delete(sha1)
+    await this.updateServer(id, { trustedJars: [...list] })
+    s.systemLine(trusted ? tr(tr("Файл с SHA-1 {0} помечен как доверенный владельцем", sha1)) : tr(tr("Доверие к файлу с SHA-1 {0} снято", sha1)))
   }
 
   /** Stop; for a sleeping server this means "stop waiting for players" (closes the port too). */

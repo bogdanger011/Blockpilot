@@ -438,6 +438,8 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       setGamerule: (id, name, value) => core.setGamerule(id, name, value)
     },
     mods: {
+      securityScan: (id) => core.modSecurityScan(id),
+      trustJar: (id, sha1, trusted) => core.trustJar(id, sha1, trusted),
       list: (id) => core.mods.list(id, core.modRef(id)),
       setEnabled: async (id, folder, fileName, enabled) => {
         await core.mods.setEnabled(core.modRef(id), folder, fileName, enabled)

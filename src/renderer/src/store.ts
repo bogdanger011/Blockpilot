@@ -50,7 +50,7 @@ interface AppState {
   progress: Record<string, ProgressEvent>
   toasts: Toast[]
   confirmReq: ConfirmRequest | null
-  dialog: { kind: 'add' } | { kind: 'server-settings'; id: string } | { kind: 'app-settings' } | { kind: 'eula'; id: string } | { kind: 'connect'; id: string } | { kind: 'limit' } | { kind: 'mods-doctor'; id: string; fromStart?: boolean } | { kind: 'tools'; id: string } | { kind: 'world'; id: string } | { kind: 'vps' } | { kind: 'clone'; id: string } | { kind: 'users' } | null
+  dialog: { kind: 'add' } | { kind: 'server-settings'; id: string } | { kind: 'app-settings' } | { kind: 'eula'; id: string } | { kind: 'connect'; id: string } | { kind: 'limit' } | { kind: 'mods-doctor'; id: string; fromStart?: boolean } | { kind: 'tools'; id: string } | { kind: 'world'; id: string } | { kind: 'vps' } | { kind: 'clone'; id: string } | { kind: 'users' } | { kind: 'mod-security'; id: string; fromStart?: boolean } | null
   modsVersion: number
   backupsVersion: number
   update: UpdateStatus | null
@@ -220,6 +220,11 @@ export async function run<T>(fn: () => Promise<T>, success?: string): Promise<T 
     const msg = errorMessage(err)
     if (/\[LIMIT\]/.test(msg)) {
       useApp.getState().openDialog({ kind: 'limit' })
+      return undefined
+    }
+    if (/\[MODSEC\]/.test(msg)) {
+      const id = useApp.getState().selectedId
+      if (id) useApp.getState().openDialog({ kind: 'mod-security', id, fromStart: true })
       return undefined
     }
     if (/\[MODS\]/.test(msg)) {
