@@ -294,14 +294,16 @@ export class BotAdmin {
     const ref = this.svc.referralServersOf(u.id)
     const don = this.svc.donorServersOf(u.id)
     const donated = this.svc.donatedStars(u.id)
-    const limit = this.svc.cfg.freeServers + u.extra_servers + ref + don
+    const subSlots = this.svc.subscriptionServersOf(u)
+    const limit = this.svc.cfg.freeServers + u.extra_servers + ref + don + subSlots
     const pays = this.svc.db.sql.prepare('SELECT COUNT(*) n, COALESCE(SUM(stars), 0) s FROM payments WHERE tg_user_id = ? AND refunded_at IS NULL').get(u.id) as { n: number; s: number }
     const lines = [
       `👤 <b>${who(u)}</b>${u.username && u.first_name ? ` (${esc(u.first_name)})` : ''} · ID <code>${u.id}</code>`,
       u.banned ? `⛔ <b>Забанен</b>: ${esc(u.ban_reason ?? '')}` : '✅ Активен',
       `С нами с ${fmtDate(u.created_at)} · условия ${u.terms_accepted_at ? 'приняты' : 'не приняты'}`,
       '',
-      `Лимит: <b>${limit}</b> = бесплатно ${this.svc.cfg.freeServers} + куплено ${u.extra_servers} + за друзей ${ref} + за донаты ${don}`,
+      `Лимит: <b>${limit}</b> = бесплатно ${this.svc.cfg.freeServers} + куплено ${u.extra_servers} + за друзей ${ref} + за донаты ${don} + по подписке ${subSlots}`,
+      u.rollback_until && u.rollback_until > Date.now() ? `⏪ Подписка до ${fmtDate(u.rollback_until)}${u.rollback_canceled ? ' (автопродление выключено)' : ''}` : '⏪ Подписки нет',
       `Платежей: ${pays.n} на ${pays.s} ⭐ · из них донатов на ${donated} ⭐${u.show_on_wall ? ' · на стене спонсоров' : ''}`,
       `Друзей засчитано: ${this.svc.referralCount(u.id)}, ждут привязки: ${this.svc.referralPending(u.id)}${u.referred_by ? ` · пригласил: ${this.userName(u.referred_by)}` : ''}`,
       '',

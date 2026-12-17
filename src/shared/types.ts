@@ -523,6 +523,52 @@ export interface PlayerInventory {
   message?: string
 }
 
+/** Monthly price of the player rollback subscription, shown in the app (the bot sells it, see ROLLBACK_STARS in the cloud). */
+export const ROLLBACK_STARS = 200
+/** Server slots the subscription adds while paid (SUBSCRIPTION_SERVERS in the cloud). */
+export const SUBSCRIPTION_SERVERS = 2
+
+/** What a player rollback can return, each independently. */
+export type RollbackPart = 'inventory' | 'ender' | 'xp' | 'position'
+
+export interface RollbackState {
+  found: boolean
+  /** Inventory, armor, offhand and ender chest as the viewer shows them. */
+  items: PlayerInventory
+  xpLevel?: number
+  pos?: { x: number; y: number; z: number; dimension: string }
+  /** Minecraft DataVersion of the player file (item formats differ between versions). */
+  dataVersion?: number
+}
+
+export interface RollbackPreview {
+  player: string
+  uuid: string
+  backupId: string
+  backupAt: number
+  then: RollbackState
+  now: RollbackState
+  /** Items (by id) the player had in the backup and has fewer of now. */
+  missing: { id: string; count: number }[]
+  online: boolean
+  /** false = the backup is from another game version: its items cannot be put into the current file. */
+  compatible: boolean
+  message?: string
+}
+
+export interface RollbackUndo {
+  id: string
+  player: string
+  createdAt: number
+  backupId: string
+  parts: RollbackPart[]
+}
+
+export interface RollbackResult {
+  undo: RollbackUndo
+  kicked: boolean
+}
+
 export type PlayerAction =
   | { type: 'kick'; player: string; reason?: string }
   | { type: 'ban'; player: string; reason?: string }
@@ -963,6 +1009,8 @@ export interface CloudStatus {
   banned: boolean
   banReason?: string
   telegram?: { id: number; username?: string }
+  /** Player rollback subscription paid until (ms), from the signed token; absent = none. */
+  rollbackUntil?: number
   installId?: string
   lastSync?: number
   error?: string

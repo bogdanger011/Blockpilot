@@ -33,7 +33,8 @@ import type {
 import { DEFAULT_BACKUP_SETTINGS, isPluginServer, recommendedJavaFor } from '@shared/minecraft'
 import { JsonStore } from './core/Store'
 import { ManagedServer, ServerProcessManager } from './core/ServerProcessManager'
-import { PlayerTracker } from './core/PlayerTracker'
+import { offlineUuid, PlayerTracker } from './core/PlayerTracker'
+import { PlayerRollback } from './core/PlayerRollback'
 import { ResourceMonitor } from './core/ResourceMonitor'
 import { ModManager, type ModServerRef } from './core/ModManager'
 import { ModFixer } from './core/ModFixer'
@@ -238,6 +239,7 @@ export class CraftCore {
   readonly network = new NetworkService()
   readonly sleep: SleepService
   private trackers = new Map<string, PlayerTracker>()
+  private rollbacks = new Map<string, PlayerRollback>()
 
   constructor(private opts: CoreOptions) {
     const outer = opts.emit
@@ -1491,6 +1493,7 @@ export class CraftCore {
     const dir = s.dir
     this.trackers.get(id)?.dispose()
     this.trackers.delete(id)
+    this.rollbacks.delete(id)
     this.watchdog.unwatch(id)
     this.monitor.untrack(id)
     this.backups.unregister(id)
@@ -1511,6 +1514,34 @@ export class CraftCore {
     // ops/whitelist/bans changed — refresh the player list soon
     setTimeout(() => this.tracker(id).emit('changed'), 800)
     return last
+  }
+
+  /** Player rollback from a backup (one PlayerRollback per server, it serializes its own work). */
+  playerRollback(id: string): PlayerRollback {
+    const s = this.server(id)
+    const tracker = this.tracker(id)
+    if (this.backups.isRestoring(id)) throw new Error(tr("Идёт восстановление из бэкапа — откат игрока можно будет сделать, когда оно закончится"))
+    if (this.cloneLocked.has(id)) throw new Error(tr("Сервер сейчас копируется — откат игрока можно будет сделать, когда копирование закончится"))
+    let r = this.rollbacks.get(id)
+    if (!r) {
+      r = new PlayerRollback({
+        serverDir: s.dir,
+        levelDir: () => tracker.levelDir(),
+        backups: () => this.backups.list(id),
+        undoDir: join(this.backups.serverDir(id), 'player-rollback'),
+        uuidCandidates: async (name) => {
+          const p = (await tracker.list()).find((x) => x.name.toLowerCase() === name.toLowerCase())
+          return [...new Set([p?.uuid, offlineUuid(name)].filter(Boolean) as string[])]
+        },
+        isRunning: () => s.isRunning(),
+        isOnline: (name) => tracker.isOnline(name),
+        saveAll: async () => void (await s.saveAll(false, 15_000)),
+        kick: async (name, reason) => (await s.exec(`kick ${name} ${reason}`, 'rcon')).ok,
+        log: (text) => s.systemLine(text)
+      })
+      this.rollbacks.set(id, r)
+    }
+    return r
   }
 
   async adminLists(id: string): Promise<AdminLists> {

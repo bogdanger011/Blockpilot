@@ -5,6 +5,7 @@ import { dateLocale, getLanguage, resolveLanguage, t } from '@shared/i18n'
 
 import type { CraftApi } from '@shared/api'
 import type {
+  RollbackUndo,
   BedrockStatus,
   WatchdogEvent,
   WatchdogStatus,
@@ -442,8 +443,12 @@ export function createMockApi(): CraftApi {
     banReason: demoFlag('banned') ? L('Попытка взлома лицензии', 'License cracking attempt') : undefined,
     telegram: { id: 101, username: 'steve_builder' },
     installId: '23fc15fc-0000-4000-8000-000000000000',
-    lastSync: now()
+    lastSync: now(),
+    // #rollback = the player rollback subscription is paid
+    rollbackUntil: demoFlag('rollback') ? now() + 24 * 86400_000 : undefined
   }
+  const rollbackUndos: Record<string, RollbackUndo[]> = {}
+  const rolledBack = new Set<string>()
   const netState = { mapped: false, firewall: false, auto: false, javaBlocked: demoFlag('javablock'), upnpOn: !demoFlag('noupnp'), scans: 0 }
   const netReport = (id: string): NetworkReport => ({
     serverId: id,
@@ -789,6 +794,56 @@ export function createMockApi(): CraftApi {
           nbt: { DataVersion: 3955, Health: 20, foodLevel: 20, XpLevel: 30, playerGameType: 0, Dimension: 'minecraft:overworld', Pos: [12.5, 71, -40.3], abilities: { flying: 0, mayfly: 0, walkSpeed: 0.1 } }
         }
       },
+      rollbackPreview: async (id, name, backupId) => {
+        await wait(500)
+        const b = (backups[id] ?? []).find((x) => x.id === backupId)
+        if (!b) throw new Error(L('Бэкап не найден', 'Backup not found'))
+        const was = [
+          { slot: 0, id: 'minecraft:netherite_sword', count: 1 },
+          { slot: 1, id: 'minecraft:diamond', count: 64 },
+          { slot: 2, id: 'minecraft:netherite_pickaxe', count: 1 },
+          { slot: 3, id: 'minecraft:golden_apple', count: 12 },
+          { slot: 4, id: 'minecraft:totem_of_undying', count: 2 }
+        ]
+        const back = rolledBack.has(`${id}/${name}`)
+        const inv = (items: typeof was) => ({ player: name, found: true, inventory: items, armor: {}, enderChest: [] })
+        return {
+          player: name,
+          uuid: '069a79f4-44e9-4726-a5be-fca90e38aaf5',
+          backupId,
+          backupAt: b.createdAt,
+          then: { found: true, items: inv(was), xpLevel: 34, pos: { x: 212, y: -41, z: -88, dimension: 'minecraft:overworld' }, dataVersion: 3955 },
+          now: { found: true, items: inv(back ? was : [{ slot: 0, id: 'minecraft:dirt', count: 3 }]), xpLevel: back ? 34 : 0, pos: { x: 0, y: 70, z: 0, dimension: 'minecraft:overworld' }, dataVersion: 3955 },
+          missing: back ? [] : [
+            { id: 'minecraft:diamond', count: 64 },
+            { id: 'minecraft:golden_apple', count: 12 },
+            { id: 'minecraft:totem_of_undying', count: 2 },
+            { id: 'minecraft:netherite_pickaxe', count: 1 },
+            { id: 'minecraft:netherite_sword', count: 1 }
+          ],
+          online: (players[id] ?? []).some((p) => p.name === name && p.online),
+          compatible: true
+        }
+      },
+      rollback: async (id, name, backupId, parts) => {
+        if (!(mockCloud.rollbackUntil && mockCloud.rollbackUntil > now())) throw new Error(L('Откат игрока работает по подписке: 200 ⭐ в месяц в Telegram-боте BlockPilot.', 'Player rollback needs the subscription: 200 ⭐ a month in the BlockPilot Telegram bot.'))
+        await wait(900)
+        const online = (players[id] ?? []).some((p) => p.name === name && p.online)
+        if (online) await api.players.action(id, { type: 'kick', player: name, reason: 'Rollback' })
+        rolledBack.add(`${id}/${name}`)
+        const undo = { id: `${now()}-demo`, player: name, createdAt: now(), backupId, parts }
+        rollbackUndos[id] = [undo, ...(rollbackUndos[id] ?? [])]
+        pushLog(id, L(`[BlockPilot] Откат игрока ${name} из бэкапа: ${parts.join(', ')}`, `[BlockPilot] Player ${name} rolled back from a backup: ${parts.join(', ')}`), 'info')
+        return { undo, kicked: online }
+      },
+      rollbackUndoList: async (id) => rollbackUndos[id] ?? [],
+      rollbackUndo: async (id, undoId) => {
+        const u = (rollbackUndos[id] ?? []).find((x) => x.id === undoId)
+        if (!u) throw new Error(L('Копия для отмены не найдена', 'Undo copy not found'))
+        rollbackUndos[id] = rollbackUndos[id].filter((x) => x !== u)
+        rolledBack.delete(`${id}/${u.player}`)
+        return { undo: u, kicked: false }
+      },
       action: async (id, a) => {
         const text = JSON.stringify(a)
         pushLog(id, `> ${a.type} ${'player' in a ? a.player : ''}`, 'command')
@@ -815,7 +870,8 @@ export function createMockApi(): CraftApi {
         return { ...mockCloud, lastSync: now() }
       },
       linkTelegram: async () => void window.open('https://t.me/', '_blank'),
-      openBot: async () => void window.open('https://t.me/', '_blank')
+      openBot: async () => void window.open('https://t.me/', '_blank'),
+      openRollback: async () => void window.open('https://t.me/', '_blank')
     },
     tools: {
       status: async () => ({ installed: { ...mockTools }, bluemapNeedsAccept: false, bluemapPort: 8100, netherExists: true, endExists: false }),

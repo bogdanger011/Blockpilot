@@ -27,6 +27,7 @@ import { withValidation } from './validate'
 import { PERMISSIONS } from '@shared/access'
 import { t } from '@shared/i18n'
 import { applyLanguage } from './lang'
+import { ROLLBACK_STARS } from '@shared/types'
 
 export interface AppServices {
   logger: Logger
@@ -340,7 +341,15 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       },
       list: (id) => core.tracker(id).list(),
       inventory: (id, player) => core.tracker(id).inventory(player),
-      action: (id, action) => core.playerAction(id, action)
+      action: (id, action) => core.playerAction(id, action),
+      rollbackPreview: (id, player, backupId) => core.playerRollback(id).preview(player, backupId),
+      rollback: async (id, player, backupId, parts) => {
+        if (!services.cloud.rollbackAllowed())
+          throw new Error(t("Откат игрока работает по подписке: {0} ⭐ в месяц в Telegram-боте BlockPilot. Если вы уже оформили её, нажмите «Обновить» в Настройки → Аккаунт.", ROLLBACK_STARS))
+        return core.playerRollback(id).apply(player, backupId, parts)
+      },
+      rollbackUndoList: (id) => core.playerRollback(id).undoList(),
+      rollbackUndo: (id, undoId) => core.playerRollback(id).undo(undoId)
     },
     cloud: {
       status: () => services.cloud.status(),
@@ -354,6 +363,10 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
         const link = await services.cloud.linkCode()
         if (!/^https:\/\/t\.me\//.test(link.url)) throw new Error(t("Telegram-бот не настроен на сервере"))
         await host.openExternal(link.url)
+      },
+      openRollback: async () => {
+        if (!services.botUsername) throw new Error(t("Telegram-бот не настроен в этой сборке"))
+        await host.openExternal(`https://t.me/${encodeURIComponent(services.botUsername)}?start=rollback`)
       },
       openBot: async () => {
         if (!services.botUsername) throw new Error(t("Telegram-бот не настроен в этой сборке"))

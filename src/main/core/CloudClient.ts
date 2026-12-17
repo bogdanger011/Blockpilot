@@ -115,11 +115,18 @@ export class CloudClient extends EventEmitter {
         free: payload.free,
         banned: payload.banned || !!id!.bannedSticky,
         banReason: payload.banReason ?? id!.bannedSticky?.reason,
-        telegram: payload.telegram
+        telegram: payload.telegram,
+        rollbackUntil: payload.rollbackUntil && payload.rollbackUntil > now ? payload.rollbackUntil : undefined
       }
     }
     const free = id!.lastFree ?? defaultFree
     return { ...base, mode: 'offline', maxServers: free, free, banned: !!id!.bannedSticky, banReason: id!.bannedSticky?.reason }
+  }
+
+  /** Player rollback is unlocked: a paid subscription in a verified token, or a build without the cloud. */
+  rollbackAllowed(now = Date.now()): boolean {
+    const st = this.status(now)
+    return !st.enabled || (!st.banned && !!st.rollbackUntil && st.rollbackUntil > now)
   }
 
   private verifiedToken(now: number): Entitlements | null {

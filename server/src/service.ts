@@ -37,7 +37,12 @@ export class Service {
   // ---------------- entitlements
 
   limitFor(install: InstallRow, tg?: TgUserRow): number {
-    return this.cfg.freeServers + install.bonus_servers + (tg?.extra_servers ?? 0) + (tg ? this.referralServersOf(tg.id) + this.donorServersOf(tg.id) : 0)
+    return this.cfg.freeServers + install.bonus_servers + (tg?.extra_servers ?? 0) + (tg ? this.referralServersOf(tg.id) + this.donorServersOf(tg.id) + this.subscriptionServersOf(tg) : 0)
+  }
+
+  /** Slots that come with the paid subscription, only while it is paid (a banned account gets none). */
+  subscriptionServersOf(tg: { rollback_until: number | null; banned: number }, now = Date.now()): number {
+    return !tg.banned && tg.rollback_until && tg.rollback_until > now ? this.cfg.subscriptionServers : 0
   }
 
   // ---------------- voluntary donations (stored as payments with pack_id 'donate' and 0 slots)
@@ -130,6 +135,7 @@ export class Service {
       banned,
       banReason: banned ? (install.ban_reason ?? tg?.ban_reason ?? undefined) : undefined,
       telegram: tg ? { id: tg.id, username: tg.username ?? undefined } : undefined,
+      rollbackUntil: !banned && tg?.rollback_until && tg.rollback_until > now ? tg.rollback_until : undefined,
       iat: now,
       exp: now + TOKEN_TTL_MS
     }
@@ -214,12 +220,46 @@ export class Service {
     return true
   }
 
+  // ---------------- player rollback subscription (payments with pack_id 'rollback', one row per paid period)
+
+  /** Idempotent. `expiresAt` = end of the period this payment covers (Telegram's subscription_expiration_date). */
+  recordSubscription(chargeId: string, tgId: number, stars: number, expiresAt: number): boolean {
+    const res = this.db.sql
+      .prepare(`INSERT OR IGNORE INTO payments (charge_id, tg_user_id, pack_id, stars, servers, created_at, expires_at) VALUES (?, ?, 'rollback', ?, 0, ?, ?)`)
+      .run(chargeId, tgId, stars, Date.now(), expiresAt)
+    if (Number(res.changes) === 0) return false
+    this.db.sql.prepare('UPDATE tg_users SET rollback_canceled = 0 WHERE id = ?').run(tgId)
+    this.recalcRollback(tgId)
+    this.db.audit(`tg:${tgId}`, 'subscription', String(tgId), { chargeId, stars, expiresAt })
+    return true
+  }
+
+  /** Paid-until = the latest period of a payment that was not refunded. */
+  recalcRollback(tgId: number): number | null {
+    const row = this.db.sql.prepare(`SELECT MAX(expires_at) n FROM payments WHERE tg_user_id = ? AND pack_id = 'rollback' AND refunded_at IS NULL`).get(tgId) as { n: number | null }
+    const until = row.n === null ? null : Number(row.n)
+    this.db.sql.prepare('UPDATE tg_users SET rollback_until = ? WHERE id = ?').run(until, tgId)
+    return until
+  }
+
+  /** The charge that started the subscription chain Telegram renews (needed to cancel or resume it). */
+  latestSubscriptionCharge(tgId: number): string | undefined {
+    const row = this.db.sql.prepare(`SELECT charge_id FROM payments WHERE tg_user_id = ? AND pack_id = 'rollback' AND refunded_at IS NULL ORDER BY expires_at DESC LIMIT 1`).get(tgId) as { charge_id: string } | undefined
+    return row?.charge_id
+  }
+
+  setRollbackCanceled(tgId: number, canceled: boolean): void {
+    this.db.sql.prepare('UPDATE tg_users SET rollback_canceled = ? WHERE id = ?').run(canceled ? 1 : 0, tgId)
+    this.db.audit(`tg:${tgId}`, canceled ? 'subscription-cancel' : 'subscription-resume', String(tgId))
+  }
+
   markRefunded(chargeId: string, actor: string): PaymentRow {
     const p = this.db.sql.prepare('SELECT * FROM payments WHERE charge_id = ?').get(chargeId) as PaymentRow | undefined
     if (!p) throw new Error('payment not found')
     if (p.refunded_at) throw new Error('already refunded')
     this.db.sql.prepare('UPDATE payments SET refunded_at = ? WHERE charge_id = ?').run(Date.now(), chargeId)
     this.db.sql.prepare('UPDATE tg_users SET extra_servers = MAX(0, extra_servers - ?) WHERE id = ?').run(p.servers, p.tg_user_id)
+    if (p.pack_id === 'rollback') this.recalcRollback(p.tg_user_id)
     this.db.audit(actor, 'refund', chargeId, { stars: p.stars, servers: p.servers })
     return p
   }
@@ -267,6 +307,7 @@ export class Service {
       stars: one('SELECT COALESCE(SUM(stars), 0) n FROM payments WHERE refunded_at IS NULL'),
       donations: one(`SELECT COUNT(*) n FROM payments WHERE pack_id = 'donate' AND refunded_at IS NULL`),
       donatedStars: one(`SELECT COALESCE(SUM(stars), 0) n FROM payments WHERE pack_id = 'donate' AND refunded_at IS NULL`),
+      subscribers: one('SELECT COUNT(*) n FROM tg_users WHERE rollback_until > ?', now),
       servers: one('SELECT COALESCE(SUM(servers_count), 0) n FROM installs')
     }
   }
@@ -291,7 +332,7 @@ export class Service {
     const rows = this.db.sql
       .prepare(
         `SELECT i.id, i.created_at, i.last_seen, i.app_version, i.os, i.arch, i.locale, i.servers_count, i.bonus_servers, i.banned, i.ban_reason, i.checkins,
-                t.id AS tg_id, t.username AS tg_username, t.first_name AS tg_first_name, t.extra_servers AS tg_extra, t.banned AS tg_banned, t.ban_reason AS tg_ban_reason
+                t.id AS tg_id, t.username AS tg_username, t.first_name AS tg_first_name, t.extra_servers AS tg_extra, t.banned AS tg_banned, t.ban_reason AS tg_ban_reason, t.rollback_until AS tg_rollback_until
          FROM installs i LEFT JOIN tg_users t ON t.id = i.tg_user_id ${w}
          ORDER BY i.last_seen DESC LIMIT ? OFFSET ?`
       )
@@ -301,7 +342,8 @@ export class Service {
       r.tg_ref_servers = r.tg_id ? this.referralServersOf(Number(r.tg_id)) : 0
       r.tg_donated = r.tg_id ? this.donatedStars(Number(r.tg_id)) : 0
       r.tg_donor_servers = r.tg_id ? this.donorServersOf(Number(r.tg_id)) : 0
-      r.max_servers = this.cfg.freeServers + Number(r.bonus_servers) + Number(r.tg_extra ?? 0) + Number(r.tg_ref_servers) + Number(r.tg_donor_servers)
+      r.tg_sub_servers = r.tg_id ? this.subscriptionServersOf({ rollback_until: (r.tg_rollback_until as number | null) ?? null, banned: Number(r.tg_banned ?? 0) }) : 0
+      r.max_servers = this.cfg.freeServers + Number(r.bonus_servers) + Number(r.tg_extra ?? 0) + Number(r.tg_ref_servers) + Number(r.tg_donor_servers) + Number(r.tg_sub_servers)
     }
     return { total, rows }
   }

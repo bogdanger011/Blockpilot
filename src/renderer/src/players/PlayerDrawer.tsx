@@ -35,6 +35,7 @@ import { Badge, Button, Drawer, Spinner, Toggle } from '../components/ui'
 import { doAction, usePlayerUi } from './PlayerActionDialog'
 import { GAMEMODE_LABEL, PingCell, RoleBadges } from './PlayerParts'
 import { InventoryView } from './InventoryView'
+import { RollbackPanel } from './RollbackPanel'
 import { copyText } from '../lib/storage'
 import { t } from '@shared/i18n'
 
@@ -344,6 +345,10 @@ function DrawerBody({ serverId, p, onClose }: { serverId: string; p: PlayerInfo;
           ) : (
             <p className="text-[12px] text-ink-3">{t("Загружается из playerdata/<uuid>.dat (для онлайн-игрока перед чтением выполняется save-all).")}</p>
           )}
+        </Section>
+
+        <Section title={t("Откат из бэкапа")}>
+          <RollbackPanel serverId={serverId} player={p.name} />
         </Section>
       </div>
     </>

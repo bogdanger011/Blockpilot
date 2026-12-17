@@ -19,6 +19,8 @@ export interface Entitlements {
   banned: boolean
   banReason?: string
   telegram?: { id: number; username?: string }
+  /** Player rollback subscription paid until (ms); absent = none. */
+  rollbackUntil?: number
   /** Issued at / expires at, ms. */
   iat: number
   exp: number

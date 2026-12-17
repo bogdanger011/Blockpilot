@@ -1,6 +1,10 @@
 // The typed contract between renderer and main process.
 // Every method of `InvokeApi` becomes an IPC channel named `<namespace>.<method>`.
 import type {
+  RollbackPart,
+  RollbackPreview,
+  RollbackResult,
+  RollbackUndo,
   AdminLists,
   VpsInstallInput,
   VpsResult,
@@ -137,6 +141,13 @@ export interface InvokeApi {
     action(id: string, action: PlayerAction): Promise<CommandResult>
     /** Item textures as data: URLs (vanilla from the official client jar, modded from mod jars); null = none. */
     itemIcons(id: string, ids: string[]): Promise<Record<string, string | null>>
+    /** What the player had in a backup next to what they have now (free). */
+    rollbackPreview(id: string, player: string, backupId: string): Promise<RollbackPreview>
+    /** Returns the chosen parts from the backup to this player only (needs the rollback subscription). */
+    rollback(id: string, player: string, backupId: string, parts: RollbackPart[]): Promise<RollbackResult>
+    /** Undo copies kept before each rollback, newest first. */
+    rollbackUndoList(id: string): Promise<RollbackUndo[]>
+    rollbackUndo(id: string, undoId: string): Promise<RollbackResult>
   }
   cloud: {
     status(): Promise<CloudStatus>
@@ -149,6 +160,8 @@ export interface InvokeApi {
     linkTelegram(): Promise<void>
     /** Opens the bot's purchase menu. */
     openBot(): Promise<void>
+    /** Opens the bot on the player rollback subscription. */
+    openRollback(): Promise<void>
   }
   tools: {
     status(id: string): Promise<ServerToolsStatus>
@@ -405,8 +418,8 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
     'cancelClone',
     'exportClientPack'
   ],
-  players: ['list', 'inventory', 'action', 'itemIcons'],
-  cloud: ['status', 'acceptConsent', 'decline', 'refresh', 'linkTelegram', 'openBot'],
+  players: ['list', 'inventory', 'action', 'itemIcons', 'rollbackPreview', 'rollback', 'rollbackUndoList', 'rollbackUndo'],
+  cloud: ['status', 'acceptConsent', 'decline', 'refresh', 'linkTelegram', 'openBot', 'openRollback'],
   tools: ['status', 'install', 'sparkProfile', 'chunky', 'acceptBluemap', 'resetDimension'],
   telegram: ['status', 'setToken', 'clear', 'link', 'setEvents', 'test'],
   network: ['tunnelStatus', 'tunnelStart', 'tunnelUnlink', 'tunnelStop', 'setTunnelAddress', 'addresses', 'diagnose', 'openPort', 'closePort', 'checkExternal', 'allowFirewall', 'unblockJava', 'setAutoOpen', 'bedrockStatus', 'installBedrock'],
