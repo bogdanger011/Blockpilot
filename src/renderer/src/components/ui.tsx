@@ -6,7 +6,7 @@ import { t } from '@shared/i18n'
 
 export { clsx as cx }
 
-type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'warn' | 'success-solid' | 'danger-solid' | 'warn-solid' | 'info-solid'
+type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'warn' | 'success-solid' | 'danger-solid' | 'warn-solid' | 'info-solid' | 'accent-soft' | 'stop-soft'
 
 const VARIANTS: Record<Variant, string> = {
   primary: 'bg-brand text-on-brand hover:bg-brand-hover shadow-[0_1px_0_rgb(255_255_255/0.15)_inset] font-semibold',
@@ -14,10 +14,13 @@ const VARIANTS: Record<Variant, string> = {
   ghost: 'text-ink-2 hover:text-ink hover:bg-elevated',
   danger: 'bg-danger/10 text-danger-ink border border-danger/25 hover:bg-danger/20',
   warn: 'bg-warn/10 text-warn-ink border border-warn/25 hover:bg-warn/20',
-  'success-solid': 'bg-brand text-on-brand hover:bg-brand-hover font-semibold',
+  'success-solid': 'bg-brand text-on-brand hover:bg-brand-hover font-semibold border border-transparent [&:disabled:not([data-busy])]:border-line [&:disabled:not([data-busy])]:bg-transparent [&:disabled:not([data-busy])]:text-ink-3',
   'warn-solid': 'bg-[#d4a106] text-[#1a1400] hover:bg-[#e6b10c] font-semibold',
   'danger-solid': 'bg-[#dc3b3b] text-white hover:bg-[#ec4a4a] font-semibold',
-  'info-solid': 'bg-info text-white hover:bg-[#4f8ff7] font-semibold'
+  'info-solid': 'bg-info text-white hover:bg-[#4f8ff7] font-semibold',
+  // the server controls: START is the solid accent, RELOAD its soft sibling, STOP a soft red — one family in every theme and accent
+  'accent-soft': 'bg-brand/14 text-brand-ink border border-brand/35 hover:bg-brand/22 hover:border-brand/55 font-semibold [&:disabled:not([data-busy])]:border-line [&:disabled:not([data-busy])]:bg-transparent [&:disabled:not([data-busy])]:text-ink-3',
+  'stop-soft': 'bg-danger/12 text-danger-ink border border-danger/35 hover:bg-danger/20 hover:border-danger/55 font-semibold [&:disabled:not([data-busy])]:border-line [&:disabled:not([data-busy])]:bg-transparent [&:disabled:not([data-busy])]:text-ink-3'
 }
 
 export function Button({
@@ -38,9 +41,11 @@ export function Button({
     <button
       {...rest}
       disabled={rest.disabled || loading}
+      // a button busy with its own action keeps its colour while it spins
+      data-busy={loading || undefined}
       className={clsx(
         'inline-flex items-center justify-center gap-1.5 rounded-lg transition-all duration-150 select-none whitespace-nowrap',
-        'disabled:opacity-45 active:translate-y-px',
+        loading ? 'active:translate-y-px' : 'disabled:opacity-45 active:translate-y-px',
         size === 'sm' && 'h-7 px-2.5 text-[12px]',
         size === 'md' && 'h-8 px-3 text-[12.5px]',
         size === 'lg' && 'h-9 px-4 text-[13px]',

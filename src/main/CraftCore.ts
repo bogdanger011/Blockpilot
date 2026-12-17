@@ -593,6 +593,19 @@ export class CraftCore {
     s.systemLine(trusted ? tr(tr("Файл с SHA-1 {0} помечен как доверенный владельцем", sha1)) : tr(tr("Доверие к файлу с SHA-1 {0} снято", sha1)))
   }
 
+  /**
+   * RELOAD: a graceful stop, then the same start as the START button — with every check it makes (update
+   * recovery block, mod security, a vanished Java, licence, sleep, watchdog counters, the port).
+   */
+  async restartServer(id: string): Promise<void> {
+    const s = this.server(id)
+    if (s.isRunning()) {
+      await s.stop()
+      await s.waitForExit()
+    }
+    await this.startServer(id, { skipModCheck: true })
+  }
+
   /** Stop; for a sleeping server this means "stop waiting for players" (closes the port too). */
   async stopServer(id: string): Promise<void> {
     const s = this.server(id)

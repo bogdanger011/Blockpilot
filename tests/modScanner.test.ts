@@ -186,6 +186,8 @@ describe('starting a server with an infected plugin', () => {
     const s = await core.addServer({ name: 'Main', directory: dir, jarFile: 'paper.jar', javaPath: 'java', memoryMaxGB: 1, type: 'paper', version: '1.21.4', autoRcon: false })
     await expect(core.startServer(s.config.id)).rejects.toThrow(/\[MODSEC\].*evil\.jar/)
     await expect(core.startServer(s.config.id, { skipModCheck: true, by: 'watchdog' })).rejects.toThrow(/\[MODSEC\]/)
+    // RELOAD goes through the same start, not around it
+    await expect(core.restartServer(s.config.id)).rejects.toThrow(/\[MODSEC\]/)
     const report = await core.modSecurityScan(s.config.id)
     const evil = report.items.find((i) => i.fileName === 'evil.jar')!
     expect(evil.risk).toBe('danger')

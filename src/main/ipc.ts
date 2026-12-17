@@ -172,11 +172,7 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
         core.watchdog.onManualStop(id)
         core.server(id).forceStop()
       },
-      restart: async (id) => {
-        core.checkLicense(false)
-        await core.sleep.beforeStart(id)
-        await core.server(id).restart()
-      },
+      restart: (id) => core.restartServer(id),
       acceptEula: (id) => core.server(id).acceptEula(),
       sendCommand: (id, command) => core.server(id).exec(command, 'stdin'),
       getLogs: (id) => core.server(id).getLogs(),

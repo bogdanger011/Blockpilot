@@ -20,6 +20,7 @@ export function ServerHeader({ server }: { server: ServerSummary }) {
   const canNetwork = useCan('network.manage', id)
   const st = state.status
   const running = st === 'starting' || st === 'online' || st === 'stopping'
+  const [restarting, setRestarting] = useState(false)
   const uptime = state.startedAt ? formatDuration(now - state.startedAt) : '—'
   const openDialog = useApp((s) => s.openDialog)
 
@@ -93,7 +94,7 @@ export function ServerHeader({ server }: { server: ServerSummary }) {
           START
         </Button>
         <Button
-          variant="warn-solid"
+          variant="stop-soft"
           size="lg"
           icon={<Square className="size-3.5 fill-current" />}
           disabled={st !== 'online' && st !== 'starting' && !state.sleeping}
@@ -104,14 +105,21 @@ export function ServerHeader({ server }: { server: ServerSummary }) {
           STOP
         </Button>
         <Button
-          variant="info-solid"
+          variant="accent-soft"
           size="lg"
           icon={<RotateCw className="size-4" />}
           disabled={st !== 'online'}
-          className={cx(st !== 'online' && 'opacity-45')}
-          loading={st === 'stopping' || st === 'starting'}
+          // spins only for a restart started here (not for a plain STOP or START)
+          loading={restarting}
           title={t("Перезапустить сервер с сохранением мира")}
-          onClick={() => void run(() => api.servers.restart(id))}
+          onClick={async () => {
+            setRestarting(true)
+            try {
+              await run(() => api.servers.restart(id))
+            } finally {
+              setRestarting(false)
+            }
+          }}
         >
           RELOAD
         </Button>
