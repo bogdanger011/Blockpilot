@@ -525,6 +525,8 @@ export interface PlayerInventory {
 
 /** Monthly price of the player rollback subscription, shown in the app (the bot sells it, see ROLLBACK_STARS in the cloud). */
 export const ROLLBACK_STARS = 200
+/** Server slots the subscription adds while paid (SUBSCRIPTION_SERVERS in the cloud). */
+export const SUBSCRIPTION_SERVERS = 2
 
 /** What a player rollback can return, each independently. */
 export type RollbackPart = 'inventory' | 'ender' | 'xp' | 'position'

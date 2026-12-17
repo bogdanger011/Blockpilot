@@ -2,7 +2,7 @@
 // return the chosen parts to this player only (subscription), undo the last rollback.
 import { useEffect, useMemo, useState } from 'react'
 import { History, Lock, RefreshCw, Send, Undo2 } from 'lucide-react'
-import { ROLLBACK_STARS, type BackupInfo, type RollbackPart, type RollbackPreview, type RollbackUndo } from '@shared/types'
+import { ROLLBACK_STARS, SUBSCRIPTION_SERVERS, type BackupInfo, type RollbackPart, type RollbackPreview, type RollbackUndo } from '@shared/types'
 import { dimensionLabel } from '@shared/minecraft'
 import { api } from '../api'
 import { run, useApp } from '../store'
@@ -178,7 +178,7 @@ export function RollbackPanel({ serverId, player }: { serverId: string; player: 
                 <Lock className="mt-0.5 size-4 shrink-0 text-ink-3" />
                 <div className="text-[12px] leading-relaxed">
                   <div className="font-semibold text-ink">{t("Вернуть вещи можно по подписке")}</div>
-                  <div className="text-ink-3">{t("{0} ⭐ в месяц в Telegram-боте BlockPilot, отмена в любой момент. Смотреть бэкапы — бесплатно.", ROLLBACK_STARS)}</div>
+                  <div className="text-ink-3">{t("{0} ⭐ в месяц в Telegram-боте BlockPilot, плюс +{1} сервера к лимиту, пока подписка оплачена. Отмена в любой момент. Смотреть бэкапы — бесплатно.", ROLLBACK_STARS, SUBSCRIPTION_SERVERS)}</div>
                 </div>
               </div>
               <div className="flex gap-2">

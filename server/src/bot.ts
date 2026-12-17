@@ -122,6 +122,12 @@ export class Bot {
     return this.svc.cfg.donations.length > 0
   }
 
+  /** "player rollback + 2 servers" — what the subscription gives, for buttons and texts. */
+  private subName(lang: Lang): string {
+    const n = this.svc.cfg.subscriptionServers
+    return n ? L(lang, `Откат игрока + ${n} сервера`, `Player rollback + ${n} servers`) : L(lang, 'Откат игрока', 'Player rollback')
+  }
+
   private get rollbackOn(): boolean {
     return this.svc.cfg.rollbackStars > 0
   }
@@ -135,9 +141,10 @@ export class Bot {
     const installs = this.svc.installsOf(tgId)
     const ref = this.svc.referralServersOf(tgId)
     const don = this.svc.donorServersOf(tgId)
-    const limit = this.svc.cfg.freeServers + u.extra_servers + ref + don
+    const sub = this.svc.subscriptionServersOf(u)
+    const limit = this.svc.cfg.freeServers + u.extra_servers + ref + don + sub
     const refPart = ref ? L(lang, ` + за друзей ${ref}`, ` + referrals ${ref}`) : ''
-    const donPart = don ? L(lang, ` + за поддержку ${don}`, ` + supporter gift ${don}`) : ''
+    const donPart = (don ? L(lang, ` + за поддержку ${don}`, ` + supporter gift ${don}`) : '') + (sub ? L(lang, ` + по подписке ${sub}`, ` + subscription ${sub}`) : '')
     const rank = rankOf(this.svc.donatedStars(tgId))
     return (
       L(
@@ -160,7 +167,7 @@ export class Bot {
 
   private buyKeyboard(lang: Lang) {
     const rows = [[{ text: L(lang, '⭐ Увеличить лимит', '⭐ Increase limit'), callback_data: 'menu:buy' }]]
-    if (this.rollbackOn) rows.push([{ text: L(lang, `⏪ Откат игрока — ${this.svc.cfg.rollbackStars} ⭐/мес`, `⏪ Player rollback — ${this.svc.cfg.rollbackStars} ⭐/mo`), callback_data: 'menu:rollback' }])
+    if (this.rollbackOn) rows.push([{ text: `⏪ ${this.subName(lang)} — ${this.svc.cfg.rollbackStars} ⭐/${L(lang, 'мес', 'mo')}`, callback_data: 'menu:rollback' }])
     if (this.referralOn) rows.push([{ text: L(lang, '👥 Пригласить друзей', '👥 Invite friends'), callback_data: 'menu:invite' }])
     if (this.donationsOn) rows.push([{ text: L(lang, '💚 Поддержать проект', '💚 Support the project'), callback_data: 'menu:donate' }])
     return { inline_keyboard: rows }
@@ -241,8 +248,8 @@ export class Bot {
   private termsText(lang: Lang): string {
     return L(
       lang,
-      `<b>Условия покупки</b>\n\n• Покупка увеличивает лимит серверов в BlockPilot для всех установок, привязанных к этому Telegram-аккаунту.\n• Это цифровая услуга, оплата только в Telegram Stars.\n• Подписка «Откат игрока» (/rollback) открывает в BlockPilot возврат вещей игрока из бэкапа для всех установок, привязанных к этому Telegram-аккаунту. Она продлевается сама каждые 30 дней, пока вы её не отмените (в боте или в настройках Telegram); оплаченный срок после отмены сохраняется. Просмотр бэкапов и всё остальное остаются бесплатными.\n• Слоты действуют бессрочно, пока работает сервис. Администратор может заблокировать аккаунт за нарушения (мошенничество, злоупотребление возвратами).\n• Пожертвования (/donate) добровольны: основные функции BlockPilot бесплатны и от них не зависят. Звание, подарочные слоты и место на стене спонсоров — благодарность, а не товар; при возврате пожертвования они пересчитываются.\n• Вопросы по оплате и возвратам: /paysupport. Возврат возможен по обоснованному запросу.\n• BlockPilot — неофициальное приложение, не связанное с Mojang и Microsoft.`,
-      `<b>Terms of purchase</b>\n\n• A purchase increases the BlockPilot server limit for every install linked to this Telegram account.\n• This is a digital service paid only in Telegram Stars.\n• The “Player rollback” subscription (/rollback) unlocks returning a player's items from a backup in BlockPilot for every install linked to this Telegram account. It renews every 30 days until you cancel it (in the bot or in Telegram settings); the paid period stays after cancelling. Viewing backups and everything else stay free.\n• Slots do not expire while the service runs. The administrator may ban accounts for abuse (fraud, refund abuse).\n• Donations (/donate) are voluntary: the core of BlockPilot is free and does not depend on them. The rank, gift slots and the supporters wall are a thank-you, not a product; they are recalculated if a donation is refunded.\n• Payment questions and refunds: /paysupport. Refunds are possible on a reasonable request.\n• BlockPilot is an unofficial app, not affiliated with Mojang or Microsoft.`
+      `<b>Условия покупки</b>\n\n• Покупка увеличивает лимит серверов в BlockPilot для всех установок, привязанных к этому Telegram-аккаунту.\n• Это цифровая услуга, оплата только в Telegram Stars.\n• Подписка (/rollback) открывает в BlockPilot возврат вещей игрока из бэкапа и, пока она оплачена, добавляет к лимиту серверов слоты, указанные в /rollback, для всех установок, привязанных к этому Telegram-аккаунту. Когда оплаченный срок кончается, эти слоты пропадают: уже созданные серверы остаются, новые сверх лимита создать нельзя. Она продлевается сама каждые 30 дней, пока вы её не отмените (в боте или в настройках Telegram); оплаченный срок после отмены сохраняется. Просмотр бэкапов и всё остальное остаются бесплатными.\n• Слоты действуют бессрочно, пока работает сервис. Администратор может заблокировать аккаунт за нарушения (мошенничество, злоупотребление возвратами).\n• Пожертвования (/donate) добровольны: основные функции BlockPilot бесплатны и от них не зависят. Звание, подарочные слоты и место на стене спонсоров — благодарность, а не товар; при возврате пожертвования они пересчитываются.\n• Вопросы по оплате и возвратам: /paysupport. Возврат возможен по обоснованному запросу.\n• BlockPilot — неофициальное приложение, не связанное с Mojang и Microsoft.`,
+      `<b>Terms of purchase</b>\n\n• A purchase increases the BlockPilot server limit for every install linked to this Telegram account.\n• This is a digital service paid only in Telegram Stars.\n• The subscription (/rollback) unlocks returning a player's items from a backup in BlockPilot and, while it is paid, adds the server slots shown in /rollback to the limit, for every install linked to this Telegram account. When the paid period ends these slots go away: servers already created stay, new ones above the limit cannot be created. It renews every 30 days until you cancel it (in the bot or in Telegram settings); the paid period stays after cancelling. Viewing backups and everything else stay free.\n• Slots do not expire while the service runs. The administrator may ban accounts for abuse (fraud, refund abuse).\n• Donations (/donate) are voluntary: the core of BlockPilot is free and does not depend on them. The rank, gift slots and the supporters wall are a thank-you, not a product; they are recalculated if a donation is refunded.\n• Payment questions and refunds: /paysupport. Refunds are possible on a reasonable request.\n• BlockPilot is an unofficial app, not affiliated with Mojang or Microsoft.`
     )
   }
 
@@ -548,10 +555,13 @@ export class Bot {
     if (!this.rollbackOn) return this.help(from, chatId)
     if (tgu.banned) return void (await this.tg.send(chatId, L(lang, '⛔ Аккаунт заблокирован.', '⛔ This account is banned.')))
     const price = this.svc.cfg.rollbackStars
+    const slots = this.svc.cfg.subscriptionServers
     const about = L(
       lang,
-      `⏪ <b>Откат игрока</b> — ${price} ⭐ в месяц\n\nДруг умер в лаве с незеритом или его обокрали? BlockPilot достаёт из бэкапа инвентарь, эндер-сундук, опыт и место этого игрока и возвращает только ему. Мир у остальных не откатывается.\n\nПосмотреть, что было у игрока в бэкапе, можно бесплатно. Подписка нужна, чтобы вернуть вещи.`,
-      `⏪ <b>Player rollback</b> — ${price} ⭐ a month\n\nA friend died in lava with netherite or got robbed? BlockPilot takes that player's inventory, ender chest, XP and position from a backup and returns them to that player only. Nobody else's world is rolled back.\n\nSeeing what the player had in a backup is free. The subscription is needed to return the items.`
+      `⏪ <b>${this.subName(lang)}</b> — ${price} ⭐ в месяц\n\nДруг умер в лаве с незеритом или его обокрали? BlockPilot достаёт из бэкапа инвентарь, эндер-сундук, опыт и место этого игрока и возвращает только ему. Мир у остальных не откатывается.\n\nПосмотреть, что было у игрока в бэкапе, можно бесплатно. Подписка нужна, чтобы вернуть вещи.` +
+        (slots ? `\n\n🖥 Плюс <b>+${slots}</b> к лимиту серверов, пока подписка оплачена.` : ''),
+      `⏪ <b>${this.subName(lang)}</b> — ${price} ⭐ a month\n\nA friend died in lava with netherite or got robbed? BlockPilot takes that player's inventory, ender chest, XP and position from a backup and returns them to that player only. Nobody else's world is rolled back.\n\nSeeing what the player had in a backup is free. The subscription is needed to return the items.` +
+        (slots ? `\n\n🖥 Plus <b>+${slots}</b> to your server limit while the subscription is paid.` : '')
     )
     const active = !!tgu.rollback_until && tgu.rollback_until > Date.now()
     if (active) {
@@ -567,8 +577,11 @@ export class Bot {
       ? ''
       : L(lang, '\n\n⚠️ К этому Telegram ещё не привязан BlockPilot. Подписка заработает после привязки (Настройки → Аккаунт).', '\n\n⚠️ No BlockPilot is linked to this Telegram yet. The subscription works once you link one (Settings → Account).')
     const url = await this.tg.call<string>('createInvoiceLink', {
-      title: L(lang, 'BlockPilot: откат игрока', 'BlockPilot: player rollback'),
-      description: L(lang, 'Возврат вещей, опыта и места игрока из бэкапа. Продлевается каждые 30 дней, отмена в любой момент.', "Returns a player's items, XP and position from a backup. Renews every 30 days, cancel any time."),
+      title: `BlockPilot: ${this.subName(lang).toLowerCase()}`,
+      description:
+        L(lang, 'Возврат вещей, опыта и места игрока из бэкапа', "Returns a player's items, XP and position from a backup") +
+        (slots ? L(lang, ` и +${slots} к лимиту серверов`, ` and +${slots} to the server limit`) : '') +
+        L(lang, '. Продлевается каждые 30 дней, отмена в любой момент.', '. Renews every 30 days, cancel any time.'),
       payload: `rollback:${tgu.id}:${randomBytes(6).toString('hex')}`,
       currency: 'XTR',
       prices: [{ label: L(lang, '30 дней', '30 days'), amount: price }],
@@ -607,11 +620,11 @@ export class Bot {
     await this.tg.send(
       chatId,
       renewal
-        ? L(lang, `⏪ Подписка на откат игрока продлена до ${day(expiresAt)}.`, `⏪ Player rollback renewed until ${day(expiresAt)}.`)
+        ? L(lang, `⏪ Подписка «${this.subName(lang)}» продлена до ${day(expiresAt)}.`, `⏪ “${this.subName(lang)}” renewed until ${day(expiresAt)}.`)
         : L(
             lang,
-            `🎉 Подписка оформлена! Откат игрока работает до ${day(expiresAt)} и продлится сам.\n\nВ BlockPilot откройте игрока → «Откат». Если кнопка ещё заблокирована, нажмите «Обновить» в Настройки → Аккаунт.`,
-            `🎉 Subscribed! Player rollback works until ${day(expiresAt)} and renews automatically.\n\nIn BlockPilot open a player → “Rollback”. If it is still locked, press “Refresh” in Settings → Account.`
+            `🎉 Подписка оформлена! Откат игрока работает до ${day(expiresAt)} и продлится сам.\n\n` + this.limitText(from.id, lang) + `\n\nВ BlockPilot откройте игрока → «Откат из бэкапа». Если там ещё замок, нажмите «Я оформил» или «Обновить» в Настройки → Аккаунт.`,
+            `🎉 Subscribed! Player rollback works until ${day(expiresAt)} and renews automatically.\n\n` + this.limitText(from.id, lang) + `\n\nIn BlockPilot open a player → “Rollback from a backup”. If it is still locked, press “I subscribed” or “Refresh” in Settings → Account.`
           )
     )
     await this.notifyAdmins(`⏪ ${renewal ? 'Продление' : 'Подписка'} ${p.total_amount} ⭐ от ${esc(from.username ? '@' + from.username : String(from.id))} до ${day(expiresAt)}`)

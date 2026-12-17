@@ -1,4 +1,5 @@
-import { Send, Star } from 'lucide-react'
+import { History, Send, Star } from 'lucide-react'
+import { ROLLBACK_STARS, SUBSCRIPTION_SERVERS } from '@shared/types'
 import { api } from '../api'
 import { run, useApp } from '../store'
 import { Button, Modal } from '../components/ui'
@@ -14,6 +15,9 @@ export function LimitDialog() {
         <p>
           {t("Бесплатно доступно")} {cloud?.free ?? 2} {t("сервера. Больше слотов можно получить за ⭐ Telegram Stars в нашем боте — они действуют для всех ваших установок, привязанных к Telegram.")}
         </p>
+        <p className="rounded-lg border border-line bg-elevated px-3 py-2">
+          {t("Или подписка за {0} ⭐ в месяц: +{1} сервера к лимиту, пока она оплачена, и откат вещей игрока из бэкапа.", ROLLBACK_STARS, SUBSCRIPTION_SERVERS)}
+        </p>
         {!cloud?.telegram && <p className="text-ink-3">{t("Сначала привяжите Telegram, чтобы покупка применилась к этой установке.")}</p>}
         <div className="flex gap-2 pt-1">
           {!cloud?.telegram && (
@@ -23,6 +27,9 @@ export function LimitDialog() {
           )}
           <Button variant="primary" icon={<Star className="size-4" />} onClick={() => void run(() => api.cloud.openBot())}>
             {t("Купить слоты в боте")}
+          </Button>
+          <Button icon={<History className="size-4" />} onClick={() => void run(() => api.cloud.openRollback())}>
+            {t("Подписка")}
           </Button>
         </div>
         <p className="text-[11.5px] text-ink-3">{t("После оплаты нажмите «Обновить» в Настройки → Аккаунт или подождите пару минут.")}</p>

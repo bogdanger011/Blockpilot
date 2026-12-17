@@ -37,7 +37,12 @@ export class Service {
   // ---------------- entitlements
 
   limitFor(install: InstallRow, tg?: TgUserRow): number {
-    return this.cfg.freeServers + install.bonus_servers + (tg?.extra_servers ?? 0) + (tg ? this.referralServersOf(tg.id) + this.donorServersOf(tg.id) : 0)
+    return this.cfg.freeServers + install.bonus_servers + (tg?.extra_servers ?? 0) + (tg ? this.referralServersOf(tg.id) + this.donorServersOf(tg.id) + this.subscriptionServersOf(tg) : 0)
+  }
+
+  /** Slots that come with the paid subscription, only while it is paid (a banned account gets none). */
+  subscriptionServersOf(tg: { rollback_until: number | null; banned: number }, now = Date.now()): number {
+    return !tg.banned && tg.rollback_until && tg.rollback_until > now ? this.cfg.subscriptionServers : 0
   }
 
   // ---------------- voluntary donations (stored as payments with pack_id 'donate' and 0 slots)
@@ -327,7 +332,7 @@ export class Service {
     const rows = this.db.sql
       .prepare(
         `SELECT i.id, i.created_at, i.last_seen, i.app_version, i.os, i.arch, i.locale, i.servers_count, i.bonus_servers, i.banned, i.ban_reason, i.checkins,
-                t.id AS tg_id, t.username AS tg_username, t.first_name AS tg_first_name, t.extra_servers AS tg_extra, t.banned AS tg_banned, t.ban_reason AS tg_ban_reason
+                t.id AS tg_id, t.username AS tg_username, t.first_name AS tg_first_name, t.extra_servers AS tg_extra, t.banned AS tg_banned, t.ban_reason AS tg_ban_reason, t.rollback_until AS tg_rollback_until
          FROM installs i LEFT JOIN tg_users t ON t.id = i.tg_user_id ${w}
          ORDER BY i.last_seen DESC LIMIT ? OFFSET ?`
       )
@@ -337,7 +342,8 @@ export class Service {
       r.tg_ref_servers = r.tg_id ? this.referralServersOf(Number(r.tg_id)) : 0
       r.tg_donated = r.tg_id ? this.donatedStars(Number(r.tg_id)) : 0
       r.tg_donor_servers = r.tg_id ? this.donorServersOf(Number(r.tg_id)) : 0
-      r.max_servers = this.cfg.freeServers + Number(r.bonus_servers) + Number(r.tg_extra ?? 0) + Number(r.tg_ref_servers) + Number(r.tg_donor_servers)
+      r.tg_sub_servers = r.tg_id ? this.subscriptionServersOf({ rollback_until: (r.tg_rollback_until as number | null) ?? null, banned: Number(r.tg_banned ?? 0) }) : 0
+      r.max_servers = this.cfg.freeServers + Number(r.bonus_servers) + Number(r.tg_extra ?? 0) + Number(r.tg_ref_servers) + Number(r.tg_donor_servers) + Number(r.tg_sub_servers)
     }
     return { total, rows }
   }

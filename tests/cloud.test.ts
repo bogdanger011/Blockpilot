@@ -359,13 +359,15 @@ describe('BlockPilot Cloud', () => {
   it('player rollback: a 200-star monthly subscription in the signed token; renewal, cancel, refund', async () => {
     const from = { id: 555, username: 'player', language_code: 'ru' }
     const toUser = () => [...calls].reverse().find((c) => c.method === 'sendMessage' && c.params.chat_id === 555)!.params
-    expect((await client.sync(1)).rollbackUntil).toBeUndefined()
+    const before = await client.sync(1)
+    expect(before.rollbackUntil).toBeUndefined()
+    const baseLimit = before.maxServers!
     await cloud.bot.handle(msg('/rollback') as any)
     const link = lastCall('createInvoiceLink')!.params
     expect(link).toMatchObject({ currency: 'XTR', prices: [{ amount: 200 }], subscription_period: 2592000 })
     expect(link.payload).toMatch(/^rollback:555:/)
     const offer = lastCall('sendMessage')!.params
-    expect(offer.text).toMatch(/Откат игрока[\s\S]*200 ⭐ в месяц[\s\S]*бесплатно/)
+    expect(offer.text).toMatch(/Откат игрока \+ 2 сервера[\s\S]*200 ⭐ в месяц[\s\S]*бесплатно[\s\S]*\+2<\/b> к лимиту/)
     expect(offer.reply_markup.inline_keyboard[0][0]).toMatchObject({ text: 'Оформить за 200 ⭐', url: 'https://t.me/$invoice-test' })
 
     await cloud.bot.handle({ update_id: 30, pre_checkout_query: { id: 'pr1', from, currency: 'XTR', total_amount: 50, invoice_payload: link.payload } } as any)
@@ -382,8 +384,10 @@ describe('BlockPilot Cloud', () => {
     })
     await cloud.bot.handle(pay('sub-1', sec + 2592000, true, 33) as any)
     await cloud.bot.handle(pay('sub-1', sec + 2592000, true, 33) as any) // duplicate delivery
-    expect(toUser().text).toMatch(/Подписка оформлена/)
-    expect((await client.sync(1)).rollbackUntil).toBe((sec + 2592000) * 1000)
+    expect(toUser().text).toMatch(/Подписка оформлена[\s\S]*по подписке 2/)
+    const subbed = await client.sync(1)
+    expect(subbed.rollbackUntil).toBe((sec + 2592000) * 1000)
+    expect(subbed.maxServers).toBe(baseLimit + 2) // +2 server slots while subscribed
 
     // a tampered token cannot add a subscription
     const file = join(tmp, 'identity.json')
@@ -415,7 +419,9 @@ describe('BlockPilot Cloud', () => {
     await cloud.bot.refund('sub-2', 'test')
     expect((await client.sync(1)).rollbackUntil).toBe((sec + 2592000) * 1000)
     await cloud.bot.refund('sub-1', 'test')
-    expect((await client.sync(1)).rollbackUntil).toBeUndefined()
+    const after = await client.sync(1)
+    expect(after.rollbackUntil).toBeUndefined()
+    expect(after.maxServers).toBe(baseLimit) // the slots go away with the subscription
   })
 
   it('bot long-polling picks up updates', async () => {

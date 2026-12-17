@@ -31,6 +31,8 @@ export interface Config {
   referralServers: number
   /** Monthly Telegram Stars subscription price for the player rollback (0 = not sold). */
   rollbackStars: number
+  /** Extra server slots while the subscription is paid (0 = none). */
+  subscriptionServers: number
   adminPassword: string
   sessionSecret: Buffer
   botToken: string
@@ -84,6 +86,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     referralInvites: Math.max(0, Math.floor(Number(env.REFERRAL_INVITES ?? 2)) || 0),
     referralServers: Math.max(0, Math.floor(Number(env.REFERRAL_SERVERS ?? 1)) || 0),
     rollbackStars: Math.max(0, Math.min(10_000, Math.floor(Number(env.ROLLBACK_STARS ?? 200)) || 0)),
+    subscriptionServers: Math.max(0, Math.min(100, Math.floor(Number(env.SUBSCRIPTION_SERVERS ?? 2)) || 0)),
     packs,
     donations,
     donationRewards,

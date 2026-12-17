@@ -2333,10 +2333,12 @@ export const EN: Record<string, string> = {
   "Вернуть {0}": "Return {0}",
   "подписка до {0}": "subscribed until {0}",
   "Вернуть вещи можно по подписке": "Returning items needs the subscription",
-  "{0} ⭐ в месяц в Telegram-боте BlockPilot, отмена в любой момент. Смотреть бэкапы — бесплатно.": "{0} ⭐ a month in the BlockPilot Telegram bot, cancel any time. Viewing backups is free.",
   "Оформить в Telegram": "Subscribe in Telegram",
   "Подписка пока не найдена": "No subscription found yet",
   "Сначала привяжите Telegram: Настройки → Аккаунт": "Link Telegram first: Settings → Account",
   "Я оформил": "I subscribed",
   "Последний откат: {0}": "Last rollback: {0}",
+  "{0} ⭐ в месяц в Telegram-боте BlockPilot, плюс +{1} сервера к лимиту, пока подписка оплачена. Отмена в любой момент. Смотреть бэкапы — бесплатно.": "{0} ⭐ a month in the BlockPilot Telegram bot, plus +{1} servers to your limit while it is paid. Cancel any time. Viewing backups is free.",
+  "Или подписка за {0} ⭐ в месяц: +{1} сервера к лимиту, пока она оплачена, и откат вещей игрока из бэкапа.": "Or a subscription for {0} ⭐ a month: +{1} servers to your limit while it is paid, and returning a player's items from a backup.",
+  "Подписка": "Subscription",
 }
