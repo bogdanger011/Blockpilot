@@ -315,6 +315,7 @@ export const SCHEMAS: Schemas = {
     forceStop: [ID],
     restart: [ID],
     dismissDiagnosis: [ID],
+    resetBrokenConfigs: [ID],
     acceptEula: [ID],
     sendCommand: [ID, COMMAND],
     getLogs: [ID],
@@ -394,6 +395,8 @@ export const SCHEMAS: Schemas = {
     setGamerule: [ID, str({ min: 1, max: 64, pattern: /^\w+$/ }), str({ max: 32, pattern: /^[\w.-]*$/ })]
   },
   mods: {
+    securityScan: [ID],
+    trustJar: [ID, str({ min: 40, max: 40, pattern: /^[a-f0-9]{40}$/ }), bool],
     list: [ID],
     setEnabled: [ID, FOLDER, FILE_NAME, bool],
     remove: [ID, FOLDER, FILE_NAME],
@@ -501,7 +504,8 @@ export const SCHEMAS: Schemas = {
     check: [ID],
     apply: [ID, arr(UPDATE_KEY, 500), TASK],
     rollback: [ID, str({ min: 1, max: 100, pattern: /^[\w-]+$/ }), TASK],
-    setPinned: [ID, UPDATE_KEY, bool]
+    setPinned: [ID, UPDATE_KEY, bool],
+    clearRecovery: [ID]
   },
   world: {
     localWorlds: [],

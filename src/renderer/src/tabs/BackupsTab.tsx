@@ -66,7 +66,7 @@ export function BackupsTab({ serverId }: { serverId: string }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4">
-      <div className="flex items-center gap-3 rounded-xl border border-line-soft bg-[#171a20] px-4 py-2.5">
+      <div className="flex items-center gap-3 rounded-xl border border-line-soft bg-card px-4 py-2.5">
         <ArrowLeftRight className="size-4 text-brand" />
         <div className="flex-1 text-[12.5px]">
           <span className="font-semibold">{t("Перенос мира")}</span>
@@ -189,7 +189,7 @@ export function BackupsTab({ serverId }: { serverId: string }) {
                 {t("Создать ручной бэкап")}
               </Button>
             </div>
-            <div className="mt-auto flex items-start gap-2 rounded-lg border border-line-soft bg-[#171a20] p-2.5 text-[11.5px] text-ink-3">
+            <div className="mt-auto flex items-start gap-2 rounded-lg border border-line-soft bg-card p-2.5 text-[11.5px] text-ink-3">
               <Info className="mt-0.5 size-3.5 shrink-0" />
               <span>
                 {t("При работающем сервере бэкап «горячий»:")} <span className="font-mono text-ink-2">{t("save-off → save-all flush → архив → save-on")}</span>{t(". Авто- и ручные бэкапы лежат в разных папках (")}
@@ -211,7 +211,7 @@ export function BackupsTab({ serverId }: { serverId: string }) {
         </div>
       )}
       {status?.lastError && !status.running && (
-        <div className="rounded-xl border border-danger/25 bg-danger/8 px-4 py-2 text-[12px] text-[#fca5a5]">{t("Последняя ошибка бэкапа:")} {status.lastError}</div>
+        <div className="rounded-xl border border-danger/25 bg-danger/8 px-4 py-2 text-[12px] text-danger-ink">{t("Последняя ошибка бэкапа:")} {status.lastError}</div>
       )}
 
       <Card
@@ -241,7 +241,7 @@ export function BackupsTab({ serverId }: { serverId: string }) {
         ) : (
           <div className="h-full overflow-auto">
             <table className="w-full border-separate border-spacing-0 text-left text-[12.5px]">
-              <thead className="sticky top-0 z-10 bg-[#1e2128] text-[11px] tracking-wide text-ink-3 uppercase">
+              <thead className="sticky top-0 z-10 bg-raised text-[11px] tracking-wide text-ink-3 uppercase">
                 <tr>
                   {[t("Тип"), t("Дата и время"), t("Комментарий"), t("Содержимое"), t("Размер"), ''].map((h, i) => (
                     <th key={i} className="border-b border-line px-3 py-2 font-semibold first:pl-4">
@@ -252,7 +252,7 @@ export function BackupsTab({ serverId }: { serverId: string }) {
               </thead>
               <tbody>
                 {list.map((b) => (
-                  <tr key={b.id} className="hover:bg-white/[0.03]">
+                  <tr key={b.id} className="hover:bg-fg/[0.03]">
                     <td className="border-b border-line-soft px-3 py-2 pl-4">{b.type === 'auto' ? <Badge tone="blue">Auto</Badge> : <Badge tone="violet">Manual</Badge>}</td>
                     <td className="border-b border-line-soft px-3 py-2">
                       <div className="flex items-center gap-1.5 tabular-nums">
@@ -279,7 +279,7 @@ export function BackupsTab({ serverId }: { serverId: string }) {
                         </IconButton>
                         <IconButton
                           title={t("Удалить")}
-                          className="size-7 hover:text-[#fca5a5]"
+                          className="size-7 hover:text-danger-ink"
                           onClick={async () => {
                             const r = await confirm({ title: t("Удалить бэкап?"), message: t("{0} ({1}) будет удалён навсегда.", b.fileName, formatBytes(b.size)), danger: true, confirmLabel: t("Удалить") })
                             if (r.ok) {

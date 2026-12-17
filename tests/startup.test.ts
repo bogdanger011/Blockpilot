@@ -1,0 +1,136 @@
+// Why a server does not start, found before or right after the attempt: damaged mod configs, a vanished
+// Java (the launcher's own runtime), a busy port, the mod that failed while initialising.
+import { afterAll, describe, expect, it, vi } from 'vitest'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+vi.mock('../src/main/core/JavaInstaller', async (orig) => {
+  const real = await orig<typeof import('../src/main/core/JavaInstaller')>()
+  return {
+    ...real,
+    javaRequirement: async () => 21,
+    ensureJava: async (major: number) => ({ path: join(tmpdir(), 'bp-fake-java', 'bin', 'java.exe'), version: `${major}.0.5`, major, vendor: 'Temurin · BlockPilot', managed: true })
+  }
+})
+
+import { configProblem, findBrokenConfigs, setAsideConfigs } from '../src/main/core/ConfigCheck'
+import { diagnoseLog } from '../src/main/core/ModDoctor'
+import { isLauncherRuntime, pickJava } from '../src/shared/minecraft'
+import { CraftCore } from '../src/main/CraftCore'
+import type { JavaInstall } from '../src/shared/types'
+
+const roots: string[] = []
+const servers: Server[] = []
+afterAll(() => {
+  servers.forEach((s) => s.close())
+  roots.forEach((r) => rmSync(r, { recursive: true, force: true }))
+})
+const tmp = () => {
+  const d = mkdtempSync(join(tmpdir(), 'bp-startup-'))
+  roots.push(d)
+  return d
+}
+const put = (root: string, rel: string, data: string | Buffer) => {
+  mkdirSync(join(root, rel, '..'), { recursive: true })
+  writeFileSync(join(root, rel), data)
+}
+
+describe('damaged mod configs', () => {
+  it('recognises empty, null, cut-off and zero-filled files — and leaves valid ones alone', () => {
+    expect(configProblem('villages.json', Buffer.from('null'))).toBe('null')
+    expect(configProblem('a.json', Buffer.from('  \n'))).toBe('empty')
+    expect(configProblem('a.json', Buffer.from('{"entries": [1, 2'))).toBe('invalid')
+    expect(configProblem('a.toml', Buffer.alloc(64))).toBe('zero-bytes')
+    // comments and trailing commas are common in mod .json files
+    expect(configProblem('a.json', Buffer.from('{\n  // comment\n  "a": "http://x//y", /* b */\n  "list": [1, 2,],\n}'))).toBeNull()
+    expect(configProblem('a.toml', Buffer.from('[general]\nenabled = true\n'))).toBeNull()
+    expect(configProblem('a.toml', Buffer.from(''))).toBeNull()
+  })
+
+  it('finds them in config/ and defaultconfigs/ and sets them aside by renaming', async () => {
+    const dir = tmp()
+    put(dir, 'config/archers/villages.json', 'null')
+    put(dir, 'config/archers/tweaks.json', '{"enable_infinity_for_crossbows": true}')
+    put(dir, 'defaultconfigs/x-server.toml', Buffer.alloc(16))
+    put(dir, 'world/level.json', 'null') // not a config folder
+    const broken = await findBrokenConfigs(dir)
+    expect(broken.map((b) => b.file).sort()).toEqual(['config/archers/villages.json', 'defaultconfigs/x-server.toml'])
+    const renamed = await setAsideConfigs(dir, [...broken.map((b) => b.file), '../outside.json', 'world/level.json'])
+    expect(renamed).toHaveLength(2)
+    expect(existsSync(join(dir, 'config/archers/villages.json'))).toBe(false)
+    expect(readdirSync(join(dir, 'config/archers')).some((f) => f.startsWith('villages.json.broken-'))).toBe(true)
+    expect(existsSync(join(dir, 'world/level.json'))).toBe(true)
+    expect(await findBrokenConfigs(dir)).toEqual([])
+  })
+})
+
+describe('crash explanations', () => {
+  it('names the mod that failed while initialising (the real DuoSoul crash)', () => {
+    const log = [
+      '[16:37:45] [main/ERROR]: Failed to start the minecraft server',
+      "java.lang.RuntimeException: Could not execute entrypoint stage 'main' due to errors, provided by 'archers' at 'net.archers.fabric.FabricMod'!",
+      'Caused by: java.lang.NullPointerException: Cannot read field "entries" because "config" is null'
+    ].join('\n')
+    const d = diagnoseLog(log)
+    expect(d?.hint).toBe('unknown')
+    expect(d?.suspects).toEqual(['archers'])
+    expect(diagnoseLog('Failed to create mod instance. ModID: create, class com.simibubi.create.Create')?.suspects).toEqual(['create'])
+  })
+})
+
+describe('choosing Java', () => {
+  const j = (path: string, major: number, managed = false): JavaInstall => ({ path, major, version: `${major}`, managed })
+  const launcher = 'C:\\Users\\U\\AppData\\Roaming\\.minecraft\\runtime\\java-runtime-epsilon\\windows\\java-runtime-epsilon\\bin\\java.exe'
+  it('recognises the Minecraft launcher runtimes', () => {
+    expect(isLauncherRuntime(launcher)).toBe(true)
+    expect(isLauncherRuntime('C:\\Program Files\\Java\\jdk-21.0.7\\bin\\java.exe')).toBe(false)
+    expect(isLauncherRuntime('/home/u/.minecraft/runtime/java-runtime-delta/linux/java-runtime-delta/bin/java')).toBe(true)
+  })
+  it("prefers BlockPilot's own and system Java over the launcher's", () => {
+    const system = j('C:\\Program Files\\Java\\jdk-21.0.7\\bin\\java.exe', 21)
+    const own = j('C:\\BP\\runtimes\\temurin-21\\bin\\java.exe', 21, true)
+    expect(pickJava([j(launcher, 21), system], 21)).toBe(system)
+    expect(pickJava([j(launcher, 21), system, own], 21)).toBe(own)
+    // a stable newer Java beats the launcher's exact one; the launcher's is still better than nothing
+    const newer = j('C:\\Program Files\\Java\\jdk-25\\bin\\java.exe', 25)
+    expect(pickJava([j(launcher, 21), newer], 21)).toBe(newer)
+    expect(pickJava([j(launcher, 21)], 21)?.path).toBe(launcher)
+  })
+})
+
+async function setupServer(props: string, javaPath: string) {
+  const base = tmp()
+  const dir = join(base, 'servers', 'Main')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'server.jar'), 'JAR')
+  writeFileSync(join(dir, 'eula.txt'), 'eula=true')
+  writeFileSync(join(dir, 'server.properties'), props)
+  const core = new CraftCore({ dataDir: join(base, 'data'), serversDir: join(base, 'servers'), emit: () => undefined })
+  const s = await core.addServer({ name: 'Main', directory: dir, jarFile: 'server.jar', javaPath, memoryMaxGB: 2, type: 'vanilla', version: '1.21.4', autoRcon: false })
+  return { core, id: s.config.id }
+}
+
+describe('before the server process starts', () => {
+  it('a busy game port is reported at once, with the program holding it on Windows', async () => {
+    const holder = createServer()
+    servers.push(holder)
+    const port = await new Promise<number>((r) => holder.listen(0, '0.0.0.0', () => r((holder.address() as { port: number }).port)))
+    const { core, id } = await setupServer(`server-port=${port}\n`, process.execPath)
+    const err = await core.startServer(id).catch((e: Error) => e)
+    expect(String(err)).toMatch(/PORT_BUSY/)
+    if (process.platform === 'win32') expect(String(err)).toMatch(/node(\.exe)? \(PID \d+\)/)
+    expect(core.server(id).isRunning()).toBe(false)
+  })
+
+  it("a vanished Java (the launcher's runtime) is replaced by a matching one, and remembered", async () => {
+    const gone = join(tmpdir(), 'no-such-launcher', '.minecraft', 'runtime', 'java-runtime-epsilon', 'bin', 'java.exe')
+    const { core, id } = await setupServer('server-port=0\n', gone)
+    await core.startServer(id).catch(() => undefined)
+    const s = core.server(id)
+    expect(s.config.javaPath).toBe(join(tmpdir(), 'bp-fake-java', 'bin', 'java.exe'))
+    expect(s.getLogs().map((l) => l.text).join('\n')).toMatch(/больше нет[\s\S]*выбрана Java 21/)
+    await s.waitForExit()
+  })
+})

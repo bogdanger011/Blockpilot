@@ -8,6 +8,7 @@ import { StatusDot, statusMeta } from './Status'
 import { Button, ProgressBar } from './ui'
 import { api } from '../api'
 import { t } from '@shared/i18n'
+import { useAppearance } from '../appearance'
 import { ROLE_LABEL } from '../dialogs/UsersDialog'
 import { HEALTH } from '../dialogs/WatchdogSection'
 import { checkForUpdates, downloadUpdateManually, installUpdate } from '../updates'
@@ -100,9 +101,52 @@ export function Sidebar() {
   // several people on one panel: only owners open the app settings; others get their own account
   const openSettings = () => openDialog(me?.multiUser && me.role !== 'owner' ? { kind: 'users' } : { kind: 'app-settings' })
   const canCreate = !me?.multiUser || me.permissions.includes('server.create')
+  const mode = useAppearance((s) => s.a.sidebar)
+  const edge = mode === 'right' ? 'border-l' : 'border-r'
+
+  if (mode === 'icons')
+    return (
+      <aside className={clsx('flex w-[68px] shrink-0 flex-col items-center border-line-soft bg-sidebar py-3', edge)}>
+        <button className="rounded-xl p-1.5 transition-colors hover:bg-elevated" onClick={openSettings} title={t("Настройки приложения")}>
+          <LogoMark size={34} />
+        </button>
+        <nav className="mt-3 flex min-h-0 w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto px-2 pb-2">
+          {servers.map((s) => {
+            const active = s.config.id === selectedId
+            const st = s.state.status
+            const meta = statusMeta(st, s.state.sleeping)
+            return (
+              <button
+                key={s.config.id}
+                onClick={() => select(s.config.id)}
+                title={`${s.config.name} — ${meta.label}${st === 'online' ? ` (${s.state.playersOnline}/${s.state.maxPlayers})` : ''}`}
+                className={clsx('relative rounded-xl p-1.5 transition-colors', active ? 'bg-elevated' : 'hover:bg-fg/[0.035]')}
+              >
+                {active && <span className="absolute top-2 bottom-2 left-0 w-[3px] rounded-r bg-brand" />}
+                <ServerIcon preset={s.config.icon} dataUrl={s.iconDataUrl} size={34} className={clsx(st !== 'online' && st !== 'starting' && 'opacity-60 grayscale-[45%]')} />
+                {st === 'starting' && <span className="absolute inset-0.5 animate-spin rounded-[10px] border-2 border-warn/80 border-t-transparent" />}
+                <span className="absolute right-1 bottom-1">
+                  <StatusDot status={st} sleeping={s.state.sleeping} />
+                </span>
+              </button>
+            )
+          })}
+        </nav>
+        <div className="flex flex-col items-center gap-1 border-t border-line-soft pt-2">
+          {canCreate && (
+            <button className="rounded-md p-2 text-ink-3 hover:bg-elevated hover:text-ink" title={t("Добавить сервер")} onClick={() => openDialog({ kind: 'add' })}>
+              <Plus className="size-4" />
+            </button>
+          )}
+          <button className="rounded-md p-2 text-ink-3 hover:bg-elevated hover:text-ink" title={t("Настройки приложения")} onClick={openSettings}>
+            <Settings className="size-4" />
+          </button>
+        </div>
+      </aside>
+    )
 
   return (
-    <aside className="flex w-[264px] shrink-0 flex-col border-r border-line-soft bg-sidebar">
+    <aside className={clsx('flex w-[264px] shrink-0 flex-col border-line-soft bg-sidebar', edge)}>
       <button
         className="mx-3 mt-3 flex items-center gap-3 rounded-xl px-2 py-2.5 text-left transition-colors hover:bg-elevated"
         onClick={openSettings}
@@ -131,7 +175,7 @@ export function Sidebar() {
               onClick={() => select(s.config.id)}
               className={clsx(
                 'group relative flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-all duration-150',
-                active ? 'bg-elevated shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]' : 'hover:bg-white/[0.035]'
+                active ? 'bg-elevated shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]' : 'hover:bg-fg/[0.035]'
               )}
             >
               {active && <span className="absolute top-2.5 bottom-2.5 left-0 w-[3px] rounded-r bg-brand" />}
@@ -149,7 +193,7 @@ export function Sidebar() {
                   <span className="truncate text-[13px] font-semibold">{s.config.name}</span>
                   {s.config.version && <span className="shrink-0 text-[11px] text-ink-3">[{s.config.version}]</span>}
                   {s.config.clonedFrom && (
-                    <span className="shrink-0 rounded bg-[#8b5cf6]/15 px-1 text-[9.5px] font-semibold tracking-wide text-[#c4b5fd] uppercase" title={t("Копия сервера «{0}»", s.config.clonedFrom.name)}>
+                    <span className="shrink-0 rounded bg-[#8b5cf6]/15 px-1 text-[9.5px] font-semibold tracking-wide text-violet-ink uppercase" title={t("Копия сервера «{0}»", s.config.clonedFrom.name)}>
                       {t("копия")}
                     </span>
                   )}
@@ -158,7 +202,7 @@ export function Sidebar() {
                   <StatusDot status={st} sleeping={s.state.sleeping} />
                   <span>{meta.label}</span>
                   {s.state.health && ['unresponsive', 'degraded', 'recovering', 'maintenance'].includes(s.state.health) && (
-                    <span className={clsx('rounded px-1 text-[10px] font-semibold', s.state.health === 'unresponsive' ? 'bg-danger/15 text-[#fca5a5]' : s.state.health === 'recovering' ? 'bg-[#8b5cf6]/15 text-[#c4b5fd]' : s.state.health === 'maintenance' ? 'bg-info/15 text-[#93c5fd]' : 'bg-warn/15 text-warn')} title={t("Watchdog: {0}", HEALTH[s.state.health].label())}>
+                    <span className={clsx('rounded px-1 text-[10px] font-semibold', s.state.health === 'unresponsive' ? 'bg-danger/15 text-danger-ink' : s.state.health === 'recovering' ? 'bg-[#8b5cf6]/15 text-violet-ink' : s.state.health === 'maintenance' ? 'bg-info/15 text-info-ink' : 'bg-warn/15 text-warn')} title={t("Watchdog: {0}", HEALTH[s.state.health].label())}>
                       {HEALTH[s.state.health].label()}
                     </span>
                   )}
@@ -192,7 +236,7 @@ export function Sidebar() {
           </button>
         )}
         <div className="mt-3 flex items-center gap-2.5 px-1">
-          <div className="relative flex size-8 items-center justify-center rounded-full bg-gradient-to-br from-[#2a3140] to-[#1c2129] text-ink-2">
+          <div className="relative flex size-8 items-center justify-center rounded-full bg-gradient-to-br from-elevated to-panel text-ink-2">
             <Users className="size-4" />
             <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-sidebar bg-brand" />
           </div>

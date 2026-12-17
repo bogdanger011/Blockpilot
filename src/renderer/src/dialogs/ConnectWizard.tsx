@@ -51,14 +51,14 @@ function Step({ state, title, text, action }: { state: StepState; title: ReactNo
 
 function Card({ children, tone = 'default' }: { children: ReactNode; tone?: 'default' | 'good' | 'warn' }) {
   return (
-    <div className={cx('rounded-xl border p-3.5', tone === 'good' ? 'border-brand/40 bg-brand/10' : tone === 'warn' ? 'border-warn/35 bg-warn/8' : 'border-line-soft bg-[#171a20]')}>{children}</div>
+    <div className={cx('rounded-xl border p-3.5', tone === 'good' ? 'border-brand/40 bg-brand/10' : tone === 'warn' ? 'border-warn/35 bg-warn/8' : 'border-line-soft bg-card')}>{children}</div>
   )
 }
 
 function AddressBox({ address }: { address: string }) {
   const toast = useApp((s) => s.toast)
   return (
-    <div className="mt-2 flex items-center gap-2 rounded-lg border border-brand/30 bg-[#11151a] px-3 py-2">
+    <div className="mt-2 flex items-center gap-2 rounded-lg border border-brand/30 bg-deep px-3 py-2">
       <span className="flex-1 font-mono text-[15px] font-bold text-ink select-all">{address}</span>
       <Button
         size="sm"
@@ -243,7 +243,7 @@ function PortPlan({ id, r, setR, onNext, onDone }: { id: string; r: NetworkRepor
 
   return (
     <div className="space-y-3">
-      <div className="divide-y divide-line-soft rounded-xl border border-line-soft bg-[#171a20] px-3.5">
+      <div className="divide-y divide-line-soft rounded-xl border border-line-soft bg-card px-3.5">
         <Step state={busy === 'start' ? 'run' : online ? 'ok' : 'todo'} title={online ? t("Сервер запущен") : t("Запустить сервер")} text={online ? undefined : t("Помощник запустит его сам.")} />
         {bindBad && <Step state={busy === 'bind' ? 'run' : 'todo'} title={t("Убрать ограничение server-ip = {0}", r.bindIp)} text={t("Сервер принимает подключения только с этого адреса.")} />}
         {r.nat === 'vpn' && <Step state="bad" title={t("Выключите VPN на этом компьютере")} text={t("Интернет видит адрес {0}, а роутер — {1}. Это сделать можно только вручную.", r.publicIp ?? '?', r.upnp.wanIp ?? '?')} />}
@@ -346,7 +346,7 @@ function RouterHelp({ r, busy, onUpnpEnabled, onForwarded }: { r: NetworkReport;
         <summary className="cursor-pointer text-[12px] font-medium text-ink">{t("UPnP нет или не помог? Откройте порт вручную")}</summary>
         <div className="mt-1.5 space-y-1.5 text-[12px] text-ink-2">
           <div>{g.forward}</div>
-          <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded-md bg-[#11151a] px-2.5 py-1.5 text-[11.5px]">
+          <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded-md bg-deep px-2.5 py-1.5 text-[11.5px]">
             <span className="text-ink-3">{t("Протокол")}</span>
             <b>TCP{r.bedrockPort ? ` (+ UDP ${r.bedrockPort} ${t("для Bedrock")})` : ''}</b>
             <span className="text-ink-3">{t("Внешний и внутренний порт")}</span>
@@ -452,7 +452,7 @@ function RadminPlan({ id, r, setR, onDone, onNext }: { id: string; r: NetworkRep
   }
   return (
     <div className="space-y-3">
-      <div className="divide-y divide-line-soft rounded-xl border border-line-soft bg-[#171a20] px-3.5">
+      <div className="divide-y divide-line-soft rounded-xl border border-line-soft bg-card px-3.5">
         <Step
           state={radmin ? 'ok' : 'todo'}
           title={radmin ? t("{0} установлен на этом компьютере", radmin.name) : t("Установите Radmin VPN — вы и каждый друг")}

@@ -27,10 +27,10 @@ import { Button, Card, EmptyState, IconButton, Input, Modal, Spinner, cx } from 
 import { t } from '@shared/i18n'
 
 function iconFor(e: FileEntry) {
-  if (e.isDirectory) return <Folder className="size-4 text-[#eab308]" />
-  if (/\.(json|json5|mcmeta)$/i.test(e.name)) return <FileJson className="size-4 text-[#60a5fa]" />
+  if (e.isDirectory) return <Folder className="size-4 text-warn-ink" />
+  if (/\.(json|json5|mcmeta)$/i.test(e.name)) return <FileJson className="size-4 text-info-ink" />
   if (/\.(properties|toml|ya?ml|cfg|conf|ini|txt|log)$/i.test(e.name)) return <FileText className="size-4 text-ink-2" />
-  if (/\.(js|ts|sh|bat|cmd|mcfunction)$/i.test(e.name)) return <FileCode2 className="size-4 text-[#4ade80]" />
+  if (/\.(js|ts|sh|bat|cmd|mcfunction)$/i.test(e.name)) return <FileCode2 className="size-4 text-brand-ink" />
   if (/\.jar$/i.test(e.name)) return <File className="size-4 text-[#f97316]" />
   return <File className="size-4 text-ink-3" />
 }
@@ -211,7 +211,7 @@ export function FilesTab({ serverId }: { serverId: string }) {
                 onDoubleClick={() => (e.isDirectory ? setCwd(e.path) : void openFile(e.path))}
                 onClick={() => (e.isDirectory ? setCwd(e.path) : void openFile(e.path))}
                 className={cx(
-                  'group flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-[12.5px] hover:bg-white/[0.04]',
+                  'group flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-[12.5px] hover:bg-fg/[0.04]',
                   open?.path === e.path && 'bg-elevated'
                 )}
               >
@@ -227,7 +227,7 @@ export function FilesTab({ serverId }: { serverId: string }) {
                     <ExternalLink className="size-3.5" />
                   </button>
                   <button
-                    className="rounded p-1 text-ink-3 hover:bg-danger/20 hover:text-[#fca5a5]"
+                    className="rounded p-1 text-ink-3 hover:bg-danger/20 hover:text-danger-ink"
                     title={t("Удалить (в корзину)")}
                     onClick={async () => {
                       const r = await confirm({ title: t("Удалить {0}?", e.name), message: t("Будет перемещено в корзину."), danger: true, confirmLabel: t("Удалить") })
@@ -278,7 +278,7 @@ export function FilesTab({ serverId }: { serverId: string }) {
             action={<Button onClick={() => void run(() => api.files.openExternal(serverId, open.path))}>{t("Открыть во внешней программе")}</Button>}
           />
         ) : (
-          <div className="flex h-full bg-[#0f1114]">
+          <div className="flex h-full bg-deep">
             <div ref={gutter} className="console-text w-12 shrink-0 overflow-hidden border-r border-line-soft py-2 pr-2 text-right text-ink-3/70 select-none">
               {Array.from({ length: lines }, (_, i) => (
                 <div key={i}>{i + 1}</div>
@@ -298,7 +298,7 @@ export function FilesTab({ serverId }: { serverId: string }) {
                   requestAnimationFrame(() => el.setSelectionRange(s + 2, s + 2))
                 }
               }}
-              className="console-text h-full flex-1 resize-none bg-transparent px-3 py-2 whitespace-pre text-[#d6dae0] focus:outline-none"
+              className="console-text h-full flex-1 resize-none bg-transparent px-3 py-2 whitespace-pre text-ink focus:outline-none"
             />
           </div>
         )}

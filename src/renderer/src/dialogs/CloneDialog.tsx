@@ -27,7 +27,7 @@ function ModeCard({ mode, active, onClick }: { mode: CloneMode; active: boolean;
     <button
       type="button"
       onClick={onClick}
-      className={cx('flex-1 rounded-xl border p-3 text-left transition-colors', active ? 'border-brand/60 bg-brand/8' : 'border-line-soft bg-[#171a20] hover:border-line')}
+      className={cx('flex-1 rounded-xl border p-3 text-left transition-colors', active ? 'border-brand/60 bg-brand/8' : 'border-line-soft bg-card hover:border-line')}
     >
       <div className="flex items-center gap-2 text-[13px] font-semibold">
         {mode === 'full' ? <HardDrive className="size-4 text-brand" /> : <Globe2 className="size-4 text-info" />}
@@ -134,7 +134,7 @@ export function CloneDialog({ id }: { id: string }) {
             />
           ))}
           {state === 'error' && (
-            <div className="mt-1 flex items-start gap-2 rounded-xl border border-danger/25 bg-danger/8 p-3 text-[12.5px] text-[#fca5a5]">
+            <div className="mt-1 flex items-start gap-2 rounded-xl border border-danger/25 bg-danger/8 p-3 text-[12.5px] text-danger-ink">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
               <div className="min-w-0 flex-1 break-words">
                 {error || t("Копирование не удалось")}
@@ -188,10 +188,10 @@ export function CloneDialog({ id }: { id: string }) {
           </Field>
 
           {plan?.running && mode === 'full' && (
-            <div className="rounded-xl border border-line-soft bg-[#171a20] p-3 text-[12px]">
+            <div className="rounded-xl border border-line-soft bg-card p-3 text-[12px]">
               <div className="mb-1.5 font-semibold text-ink">{t("Сервер сейчас запущен")}</div>
               <label className={cx('flex items-start gap-2 py-1', !plan.hotAvailable && 'opacity-50')}>
-                <input type="radio" className="mt-0.5 accent-[#22c55e]" disabled={!plan.hotAvailable} checked={whileRunning === 'hot'} onChange={() => setWhileRunning('hot')} />
+                <input type="radio" className="mt-0.5 accent-brand" disabled={!plan.hotAvailable} checked={whileRunning === 'hot'} onChange={() => setWhileRunning('hot')} />
                 <span>
                   <span className="flex items-center gap-1 font-medium text-ink">
                     <Zap className="size-3.5 text-brand" /> {t("Копировать на ходу")}
@@ -202,7 +202,7 @@ export function CloneDialog({ id }: { id: string }) {
                 </span>
               </label>
               <label className="flex items-start gap-2 py-1">
-                <input type="radio" className="mt-0.5 accent-[#22c55e]" checked={whileRunning === 'stop'} onChange={() => setWhileRunning('stop')} />
+                <input type="radio" className="mt-0.5 accent-brand" checked={whileRunning === 'stop'} onChange={() => setWhileRunning('stop')} />
                 <span>
                   <span className="font-medium text-ink">{t("Остановить на время копирования")}</span>
                   <span className="block text-ink-3">{t("Сервер корректно остановится с сохранением мира и сам запустится, когда копия будет готова.")}</span>
@@ -211,13 +211,13 @@ export function CloneDialog({ id }: { id: string }) {
             </div>
           )}
 
-          <div className="rounded-xl border border-line-soft bg-[#14171c] p-3 text-[12px]">
+          <div className="rounded-xl border border-line-soft bg-input p-3 text-[12px]">
             {!plan && !planError ? (
               <div className="flex items-center gap-2 text-ink-3">
                 <Spinner /> {t("Считаю размер…")}
               </div>
             ) : planError ? (
-              <div className="text-[#fca5a5]">{planError}</div>
+              <div className="text-danger-ink">{planError}</div>
             ) : plan ? (
               <div className="space-y-1">
                 <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
@@ -231,7 +231,7 @@ export function CloneDialog({ id }: { id: string }) {
                     {planning && <Spinner className="ml-2 inline size-3" />}
                   </span>
                   <span className="text-ink-3">{t("Свободно на диске")}</span>
-                  <span className={cx(plan.freeBytes !== undefined && plan.freeBytes < plan.needBytes ? 'text-[#fca5a5]' : 'text-ink-2')}>{plan.freeBytes === undefined ? t("неизвестно") : formatBytes(plan.freeBytes)}</span>
+                  <span className={cx(plan.freeBytes !== undefined && plan.freeBytes < plan.needBytes ? 'text-danger-ink' : 'text-ink-2')}>{plan.freeBytes === undefined ? t("неизвестно") : formatBytes(plan.freeBytes)}</span>
                   {plan.worlds.length > 0 && (
                     <>
                       <span className="text-ink-3">{t("Не копируются миры")}</span>
@@ -246,7 +246,7 @@ export function CloneDialog({ id }: { id: string }) {
                   </div>
                 ))}
                 {plan.problem && (
-                  <div className="flex items-start gap-1.5 font-medium text-[#fca5a5]">
+                  <div className="flex items-start gap-1.5 font-medium text-danger-ink">
                     <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
                     {plan.problem.replace(/^\[[A-Z_]+\]\s*/, '')}
                   </div>

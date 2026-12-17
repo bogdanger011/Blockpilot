@@ -4,8 +4,9 @@
 // its own ports and RCON secret. CraftCore.cloneServer drives it (saving a running server, registration).
 import { randomBytes } from 'node:crypto'
 import { constants, existsSync } from 'node:fs'
-import { chmod, copyFile, lstat, mkdir, readFile, readdir, rename, rm, rmdir, stat, statfs, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, open, readFile, readdir, rename, rm, rmdir, statfs, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
+import { createSocket } from 'node:dgram'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { CloneMode } from '@shared/types'
 import { readPropertiesFile, writePropertiesFile } from './ConfigParser'
@@ -159,11 +160,55 @@ export interface CopyResult {
   bytes: number
 }
 
+const COPY_CHUNK = 1024 * 1024
+
+/**
+ * Copies one regular file through open descriptors: the file that was checked is the file that is read, so a
+ * file swapped for a link (symlink, junction) to somewhere else in the meantime is refused, never followed.
+ * Identity (device + inode) and size/time are compared before and after reading; a file that changed while
+ * being read is reported with `retry` set. Returns the bytes copied.
+ */
+export async function copyOneFile(from: string, to: string, rel: string): Promise<number> {
+  // open first (never following a final symlink where the OS allows it), then make sure the path is that very
+  // regular file: everything after reads through the descriptor, never through the path again
+  const noFollow = process.platform === 'win32' ? 0 : ((constants as typeof constants & { O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0)
+  const source = await open(from, constants.O_RDONLY | noFollow).catch(() => null)
+  if (!source) throw new CloneError(t("Файл пропал или изменился во время копирования: {0}", rel))
+  try {
+    const opened = await source.stat()
+    const atPath = await lstat(from).catch(() => null)
+    if (!atPath || !atPath.isFile() || !opened.isFile()) throw new CloneError(t("Файл пропал или изменился во время копирования: {0}", rel))
+    if (opened.dev !== atPath.dev || opened.ino !== atPath.ino) throw new CloneError(t("Файл был подменён во время копирования: {0}", rel))
+    const target = await open(to, 'wx', 0o600)
+    let copied = 0
+    try {
+      const buf = Buffer.allocUnsafe(COPY_CHUNK)
+      for (;;) {
+        const { bytesRead } = await source.read(buf, 0, buf.length, copied)
+        if (!bytesRead) break
+        let written = 0
+        while (written < bytesRead) written += (await target.write(buf, written, bytesRead - written)).bytesWritten
+        copied += bytesRead
+      }
+    } finally {
+      await target.close()
+    }
+    const after = await source.stat()
+    const pathAfter = await lstat(from).catch(() => null)
+    if (!pathAfter || !pathAfter.isFile() || pathAfter.dev !== opened.dev || pathAfter.ino !== opened.ino) throw new CloneError(t("Файл был подменён во время копирования: {0}", rel))
+    if (after.size !== opened.size || after.mtimeMs !== opened.mtimeMs || copied !== opened.size)
+      throw Object.assign(new CloneError(t("Файл изменился во время копирования: {0}", rel)), { retry: true })
+    return copied
+  } finally {
+    await source.close()
+  }
+}
+
 /**
  * Copies the scanned tree into `<parent>/.bp-clone-<id>` (same disk as the destination, so the final rename
- * is atomic). COPYFILE_FICLONE asks for a copy-on-write clone (Btrfs, XFS, APFS, ReFS) and falls back to a
- * real copy by itself — never a hard link, so neither server can change the other's files. Each file is
- * checked against the scanned size. On any error or abort the temporary folder is removed.
+ * is atomic). Every file is a real copy read through its own descriptor (copyOneFile) — never a hard link or
+ * a followed link, so neither server can change the other's files. On any error or abort the temporary folder
+ * is removed.
  */
 export async function copyTree(srcDir: string, destDir: string, scan: CloneScan, o: { signal?: AbortSignal; onProgress?: (bytes: number, total: number) => void } = {}): Promise<CopyResult> {
   const src = resolve(srcDir)
@@ -178,14 +223,15 @@ export async function copyTree(srcDir: string, destDir: string, scan: CloneScan,
       if (o.signal?.aborted) throw abortError()
       const from = join(src, f.rel)
       const to = join(tmp, f.rel)
-      const st = await lstat(from).catch(() => null)
-      if (!st || !st.isFile()) throw new CloneError(t("Файл пропал или изменился во время копирования: {0}", f.rel))
       await mkdir(dirname(to), { recursive: true })
-      await copyFile(from, to, constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL)
-      const out = await stat(to)
-      if (out.size !== st.size) throw new CloneError(t("Файл скопирован не полностью: {0}", f.rel))
+      // a file a running server (or a plugin) writes right now gets a second try before the copy gives up
+      const size = await copyOneFile(from, to, f.rel).catch(async (e) => {
+        if (!(e instanceof CloneError) || !(e as CloneError & { retry?: boolean }).retry) throw e
+        await rm(to, { force: true })
+        return copyOneFile(from, to, f.rel)
+      })
       if (process.platform !== 'win32') await chmod(to, f.mode | 0o600).catch(() => undefined)
-      done += st.size
+      done += size
       o.onProgress?.(done, scan.bytes)
     }
     await rm(join(tmp, '.blockpilot-clone-in-progress'), { force: true })
@@ -326,3 +372,18 @@ export function retargetJar(jarFile: string, srcDir: string): string {
   return rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel : jarFile
 }
 
+
+
+/** A free UDP port probe, paired with CraftCore's in-process reservation set for concurrent clones. */
+export async function freeUdpPort(start: number, taken: Set<number>, end = start + 500): Promise<number> {
+  for (let port = start; port <= Math.min(end, 65535); port++) {
+    if (taken.has(port)) continue
+    const free = await new Promise<boolean>((resolve) => {
+      const socket = createSocket('udp4')
+      socket.once('error', () => { try { socket.close() } catch {}; resolve(false) })
+      socket.bind(port, '0.0.0.0', () => socket.close(() => resolve(true)))
+    })
+    if (free) return port
+  }
+  throw new CloneError(t("Не найден свободный UDP-порт начиная с {0}", start))
+}

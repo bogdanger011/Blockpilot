@@ -66,7 +66,7 @@ export function WorldDialog({ id }: { id: string }) {
   return (
     <Modal open onClose={close} width={680} icon={<Globe2 className="size-4" />} title={t("Перенос мира")} subtitle={server ? `${server.config.name} · Minecraft ${server.config.version}` : undefined}>
       <div className="space-y-4">
-        <div className="rounded-xl border border-line-soft bg-[#171a20] p-3">
+        <div className="rounded-xl border border-line-soft bg-card p-3">
           <div className="flex items-center gap-2">
             <Upload className="size-4 text-brand" />
             <div className="flex-1 text-[13px] font-semibold">{t("Загрузить свой мир на сервер")}</div>
@@ -90,7 +90,7 @@ export function WorldDialog({ id }: { id: string }) {
                   {w.iconDataUrl ? (
                     <img src={w.iconDataUrl} alt="" className="size-9 rounded-md [image-rendering:pixelated]" />
                   ) : (
-                    <div className="flex size-9 items-center justify-center rounded-md bg-[#232833]">
+                    <div className="flex size-9 items-center justify-center rounded-md bg-raised">
                       <Gamepad2 className="size-4 text-ink-3" />
                     </div>
                   )}
@@ -100,7 +100,7 @@ export function WorldDialog({ id }: { id: string }) {
                       {w.launcher}
                       {w.version && <> · {w.version}</>}
                       {w.lastPlayed && <> · {new Date(w.lastPlayed).toLocaleDateString(dateLocale())}</>}
-                      {newer(w.version) && <span className="text-[#fca5a5]"> · {t("новее сервера")}</span>}
+                      {newer(w.version) && <span className="text-danger-ink"> · {t("новее сервера")}</span>}
                     </div>
                   </div>
                   <Button size="sm" disabled={running || !!busy || newer(w.version)} loading={busy === w.path} title={newer(w.version) ? t("Мир из более новой версии не откроется на этом сервере") : undefined} onClick={() => void importLocal(w)}>
@@ -120,7 +120,7 @@ export function WorldDialog({ id }: { id: string }) {
           </div>
         </div>
 
-        <div className="rounded-xl border border-line-soft bg-[#171a20] p-3">
+        <div className="rounded-xl border border-line-soft bg-card p-3">
           <div className="flex items-center gap-2">
             <Download className="size-4 text-info" />
             <div className="text-[13px] font-semibold">{t("Забрать мир сервера себе")}</div>

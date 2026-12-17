@@ -23,6 +23,7 @@ import { AddServerDialog } from './dialogs/AddServerDialog'
 import { ServerSettingsDialog } from './dialogs/ServerSettingsDialog'
 import { AppSettingsDialog } from './dialogs/AppSettingsDialog'
 import { UsersDialog } from './dialogs/UsersDialog'
+import { ModSecurityDialog } from './dialogs/ModSecurityDialog'
 import { EulaDialog } from './dialogs/EulaDialog'
 import { ConnectDialog } from './dialogs/ConnectDialog'
 import { LimitDialog } from './dialogs/LimitDialog'
@@ -38,6 +39,7 @@ import { PlayerDrawer } from './players/PlayerDrawer'
 import { PlayerActionDialog } from './players/PlayerActionDialog'
 import { t } from '@shared/i18n'
 import { useCan } from './access'
+import { useAppearance } from './appearance'
 
 function Content() {
   const server = useSelected()
@@ -115,6 +117,8 @@ function Dialogs() {
       return <CloneDialog key={dialog.id} id={dialog.id} />
     case 'mods-doctor':
       return <ModDoctorDialog id={dialog.id} fromStart={dialog.fromStart} />
+    case 'mod-security':
+      return <ModSecurityDialog id={dialog.id} fromStart={dialog.fromStart} />
   }
 }
 
@@ -129,6 +133,7 @@ function CloudGates() {
 export function App() {
   const ready = useApp((s) => s.ready)
   const init = useApp((s) => s.init)
+  const sidebarRight = useAppearance((s) => s.a.sidebar === 'right')
   useEffect(() => {
     void init()
   }, [init])
@@ -141,7 +146,7 @@ export function App() {
           <Spinner className="size-6" />
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1">
+        <div className={sidebarRight ? 'flex min-h-0 flex-1 flex-row-reverse' : 'flex min-h-0 flex-1'}>
           <Sidebar />
           <main className="min-w-0 flex-1 bg-app">
             <Content />

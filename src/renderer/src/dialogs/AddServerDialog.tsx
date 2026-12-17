@@ -85,10 +85,10 @@ export function JavaPicker({
           suitable ? (
             <span>{t("Будет использована Java")} {suitable.version} ({suitable.vendor ?? t("установлена")})</span>
           ) : (
-            <span className="text-[#93c5fd]">Java {recommended} {t("будет скачана автоматически при установке (Eclipse Temurin, ~45 МБ)")}</span>
+            <span className="text-info-ink">Java {recommended} {t("будет скачана автоматически при установке (Eclipse Temurin, ~45 МБ)")}</span>
           )
         ) : current && !pickJava([current], recommended) ? (
-          <span className="text-[#facc15]">{t("⚠ Нужна Java")} {recommended}{recommended > 8 ? '+' : ''} {t("(выбрана")} {current.major})</span>
+          <span className="text-warn-ink">{t("⚠ Нужна Java")} {recommended}{recommended > 8 ? '+' : ''} {t("(выбрана")} {current.major})</span>
         ) : (
           <span>{t("Нужна Java")} {recommended}{recommended > 8 ? t(" или новее") : ''}</span>
         )
@@ -152,7 +152,7 @@ export function RamField({ value, onChange, auto }: { value: number; onChange: (
   return (
     <Field label={t("Выделенная память (ОЗУ): {0} ГБ{1}", value, auto ? t(" — подобрано автоматически") : '')} hint={t("На компьютере {0} ГБ. Оставьте 2–4 ГБ системе.", total)}>
       <div className="flex items-center gap-3">
-        <input type="range" min={1} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))} className="flex-1 accent-[#22c55e]" />
+        <input type="range" min={1} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))} className="flex-1 accent-brand" />
         <Input className="w-16 text-center" value={value} onChange={(e) => onChange(Math.max(1, Math.min(max, Number(e.target.value) || 1)))} />
       </div>
     </Field>
@@ -176,7 +176,7 @@ function IconPicker({ value, onChange }: { value: ServerIconPreset; onChange: (v
 export function EulaCheckbox({ checked, onChange, note }: { checked: boolean; onChange: (v: boolean) => void; note?: string }) {
   return (
     <label className="flex cursor-pointer items-start gap-2 text-[12.5px]">
-      <input type="checkbox" className="mt-0.5 size-4 accent-[#22c55e]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" className="mt-0.5 size-4 accent-brand" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       <span>
         {t("Я принимаю")}{' '}
         <button type="button" className="text-brand hover:underline" onClick={() => void api.app.openExternal('https://aka.ms/MinecraftEULA')}>
@@ -209,7 +209,7 @@ export function StepRow({ title, state, phase, progress }: { title: string; stat
       <div
         className={cx(
           'mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border',
-          state === 'done' && 'border-brand bg-brand text-[#06130a]',
+          state === 'done' && 'border-brand bg-brand text-on-brand',
           state === 'active' && 'border-info text-info',
           state === 'pending' && 'border-line text-ink-3',
           state === 'error' && 'border-danger bg-danger/15 text-danger'
@@ -220,7 +220,7 @@ export function StepRow({ title, state, phase, progress }: { title: string; stat
       <div className="min-w-0 flex-1 pb-4">
         <div className={cx('text-[13px] font-medium', state === 'pending' && 'text-ink-3')}>{title}</div>
         {(state === 'active' || state === 'error') && phase && (
-          <div className={cx('mt-0.5 truncate text-[11.5px]', state === 'error' ? 'text-[#fca5a5]' : 'text-ink-2')} title={phase}>
+          <div className={cx('mt-0.5 truncate text-[11.5px]', state === 'error' ? 'text-danger-ink' : 'text-ink-2')} title={phase}>
             {phase}
           </div>
         )}
@@ -349,7 +349,7 @@ function CreateWizard({ onClose }: { onClose: () => void }) {
     const cur = progress?.step ?? 0
     return (
       <div className="animate-fade-in">
-        <div className="mb-4 flex items-center gap-3 rounded-xl border border-line-soft bg-[#171a20] p-3">
+        <div className="mb-4 flex items-center gap-3 rounded-xl border border-line-soft bg-card p-3">
           <BlockIcon preset={icon} size={36} />
           <div className="min-w-0 flex-1">
             <div className="text-[14px] font-semibold">{name.trim() || defaultName}</div>
@@ -370,7 +370,7 @@ function CreateWizard({ onClose }: { onClose: () => void }) {
           ))}
         </div>
         {state === 'error' ? (
-          <div className="mt-1 flex items-start gap-2 rounded-xl border border-danger/25 bg-danger/8 p-3 text-[12.5px] text-[#fca5a5]">
+          <div className="mt-1 flex items-start gap-2 rounded-xl border border-danger/25 bg-danger/8 p-3 text-[12.5px] text-danger-ink">
             <TriangleAlert className="mt-0.5 size-4 shrink-0" />
             <div className="min-w-0 flex-1 break-words whitespace-pre-line">{error || t("Установка не удалась")}</div>
           </div>
@@ -415,7 +415,7 @@ function CreateWizard({ onClose }: { onClose: () => void }) {
               }}
               className={cx(
                 'flex items-start gap-2.5 rounded-xl border p-2.5 text-left transition-all',
-                core === c.id ? 'border-brand/60 bg-brand/10 ring-1 ring-brand/40' : 'border-line bg-[#171a20] hover:border-[#3a404b]'
+                core === c.id ? 'border-brand/60 bg-brand/10 ring-1 ring-brand/40' : 'border-line bg-card hover:border-line-strong'
               )}
             >
               <BlockIcon preset={c.icon} size={26} className="mt-0.5 shrink-0" />
@@ -444,13 +444,13 @@ function CreateWizard({ onClose }: { onClose: () => void }) {
           )}
         </div>
         {loadError ? (
-          <div className="rounded-xl border border-danger/25 bg-danger/8 p-3 text-[12px] text-[#fca5a5]">{t("Не удалось загрузить список версий:")} {loadError}</div>
+          <div className="rounded-xl border border-danger/25 bg-danger/8 p-3 text-[12px] text-danger-ink">{t("Не удалось загрузить список версий:")} {loadError}</div>
         ) : !list ? (
-          <div className="flex h-[124px] items-center justify-center rounded-xl border border-line-soft bg-[#14171c]">
+          <div className="flex h-[124px] items-center justify-center rounded-xl border border-line-soft bg-input">
             <Spinner />
           </div>
         ) : (
-          <div className="rounded-xl border border-line-soft bg-[#14171c] p-2">
+          <div className="rounded-xl border border-line-soft bg-input p-2">
             <div className="mb-2 flex items-center gap-2">
               <div className="relative w-40 shrink-0">
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-3" />
@@ -458,14 +458,14 @@ function CreateWizard({ onClose }: { onClose: () => void }) {
               </div>
               <div className="flex min-w-0 flex-wrap gap-1">
                 {latest && (
-                  <button type="button" onClick={() => setVersion(latest)} className={cx('rounded-md px-2 py-0.5 text-[11.5px]', version === latest ? 'bg-brand text-[#06130a]' : 'bg-brand/12 text-[#4ade80] hover:bg-brand/20')}>
+                  <button type="button" onClick={() => setVersion(latest)} className={cx('rounded-md px-2 py-0.5 text-[11.5px]', version === latest ? 'bg-brand text-on-brand' : 'bg-brand/12 text-brand-ink hover:bg-brand/20')}>
                     {t("Последняя ·")} {latest}
                   </button>
                 )}
                 {popular
                   .filter((p) => p !== latest)
                   .map((p) => (
-                    <button key={p} type="button" onClick={() => setVersion(p)} className={cx('rounded-md px-2 py-0.5 text-[11.5px]', version === p ? 'bg-brand text-[#06130a]' : 'bg-white/6 text-ink-2 hover:bg-white/10')}>
+                    <button key={p} type="button" onClick={() => setVersion(p)} className={cx('rounded-md px-2 py-0.5 text-[11.5px]', version === p ? 'bg-brand text-on-brand' : 'bg-fg/6 text-ink-2 hover:bg-fg/10')}>
                       {p}
                     </button>
                   ))}
@@ -479,7 +479,7 @@ function CreateWizard({ onClose }: { onClose: () => void }) {
                   onClick={() => setVersion(v.id)}
                   className={cx(
                     'truncate rounded-md px-1.5 py-1 text-[11.5px] tabular-nums transition-colors',
-                    version === v.id ? 'bg-brand font-semibold text-[#06130a]' : 'text-ink-2 hover:bg-white/6',
+                    version === v.id ? 'bg-brand font-semibold text-on-brand' : 'text-ink-2 hover:bg-fg/6',
                     !v.stable && version !== v.id && 'text-ink-3 italic'
                   )}
                   title={v.stable ? v.id : t("{0} (нестабильная)", v.id)}
@@ -493,7 +493,7 @@ function CreateWizard({ onClose }: { onClose: () => void }) {
         )}
       </div>
 
-      <div className="rounded-xl border border-line-soft bg-[#171a20] p-3">
+      <div className="rounded-xl border border-line-soft bg-card p-3">
         <div className="mb-2 text-[12px] font-semibold text-ink-2">{t("3. Всё остальное настроится само")}</div>
         <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[12.5px]">
           <div className="flex items-center gap-2">
@@ -504,11 +504,11 @@ function CreateWizard({ onClose }: { onClose: () => void }) {
               <span className="text-ink-3">{t("Проверка Java…")}</span>
             ) : javaFound ? (
               <span>
-                Java {required}: <span className="text-[#4ade80]">{t("уже установлена ✓")}</span>
+                Java {required}: <span className="text-brand-ink">{t("уже установлена ✓")}</span>
               </span>
             ) : (
               <span>
-                Java {required}: <span className="text-[#93c5fd]">{t("скачается автоматически")}</span>
+                Java {required}: <span className="text-info-ink">{t("скачается автоматически")}</span>
               </span>
             )}
           </div>
@@ -551,7 +551,7 @@ function CreateWizard({ onClose }: { onClose: () => void }) {
               </div>
             </Field>
             <IconPicker value={icon} onChange={setIcon} />
-            <div className="space-y-2.5 rounded-xl border border-line-soft bg-[#171a20] p-3 text-[12.5px]">
+            <div className="space-y-2.5 rounded-xl border border-line-soft bg-card p-3 text-[12.5px]">
               <label className="flex items-center justify-between gap-3">
                 <span>
                   {t("Автонастройка RCON")} <span className="block text-[11px] text-ink-3">{t("TPS, живые данные игроков, вывод команд. Только локально.")}</span>
@@ -570,7 +570,7 @@ function CreateWizard({ onClose }: { onClose: () => void }) {
       </div>
 
       <div className="flex items-center justify-end gap-2 border-t border-line-soft pt-3">
-        {startAfter && !eula && <span className="mr-auto text-[11.5px] text-[#facc15]">{t("Отметьте EULA, чтобы сервер можно было запустить")}</span>}
+        {startAfter && !eula && <span className="mr-auto text-[11.5px] text-warn-ink">{t("Отметьте EULA, чтобы сервер можно было запустить")}</span>}
         <Button variant="ghost" onClick={onClose}>
           {t("Отмена")}
         </Button>
@@ -645,7 +645,7 @@ function ImportForm({ onClose }: { onClose: () => void }) {
         </div>
       ) : (
         <>
-          <div className="rounded-xl border border-line-soft bg-[#171a20] p-3 animate-fade-in">
+          <div className="rounded-xl border border-line-soft bg-card p-3 animate-fade-in">
             <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[12px]">
               <span className="text-ink-3">{t("Обнаружено:")}</span>
               <Badge tone="green">{SERVER_TYPE_LABELS[inspect.type]}</Badge>
@@ -696,7 +696,7 @@ function ImportForm({ onClose }: { onClose: () => void }) {
           <JavaPicker value={java} onChange={setJava} recommended={recommendedJavaFor(version)} />
           <RamField value={ram} onChange={setRam} />
           <IconPicker value={icon} onChange={setIcon} />
-          <div className="space-y-2.5 rounded-xl border border-line-soft bg-[#171a20] p-3 text-[12.5px]">
+          <div className="space-y-2.5 rounded-xl border border-line-soft bg-card p-3 text-[12.5px]">
             <label className="flex items-center justify-between gap-3">
               <span>{t("Автонастройка RCON")}</span>
               <Toggle checked={autoRcon} onChange={setAutoRcon} />

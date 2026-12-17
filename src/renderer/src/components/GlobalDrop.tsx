@@ -63,7 +63,7 @@ export function GlobalDrop() {
   const tab = useApp((s) => s.tab)
   if (!active || !server || tab === 'files') return null
   return (
-    <div className="pointer-events-none fixed inset-0 z-[70] flex items-center justify-center bg-[#0b0d10]/75 backdrop-blur-sm animate-fade-in">
+    <div className="pointer-events-none fixed inset-0 z-[70] flex items-center justify-center bg-deep/75 backdrop-blur-sm animate-fade-in">
       <div className="flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-brand/70 bg-panel/90 px-14 py-10 shadow-2xl">
         <PackagePlus className="size-10 text-brand" />
         <div className="text-[16px] font-semibold">{t("Отпустите, чтобы установить")}</div>

@@ -30,7 +30,7 @@ export function ConfirmDialog() {
       <p className="text-[12.5px] leading-relaxed text-ink-2 whitespace-pre-line">{req.message}</p>
       {req.checkbox && (
         <label className="mt-3 flex cursor-pointer items-center gap-2 text-[12.5px] text-ink">
-          <input type="checkbox" className="size-4 accent-[#22c55e]" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
+          <input type="checkbox" className="size-4 accent-brand" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
           {req.checkbox.label}
         </label>
       )}

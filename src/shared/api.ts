@@ -29,6 +29,7 @@ import type {
   ClonePlan,
   ModDoctorReport,
   ModFixResult,
+  ModSecurityReport,
   LocalAddress,
   AppInfo,
   AppSettings,
@@ -106,6 +107,8 @@ export interface InvokeApi {
     restart(id: string): Promise<void>
     /** Hides the crash explanation banner. */
     dismissDiagnosis(id: string): Promise<void>
+    /** Renames damaged mod config files so the mods write their defaults again; returns the new names. */
+    resetBrokenConfigs(id: string): Promise<string[]>
     acceptEula(id: string): Promise<void>
     sendCommand(id: string, command: string): Promise<CommandResult>
     getLogs(id: string): Promise<LogLine[]>
@@ -227,6 +230,10 @@ export interface InvokeApi {
     doctor(id: string): Promise<ModDoctorReport>
     /** Fixes what can be fixed automatically (all errors, or only the given mod ids). */
     fixIssues(id: string, modIds?: string[]): Promise<ModFixResult>
+    /** Security check of every mod and plugin (Modrinth lookup by SHA-1 + known malware indicators). */
+    securityScan(id: string): Promise<ModSecurityReport>
+    /** The owner trusts (or no longer trusts) one file despite a finding, by its SHA-1. */
+    trustJar(id: string, sha1: string, trusted: boolean): Promise<void>
   }
   files: {
     list(id: string, rel: string): Promise<FileEntry[]>
@@ -305,6 +312,8 @@ export interface InvokeApi {
     rollback(id: string, txId: string, taskId: string): Promise<UpdateHistoryEntry>
     /** Keep a component at its current version; returns the server's pins. */
     setPinned(id: string, key: string, pinned: boolean): Promise<string[]>
+    /** The owner checked the files after a failed automatic recovery: allow starting again. */
+    clearRecovery(id: string): Promise<void>
   }
   world: {
     /** Singleplayer worlds found in the launchers on this computer (official, Prism, Modrinth App, CurseForge). */
@@ -379,6 +388,7 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
     'forceStop',
     'restart',
     'dismissDiagnosis',
+    'resetBrokenConfigs',
     'acceptEula',
     'sendCommand',
     'getLogs',
@@ -420,14 +430,16 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
     'setCurseforgeKey',
     'searchCatalog',
     'featured',
-    'installCatalog'
+    'installCatalog',
+    'securityScan',
+    'trustJar'
   ],
   files: ['list', 'read', 'write', 'mkdir', 'createFile', 'remove', 'rename', 'reveal', 'openExternal', 'importFiles'],
   properties: ['get', 'save'],
   backups: ['list', 'status', 'createManual', 'runAutoNow', 'restore', 'remove', 'reveal', 'updateSettings'],
   watchdog: ['status', 'check', 'reset'],
   access: ['me', 'users', 'updateUser', 'removeUser', 'invite', 'invites', 'revokeInvite', 'sessions', 'endSession', 'endUserSessions', 'audit', 'changePassword'],
-  updates: ['status', 'check', 'apply', 'rollback', 'setPinned'],
+  updates: ['status', 'check', 'apply', 'rollback', 'setPinned', 'clearRecovery'],
   world: ['localWorlds', 'importLocal', 'importPick', 'exportZip', 'exportToGame'],
   vps: ['status', 'install', 'password', 'resetPassword', 'openPanel', 'check', 'forget']
 }

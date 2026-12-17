@@ -11,6 +11,7 @@ import { useNow } from '../lib/hooks'
 import { Badge, Button, Card, EmptyState, Spinner, cx } from '../components/ui'
 import { StepRow } from '../dialogs/AddServerDialog'
 import { t } from '@shared/i18n'
+import { useCan } from '../access'
 
 const CATEGORIES: { id: UpdateCategory; title: () => string }[] = [
   { id: 'core', title: () => t("Ядро Minecraft") },
@@ -31,7 +32,7 @@ function ItemRow({ item, selected, onSelect, onPin }: { item: UpdateItem; select
   const selectable = item.status === 'update' && !item.pinned && item.missingDependencies.length === 0
   return (
     <div className="flex items-start gap-3 border-b border-line-soft px-3 py-2.5 last:border-0">
-      <input type="checkbox" className="mt-1 size-4 accent-[#22c55e]" disabled={!selectable} checked={selected && selectable} onChange={(e) => onSelect(e.target.checked)} />
+      <input type="checkbox" className="mt-1 size-4 accent-brand" disabled={!selectable} checked={selected && selectable} onChange={(e) => onSelect(e.target.checked)} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="truncate text-[13px] font-semibold">{item.name}</span>
@@ -66,7 +67,7 @@ function ItemRow({ item, selected, onSelect, onPin }: { item: UpdateItem; select
         ))}
       </div>
       <button
-        className={cx('rounded-md p-1.5 hover:bg-elevated', item.pinned ? 'text-[#c4b5fd]' : 'text-ink-3 hover:text-ink')}
+        className={cx('rounded-md p-1.5 hover:bg-elevated', item.pinned ? 'text-violet-ink' : 'text-ink-3 hover:text-ink')}
         title={item.pinned ? t("Снять закрепление") : t("Закрепить текущую версию: не предлагать обновления")}
         onClick={onPin}
       >
@@ -107,6 +108,53 @@ function HistoryRow({ h, onRollback, onWorld }: { h: UpdateHistoryEntry; onRollb
       </ul>
       {h.message && <div className="mt-1 text-[11.5px] text-ink-3">{h.message}</div>}
     </div>
+  )
+}
+
+/** An interrupted update could not be undone: the server stays stopped until the owner has checked its files. */
+function RecoveryBlock({ serverId, reason, onCleared }: { serverId: string; reason: string; onCleared: () => void }) {
+  const confirm = useApp((s) => s.confirm)
+  const canClear = useCan('app.settings')
+  const [busy, setBusy] = useState(false)
+  return (
+    <Card className="shrink-0 border-danger/50 bg-danger/5 p-4">
+      <div className="flex items-start gap-3">
+        <AlertTriangle className="mt-0.5 size-5 shrink-0 text-danger-ink" />
+        <div className="min-w-0 flex-1 text-[12.5px]">
+          <div className="text-[14px] font-semibold">{t("Запуск заблокирован: обновление не удалось откатить")}</div>
+          <div className="mt-1 text-ink-2">{t("Обновление было прервано (сбой, выключение), и вернуть прежние файлы автоматически не получилось. Чтобы не запустить сервер с наполовину заменёнными файлами, BlockPilot его не запускает.")}</div>
+          <div className="mt-1.5 rounded-md bg-black/20 px-2 py-1 font-mono text-[11.5px] text-ink-3">{reason}</div>
+          <div className="mt-1.5 text-ink-2">{t("Проверьте ядро и папки mods / plugins (или восстановите бэкап, сделанный перед обновлением), затем разрешите запуск.")}</div>
+          {canClear ? (
+            <Button
+              className="mt-2.5"
+              size="sm"
+              variant="danger"
+              loading={busy}
+              icon={<ShieldCheck className="size-3.5" />}
+              onClick={async () => {
+                const r = await confirm({ title: t("Разрешить запуск?"), message: t("Сделайте это, только если файлы сервера в порядке. Журнал прерванного обновления будет сохранён рядом для справки."), confirmLabel: t("Файлы проверены, разрешить"), danger: true })
+                if (!r.ok) return
+                setBusy(true)
+                try {
+                  await api.updates.clearRecovery(serverId)
+                  useApp.getState().toast('success', t("Запуск снова разрешён"))
+                  onCleared()
+                } catch (e) {
+                  useApp.getState().toast('error', t("Не получилось"), errorMessage(e))
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            >
+              {t("Я проверил файлы — разрешить запуск")}
+            </Button>
+          ) : (
+            <div className="mt-2 text-ink-3">{t("Разрешить запуск может только владелец панели.")}</div>
+          )}
+        </div>
+      </div>
+    </Card>
   )
 }
 
@@ -207,6 +255,7 @@ export function UpdatesTab({ serverId }: { serverId: string }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto pr-1">
+      {status?.recoveryRequired && <RecoveryBlock serverId={serverId} reason={status.recoveryRequired} onCleared={load} />}
       <Card className="shrink-0 p-4">
         <div className="flex flex-wrap items-center gap-3">
           <div className="min-w-0 flex-1">
@@ -252,7 +301,7 @@ export function UpdatesTab({ serverId }: { serverId: string }) {
               progress={i === (progress.step ?? 0) ? progress.progress : undefined}
             />
           ))}
-          {progress.error && <div className="mt-1 text-[12px] text-[#fca5a5]">{progress.error}</div>}
+          {progress.error && <div className="mt-1 text-[12px] text-danger-ink">{progress.error}</div>}
         </Card>
       )}
 
@@ -294,7 +343,7 @@ export function UpdatesTab({ serverId }: { serverId: string }) {
       )}
 
       <Card className="shrink-0 overflow-hidden p-0">
-        <button className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-[12.5px] font-semibold hover:bg-white/[0.02]" onClick={() => setShowHistory(!showHistory)}>
+        <button className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-[12.5px] font-semibold hover:bg-fg/[0.02]" onClick={() => setShowHistory(!showHistory)}>
           <History className="size-4 text-ink-3" />
           {t("История обновлений ({0})", status?.history.length ?? 0)}
         </button>

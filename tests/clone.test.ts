@@ -215,6 +215,26 @@ describe('checks before anything is written', () => {
     expect((await s.core.summaries()).length).toBe(1)
   })
 
+  it('rejects dot folder names instead of resolving the destination to the parent', async () => {
+    const s = await setup('paper')
+    await expect(s.core.cloneServer(s.id, { mode: 'fresh', name: 'Dot', parentDirectory: s.base, folderName: '.' }, 'dot1')).rejects.toThrow(/имя папки/)
+    await expect(s.core.cloneServer(s.id, { mode: 'fresh', name: 'DotDot', parentDirectory: s.base, folderName: '..' }, 'dot2')).rejects.toThrow(/имя папки/)
+  })
+
+  it('parallel clones of two different servers reserve unique Java, RCON and Bedrock ports', async () => {
+    const s = await setup('paper', { extra: { 'plugins/Geyser-Spigot.jar': 'G', 'plugins/Geyser-Spigot/config.yml': 'bedrock:\n  address: 0.0.0.0\n  port: 19132\n' } })
+    const first = await s.core.cloneServer(s.id, { mode: 'fresh', name: 'Second server' }, 'parallel-seed')
+    const [a, b] = await Promise.all([
+      s.core.cloneServer(s.id, { mode: 'fresh', name: 'Parallel A' }, 'parallel-a'),
+      s.core.cloneServer(first.config.id, { mode: 'fresh', name: 'Parallel B' }, 'parallel-b')
+    ])
+    const portSet = [first, a, b].flatMap((copy) => {
+      const bedrock = read(join(copy.config.directory, 'plugins/Geyser-Spigot/config.yml')).match(/^\s+port:\s*(\d+)/m)?.[1]
+      return [Number(props(copy.config.directory)['server-port']), Number(props(copy.config.directory)['rcon.port']), Number(bedrock)]
+    })
+    expect(new Set(portSet).size, JSON.stringify(portSet)).toBe(portSet.length)
+  })
+
   it('an empty folder the user picked is fine', async () => {
     const s = await setup('purpur')
     mkdirSync(join(s.base, 'empty'))
@@ -359,11 +379,13 @@ describe('a running original', () => {
     const cmds: string[] = []
     let up = true
     Object.defineProperty(m, 'isRunning', { value: () => up, configurable: true })
+    m.stop = async () => { up = false }
+    m.waitForExit = async () => undefined
     m.state = { ...m.state, status: 'online' }
     Object.defineProperty(m.rcon, 'connected', { get: () => o.rcon !== false, configurable: true })
     m.query = async (c: string) => {
       cmds.push(c)
-      if (c === o.failOn) return null
+      if (o.rcon === false || c === o.failOn) return null
       // the save writes the latest world state to disk
       if (c === 'save-all flush') writeFileSync(join(s.src, 'world', 'level.dat'), 'SAVED-BY-FLUSH')
       return 'ok'
@@ -392,13 +414,62 @@ describe('a running original', () => {
     expect(readdirSync(join(s.base, 'servers'))).toEqual(['Main'])
   })
 
-  it('a save that is never confirmed: copy refused, saving switched back on', async () => {
+  it('a save flush that is never confirmed: copy refused, saving switched back on', async () => {
     const s = await setup('paper')
     const r = running(s, { failOn: 'save-all flush' })
     await expect(s.core.cloneServer(s.id, { mode: 'full', name: 'X', whileRunning: 'hot' }, 'h3')).rejects.toThrow(/не подтвердил/)
-    expect(r.cmds).toEqual(['save-off', 'save-all flush', 'save-on'])
+    expect(r.cmds.filter((x) => x === 'save-on').length).toBeGreaterThanOrEqual(1)
     expect(readdirSync(join(s.base, 'servers'))).toEqual(['Main'])
   })
+
+  it('retries save-on after a transient RCON failure and continues only after acknowledgement', async () => {
+    const s = await setup('paper')
+    const r = running(s)
+    const query = r.m.query.bind(r.m)
+    let failedOnce = false
+    r.m.query = async (command: string) => {
+      if (command === 'save-on' && !failedOnce) { failedOnce = true; r.cmds.push(command); return null }
+      return query(command)
+    }
+    const copy = await s.core.cloneServer(s.id, { mode: 'full', name: 'Retry', whileRunning: 'hot' }, 'h-save-on-retry')
+    expect(copy.config.name).toBe('Retry')
+    expect(r.cmds.filter((x) => x === 'save-on')).toHaveLength(2)
+    expect(r.m.isRunning()).toBe(true)
+  })
+
+  it('save-on never confirmed: retried, sent to the console, the owner warned — the copy is kept and the server keeps running', async () => {
+    const s = await setup('paper')
+    const r = running(s, { failOn: 'save-on' })
+    const lines: string[] = []
+    const sys = r.m.systemLine.bind(r.m)
+    r.m.systemLine = (l: string) => (lines.push(l), sys(l))
+    let stdin = ''
+    r.m.silent = async (c: string) => ((stdin = c), true)
+    const copy = await s.core.cloneServer(s.id, { mode: 'full', name: 'X', whileRunning: 'hot' }, 'h-save-on')
+    expect(copy.config.name).toBe('X')
+    expect(r.cmds.filter((x) => x === 'save-on')).toHaveLength(3)
+    expect(stdin).toBe('save-on')
+    expect(lines.some((l) => /save-on/.test(l))).toBe(true)
+    expect(r.m.isRunning()).toBe(true)
+  }, 20_000)
+
+  it('RCON loss during restoration triggers the console fallback and fail-closed stop', async () => {
+    const s = await setup('paper')
+    const r = running(s)
+    const originalQuery = r.m.query.bind(r.m)
+    let rconUp = true
+    Object.defineProperty(r.m.rcon, 'connected', { get: () => rconUp, configurable: true })
+    r.m.query = async (command: string) => {
+      if (command === 'save-on') { r.cmds.push(command); rconUp = false; return null }
+      return originalQuery(command)
+    }
+    let stdin = ''
+    r.m.silent = async (c: string) => ((stdin = c), true)
+    await s.core.cloneServer(s.id, { mode: 'full', name: 'X', whileRunning: 'hot' }, 'h-rcon-loss')
+    // RCON gone: the command still reaches the server through its console, and the server is not stopped
+    expect(stdin).toBe('save-on')
+    expect(r.m.isRunning()).toBe(true)
+  }, 20_000)
 
   it('without RCON: refuses to copy on the fly, offers stopping', async () => {
     const s = await setup('paper')

@@ -88,7 +88,7 @@ export function Sparkline({
       </svg>
       {hp && hv !== null && (
         <div
-          className="pointer-events-none absolute -top-7 z-10 -translate-x-1/2 whitespace-nowrap rounded-md border border-line bg-[#0f1115] px-1.5 py-0.5 text-[11px] text-ink shadow-lg"
+          className="pointer-events-none absolute -top-7 z-10 -translate-x-1/2 whitespace-nowrap rounded-md border border-line bg-deep px-1.5 py-0.5 text-[11px] text-ink shadow-lg"
           style={{ left: `${(hp[0] / W) * 100}%` }}
         >
           {format(hv)}

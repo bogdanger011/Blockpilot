@@ -10,7 +10,7 @@ import { t } from '@shared/i18n'
 
 function Section({ icon, title, text, children }: { icon: React.ReactNode; title: string; text: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-xl border border-line-soft bg-[#171a20] p-3">
+    <div className="rounded-xl border border-line-soft bg-card p-3">
       <div className="flex items-start gap-3">
         <div className="mt-0.5 text-ink-3">{icon}</div>
         <div className="min-w-0 flex-1">
@@ -148,7 +148,7 @@ export function ToolsDialog({ id }: { id: string }) {
             </>
           )}
           {!addons && (
-            <div className="rounded-xl border border-line-soft bg-[#171a20] p-3 text-[12px] text-ink-3">
+            <div className="rounded-xl border border-line-soft bg-card p-3 text-[12px] text-ink-3">
               {t("spark, Chunky и BlueMap — это моды и плагины, на Vanilla они не ставятся. Для них нужен сервер Paper или Fabric (мир можно перенести).")}
             </div>
           )}

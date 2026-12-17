@@ -61,7 +61,7 @@ function Section({ title, children, actions }: { title: string; children: React.
 
 function Stat({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-line-soft bg-[#171a20] px-3 py-2">
+    <div className="rounded-lg border border-line-soft bg-card px-3 py-2">
       <div className="flex items-center gap-1.5 text-[11px] text-ink-3">
         {icon}
         {label}
@@ -166,7 +166,7 @@ function DrawerBody({ serverId, p, onClose }: { serverId: string; p: PlayerInfo;
           <Row label={t("Страна / город")}>
             {p.geo ? (
               <>
-                {p.geo.countryCode && <span className="mr-1 rounded bg-white/8 px-1 text-[11px] font-semibold">{p.geo.countryCode}</span>}
+                {p.geo.countryCode && <span className="mr-1 rounded bg-fg/8 px-1 text-[11px] font-semibold">{p.geo.countryCode}</span>}
                 {[p.geo.country, p.geo.city].filter(Boolean).join(', ')}
               </>
             ) : (
@@ -192,7 +192,7 @@ function DrawerBody({ serverId, p, onClose }: { serverId: string; p: PlayerInfo;
             <Stat icon={<MapPin className="size-3.5" />} label={t("Измерение")} value={p.pos ? dimensionLabel(p.pos.dimension) : '—'} />
           </div>
           {p.pos && (
-            <div className="mt-2 flex items-center justify-between rounded-lg border border-line-soft bg-[#171a20] px-3 py-2 font-mono text-[12px]">
+            <div className="mt-2 flex items-center justify-between rounded-lg border border-line-soft bg-card px-3 py-2 font-mono text-[12px]">
               <span>
                 X {p.pos.x.toFixed(1)} · Y {p.pos.y.toFixed(1)} · Z {p.pos.z.toFixed(1)}
               </span>
@@ -226,7 +226,7 @@ function DrawerBody({ serverId, p, onClose }: { serverId: string; p: PlayerInfo;
           </div>
           {(p.banned || p.ipBanned) && (
             <div className="mt-2 flex items-center justify-between rounded-lg border border-danger/25 bg-danger/8 px-3 py-2 text-[12px]">
-              <span className="text-[#fca5a5]">
+              <span className="text-danger-ink">
                 {p.banned ? t("Забанен{0}", p.banReason ? `: ${p.banReason}` : '') : t("IP забанен")}
               </span>
               <div className="flex gap-1.5">

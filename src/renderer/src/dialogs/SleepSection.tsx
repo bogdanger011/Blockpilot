@@ -10,7 +10,7 @@ export function SleepSection({ value, onChange }: { value?: SleepSettings; onCha
   const s = value ?? DEFAULT_SLEEP
   const set = (patch: Partial<SleepSettings>) => onChange({ ...s, ...patch })
   return (
-    <div className="space-y-2.5 rounded-xl border border-line-soft bg-[#171a20] p-3 text-[12.5px]">
+    <div className="space-y-2.5 rounded-xl border border-line-soft bg-card p-3 text-[12.5px]">
       <div className="flex items-center gap-2 font-semibold">
         <Moon className="size-4 text-ink-3" />
         {t("Сон, когда никого нет")}
@@ -27,7 +27,7 @@ export function SleepSection({ value, onChange }: { value?: SleepSettings; onCha
             max={240}
             value={s.emptyMinutes}
             onChange={(e) => set({ emptyMinutes: Math.min(240, Math.max(1, Number(e.target.value) || 1)) })}
-            className="h-8 w-16 rounded-lg border border-line bg-[#14171c] px-2 text-[12.5px]"
+            className="h-8 w-16 rounded-lg border border-line bg-input px-2 text-[12.5px]"
           />
           <span className="text-ink-3">{t("мин")}</span>
           <Toggle checked={s.enabled} onChange={(v) => set({ enabled: v })} />

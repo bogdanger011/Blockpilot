@@ -450,6 +450,10 @@ export function diagnoseLog(log: string, crashReport?: { name: string; text: str
   const suspects = [...new Set([...text.matchAll(/Suspected Mods?: ([^\n]+)/g)].flatMap((m) => m[1].split(',').map((s) => s.trim())).filter((s) => s && !/^(None|Unknown)$/i.test(s)))]
   const mixinMod = /Mixin apply(?:ing)? for mod ([A-Za-z0-9_.-]+) failed/.exec(text)?.[1] ?? /from mod ([A-Za-z0-9_.-]+) failed injection check/.exec(text)?.[1]
   if (mixinMod && !suspects.includes(mixinMod)) suspects.push(mixinMod)
+  // a mod that failed while initialising: Fabric names it in the entrypoint error, Forge/NeoForge in the mod instance error
+  for (const m of text.matchAll(/Could not execute entrypoint stage '[^']+' due to errors, provided by '([A-Za-z0-9_.-]+)'/g)) if (!suspects.includes(m[1])) suspects.push(m[1])
+  for (const m of text.matchAll(/Failed to create mod instance\. ModID: ([A-Za-z0-9_.-]+)/g)) if (!suspects.includes(m[1])) suspects.push(m[1])
+  const startFailed = /Failed to start the minecraft server|Exception in server tick loop|Encountered an unexpected exception/i.test(text)
   const base = { at: Date.now(), suspects, crashReport: crashReport?.name, issues }
 
   const loaderBlocked = /Incompatible mods? found!|Mod resolution failed|Missing or unsupported mandatory dependencies/i.test(text)
@@ -478,7 +482,7 @@ export function diagnoseLog(log: string, crashReport?: { name: string; text: str
   if (/Failed to (?:load|read) level|Exception reading .*level\.dat|Corrupted chunk|Couldn't load chunk/i.test(text)) {
     return { ...base, hint: 'world', title: t("Повреждён мир"), explanation: t("Сервер не смог прочитать мир. Восстановите последний бэкап во вкладке «Бэкапы».") }
   }
-  if (suspects.length || crashReport) {
+  if (suspects.length || crashReport || startFailed) {
     return {
       ...base,
       hint: 'unknown',

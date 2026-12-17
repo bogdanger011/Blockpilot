@@ -65,7 +65,7 @@ function Slot({ item, selected, onClick, label }: { item?: InventoryItem; select
       title={item ? tooltip(item) : label}
       className={clsx(
         'slot-bg relative flex aspect-square w-full items-center justify-center rounded-md border transition-all',
-        selected ? 'border-brand ring-2 ring-brand/30' : 'border-[#2b303a] hover:border-[#454c59]',
+        selected ? 'border-brand ring-2 ring-brand/30' : 'border-line hover:border-line-strong',
         !item && 'cursor-default'
       )}
     >
@@ -79,7 +79,7 @@ function Slot({ item, selected, onClick, label }: { item?: InventoryItem; select
             />
           ) : (
             <span
-              className={clsx('flex size-[62%] items-center justify-center rounded-[5px] text-[10px] font-black text-white/95 shadow-inner', item.enchantments?.length && 'ring-2 ring-violet/70')}
+              className={clsx('flex size-[62%] items-center justify-center rounded-[5px] text-[10px] font-black text-fg/95 shadow-inner', item.enchantments?.length && 'ring-2 ring-violet/70')}
               style={{ background: `linear-gradient(135deg, ${color}, ${color}bb)` }}
             >
               {abbreviation(item.id)}
@@ -101,8 +101,8 @@ function NbtNode({ name, value, depth }: { name: string; value: unknown; depth: 
   if (!isObj) {
     return (
       <div className="flex gap-1.5 py-[1px] pl-4">
-        <span className="text-[#93c5fd]">{name}:</span>
-        <span className={typeof value === 'string' ? 'text-[#86efac]' : 'text-[#fcd34d]'}>{typeof value === 'string' ? `"${value}"` : String(value)}</span>
+        <span className="text-info-ink">{name}:</span>
+        <span className={typeof value === 'string' ? 'text-brand-ink' : 'text-warn-ink'}>{typeof value === 'string' ? `"${value}"` : String(value)}</span>
       </div>
     )
   }
@@ -111,7 +111,7 @@ function NbtNode({ name, value, depth }: { name: string; value: unknown; depth: 
     <div>
       <button className="flex items-center gap-1 py-[1px] text-left hover:text-ink" onClick={() => setOpen(!open)}>
         {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
-        <span className="text-[#93c5fd]">{name}</span>
+        <span className="text-info-ink">{name}</span>
         <span className="text-ink-3">
           {Array.isArray(value) ? `[${entries.length}]` : `{${entries.length}}`}
         </span>
@@ -177,7 +177,7 @@ export function InventoryView({
           </div>
           <div className="grid grid-cols-9 gap-1 border-t border-line-soft pt-1.5">
             {Array.from({ length: 9 }, (_, i) => i).map((slot) => (
-              <div key={slot} className={clsx('rounded-md', inv.selectedSlot === slot && 'ring-1 ring-white/40')}>
+              <div key={slot} className={clsx('rounded-md', inv.selectedSlot === slot && 'ring-1 ring-fg/40')}>
                 <Slot item={bySlot.get(slot)} onClick={() => pick(bySlot.get(slot))} selected={!!sel && sel === bySlot.get(slot)} />
               </div>
             ))}
@@ -186,7 +186,7 @@ export function InventoryView({
       </div>
 
       {sel && (
-        <div className="flex items-center gap-3 rounded-lg border border-line bg-[#171a20] p-2.5 animate-fade-in">
+        <div className="flex items-center gap-3 rounded-lg border border-line bg-card p-2.5 animate-fade-in">
           <div className="min-w-0 flex-1">
             <div className="truncate text-[12.5px] font-semibold">
               {sel.customName ? `«${sel.customName}» — ` : ''}
@@ -224,7 +224,7 @@ export function InventoryView({
         {t("NBT-инспектор (playerdata)")}
       </button>
       {showNbt && inv.nbt != null && (
-        <div className="console-text max-h-72 overflow-auto rounded-lg border border-line bg-[#0f1114] p-2 text-[11.5px]">
+        <div className="console-text max-h-72 overflow-auto rounded-lg border border-line bg-deep p-2 text-[11.5px]">
           <NbtNode name="root" value={inv.nbt} depth={0} />
         </div>
       )}

@@ -8,6 +8,7 @@ import { Button, Field, Input, Modal, ProgressBar, Segmented, Toggle } from '../
 import { LogoMark } from '../components/Logo'
 import { getLanguage, t } from '@shared/i18n'
 import { TelegramSection } from './TelegramSection'
+import { AppearanceSection } from './AppearanceSection'
 import { CurseForgeSection } from './CurseForgeSection'
 import { checkForUpdates, downloadUpdateManually, installUpdate } from '../updates'
 
@@ -35,7 +36,7 @@ function AccountSection() {
   const [busy, setBusy] = useState(false)
   if (!cloud?.enabled) return null
   return (
-    <div className="rounded-xl border border-line-soft bg-[#171a20] p-3">
+    <div className="rounded-xl border border-line-soft bg-card p-3">
       <div className="mb-2 flex items-center justify-between">
         <div className="text-[13px] font-semibold">{t("Аккаунт и лимиты")}</div>
         <Button
@@ -143,6 +144,8 @@ export function AppSettingsDialog() {
             ]}
           />
         </div>
+        <AppearanceSection />
+
         <Field label={t("Папка для бэкапов")} hint={t("По умолчанию: {0}. Внутри: <id сервера>/auto и <id сервера>/manual", info?.defaultBackupRoot ?? '')}>
           <div className="flex gap-2">
             <Input value={s.backupRoot} placeholder={info?.defaultBackupRoot} onChange={(e) => setS({ ...s, backupRoot: e.target.value })} />
@@ -179,7 +182,7 @@ export function AppSettingsDialog() {
             <Input value={s.afkMinutes} onChange={(e) => setS({ ...s, afkMinutes: Number(e.target.value) || 0 })} />
           </Field>
         </div>
-        <div className="space-y-2.5 rounded-xl border border-line-soft bg-[#171a20] p-3">
+        <div className="space-y-2.5 rounded-xl border border-line-soft bg-card p-3">
           <label className="flex items-center justify-between gap-3">
             <span>
               {t("Геолокация IP игроков")}
@@ -199,7 +202,7 @@ export function AppSettingsDialog() {
         {me?.multiUser && (
           <button
             type="button"
-            className="flex w-full items-center gap-3 rounded-xl border border-line-soft bg-[#171a20] p-3 text-left hover:border-line"
+            className="flex w-full items-center gap-3 rounded-xl border border-line-soft bg-card p-3 text-left hover:border-line"
             onClick={() => useApp.getState().openDialog({ kind: 'users' })}
           >
             <Users className="size-5 text-brand" />
@@ -216,7 +219,7 @@ export function AppSettingsDialog() {
 
         <CurseForgeSection />
 
-        <div className="rounded-xl border border-line-soft bg-[#171a20] p-3">
+        <div className="rounded-xl border border-line-soft bg-card p-3">
           <div className="flex items-center gap-3">
             <LogoMark size={40} />
             <div className="min-w-0 flex-1">

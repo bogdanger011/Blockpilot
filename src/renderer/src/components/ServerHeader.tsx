@@ -11,13 +11,16 @@ import { Badge, Button, IconButton, cx } from './ui'
 import { copyText } from '../lib/storage'
 import { dateLocale, t } from '@shared/i18n'
 import { HEALTH } from '../dialogs/WatchdogSection'
+import { useCan } from '../access'
 
 export function ServerHeader({ server }: { server: ServerSummary }) {
   const now = useNow(1000)
   const { config, state } = server
   const id = config.id
+  const canNetwork = useCan('network.manage', id)
   const st = state.status
   const running = st === 'starting' || st === 'online' || st === 'stopping'
+  const [restarting, setRestarting] = useState(false)
   const uptime = state.startedAt ? formatDuration(now - state.startedAt) : '—'
   const openDialog = useApp((s) => s.openDialog)
 
@@ -49,14 +52,16 @@ export function ServerHeader({ server }: { server: ServerSummary }) {
             <Clock className="size-3.5" /> {t("Аптайм:")} <span className="text-ink-2 tabular-nums">{running ? uptime : '—'}</span>
           </span>
           <AddressMenu server={server} />
-          {state.lastError && !running && <span className="truncate text-[#f87171]">⚠ {state.lastError}</span>}
+          {state.lastError && !running && <span className="truncate text-danger-ink">⚠ {state.lastError}</span>}
         </div>
       </div>
 
       <div className="flex items-center gap-2">
-        <Button icon={<Share2 className="size-4" />} onClick={() => openDialog({ kind: 'connect', id })} title={t("Как друзьям подключиться к серверу")}>
-          <span className="max-[1480px]:hidden">{t("Друзьям")}</span>
-        </Button>
+        {canNetwork && (
+          <Button icon={<Share2 className="size-4" />} onClick={() => openDialog({ kind: 'connect', id })} title={t("Как друзьям подключиться к серверу")}>
+            <span className="max-[1480px]:hidden">{t("Друзьям")}</span>
+          </Button>
+        )}
         {!api.isWeb && (
           <IconButton title={t("Открыть папку сервера")} onClick={() => void run(() => api.servers.openFolder(id))}>
           <FolderOpen className="size-4" />
@@ -89,7 +94,7 @@ export function ServerHeader({ server }: { server: ServerSummary }) {
           START
         </Button>
         <Button
-          variant="warn-solid"
+          variant="stop-soft"
           size="lg"
           icon={<Square className="size-3.5 fill-current" />}
           disabled={st !== 'online' && st !== 'starting' && !state.sleeping}
@@ -100,14 +105,21 @@ export function ServerHeader({ server }: { server: ServerSummary }) {
           STOP
         </Button>
         <Button
-          variant="info-solid"
+          variant="accent-soft"
           size="lg"
           icon={<RotateCw className="size-4" />}
           disabled={st !== 'online'}
-          className={cx(st !== 'online' && 'opacity-45')}
-          loading={st === 'stopping' || st === 'starting'}
+          // spins only for a restart started here (not for a plain STOP or START)
+          loading={restarting}
           title={t("Перезапустить сервер с сохранением мира")}
-          onClick={() => void run(() => api.servers.restart(id))}
+          onClick={async () => {
+            setRestarting(true)
+            try {
+              await run(() => api.servers.restart(id))
+            } finally {
+              setRestarting(false)
+            }
+          }}
         >
           RELOAD
         </Button>
@@ -187,7 +199,7 @@ function AddressMenu({ server }: { server: ServerSummary }) {
             <AddressItem key={v.address} icon={<Network className="size-4" />} label={v.name} value={`${v.address}:${port}`} note={t("Для друзей в той же сети {0}", v.name)} onCopy={copy} />
           ))}
           <button
-            className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left hover:bg-white/5"
+            className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left hover:bg-fg/5"
             onClick={() => {
               setOpen(false)
               openDialog({ kind: 'connect', id: server.config.id })
@@ -207,7 +219,7 @@ function AddressMenu({ server }: { server: ServerSummary }) {
 
 function AddressItem({ icon, label, value, note, onCopy }: { icon: ReactNode; label: string; value: string; note: string; onCopy: (v: string) => void }) {
   return (
-    <button className="group flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left hover:bg-white/5" onClick={() => onCopy(value)}>
+    <button className="group flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left hover:bg-fg/5" onClick={() => onCopy(value)}>
       <span className="mt-0.5 shrink-0 text-ink-3">{icon}</span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center justify-between gap-3 text-[12.5px] whitespace-nowrap text-ink">

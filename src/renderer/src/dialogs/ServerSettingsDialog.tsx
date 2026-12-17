@@ -133,13 +133,13 @@ export function ServerSettingsDialog({ id }: { id: string }) {
             value={cfg.jvmArgs}
             onChange={(e) => set('jvmArgs', e.target.value)}
             rows={3}
-            className="console-text w-full rounded-lg border border-line bg-[#14171c] p-2 text-[11.5px] focus:border-brand/60 focus:outline-none"
+            className="console-text w-full rounded-lg border border-line bg-input p-2 text-[11.5px] focus:border-brand/60 focus:outline-none"
           />
         </Field>
         <Field label={t("Аргументы сервера")}>
           <Input value={cfg.serverArgs} onChange={(e) => set('serverArgs', e.target.value)} placeholder="nogui" />
         </Field>
-        <div className="space-y-2.5 rounded-xl border border-line-soft bg-[#171a20] p-3 text-[12.5px]">
+        <div className="space-y-2.5 rounded-xl border border-line-soft bg-card p-3 text-[12.5px]">
           <label className="flex items-center justify-between">
             <span>
               {t("Автонастройка RCON")}

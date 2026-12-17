@@ -78,7 +78,7 @@ export function ModDoctorDialog({ id, fromStart }: { id: string; fromStart?: boo
       ) : (
         <div className="space-y-3">
           {result && (
-            <div className="rounded-xl border border-line-soft bg-[#171a20] p-3 text-[12px] animate-fade-in">
+            <div className="rounded-xl border border-line-soft bg-card p-3 text-[12px] animate-fade-in">
               {result.fixed.length > 0 && (
                 <div className="flex gap-2 text-brand">
                   <CheckCircle2 className="mt-0.5 size-4 shrink-0" />
@@ -86,7 +86,7 @@ export function ModDoctorDialog({ id, fromStart }: { id: string; fromStart?: boo
                 </div>
               )}
               {result.failed.map((f) => (
-                <div key={f.modId} className="mt-1 flex gap-2 text-[#fca5a5]">
+                <div key={f.modId} className="mt-1 flex gap-2 text-danger-ink">
                   <XCircle className="mt-0.5 size-4 shrink-0" />
                   <span>
                     {f.modId}: {f.error}
@@ -107,7 +107,7 @@ export function ModDoctorDialog({ id, fromStart }: { id: string; fromStart?: boo
             <div className="max-h-[52vh] space-y-2 overflow-auto pr-1">
               {report.issues.map((i) => (
                 <div key={`${i.kind}:${i.modId}`} className={cx('flex items-start gap-3 rounded-xl border p-3', i.severity === 'error' ? 'border-danger/25 bg-danger/6' : 'border-warn/25 bg-warn/6')}>
-                  {i.severity === 'error' ? <XCircle className="mt-0.5 size-4 shrink-0 text-[#f87171]" /> : <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warn" />}
+                  {i.severity === 'error' ? <XCircle className="mt-0.5 size-4 shrink-0 text-danger-ink" /> : <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warn" />}
                   <div className="min-w-0 flex-1">
                     <div className="text-[11px] font-semibold tracking-wide text-ink-3 uppercase">{KIND_LABEL[i.kind]}</div>
                     <div className="text-[12.5px] leading-relaxed">{i.message}</div>

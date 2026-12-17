@@ -67,6 +67,8 @@ export interface ServerConfig {
   clonedFrom?: { id: string; name: string; at: number; mode: CloneMode }
   /** Update Center: components kept at their current version (UpdateItem.key). */
   updatePins?: string[]
+  /** SHA-1 of mod/plugin files the owner trusts despite a security finding. */
+  trustedJars?: string[]
   /** Health monitoring and recovery; absent = off (the classic autoRestart still applies). */
   watchdog?: WatchdogSettings
 }
@@ -176,6 +178,8 @@ export interface UpdateCenterStatus {
   history: UpdateHistoryEntry[]
   /** A transaction is running for this server. */
   busy: boolean
+  /** An interrupted update could not be undone: starting is blocked until the owner allows it. */
+  recoveryRequired?: string
 }
 
 /** full = everything incl. worlds and player data; fresh = core, mods, plugins, configs — a new world on start. */
@@ -380,7 +384,7 @@ export interface ModDoctorReport {
   issues: ModIssue[]
 }
 
-export type CrashHint = 'mods' | 'memory' | 'port' | 'eula' | 'java' | 'world' | 'unknown'
+export type CrashHint = 'mods' | 'memory' | 'port' | 'eula' | 'java' | 'world' | 'config' | 'unknown'
 
 export interface CrashDiagnosis {
   at: number
@@ -392,6 +396,8 @@ export interface CrashDiagnosis {
   suspects: string[]
   /** crash-reports/… file name, when one was written. */
   crashReport?: string
+  /** Damaged config files (relative paths) for hint 'config'. */
+  files?: string[]
 }
 
 export interface ModFixResult {
@@ -578,6 +584,34 @@ export interface ModInfo {
   iconDataUrl?: string
   sha1?: string
   update?: ModUpdateInfo
+}
+
+export type ModRisk = 'verified' | 'unknown' | 'suspicious' | 'danger'
+
+export interface ModFinding {
+  kind: 'ioc' | 'executable' | 'remote-code' | 'broken' | 'host'
+  level: 'danger' | 'suspicious'
+  detail: string
+}
+
+export interface ModSecurityItem {
+  folder: string
+  fileName: string
+  sha1: string
+  enabled: boolean
+  /** verified = Modrinth distributes exactly this file and nothing dangerous was found in it. */
+  risk: ModRisk
+  findings: ModFinding[]
+  projectId?: string
+  trusted: boolean
+}
+
+export interface ModSecurityReport {
+  scannedAt: number
+  items: ModSecurityItem[]
+  /** Traces of known malware on this machine itself. */
+  host: ModFinding[]
+  modrinth: 'ok' | 'offline' | 'skipped'
 }
 
 export interface ModInstallResult {

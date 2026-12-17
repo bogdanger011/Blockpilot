@@ -161,6 +161,7 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       add: (input) => core.addServer(input).finally(syncCloud),
       update: (id, patch) => core.updateServer(id, patch),
       remove: (id, deleteFiles) => core.removeServer(id, deleteFiles).finally(syncCloud),
+      resetBrokenConfigs: (id) => core.resetBrokenConfigs(id),
       dismissDiagnosis: async (id) => {
         const s = core.server(id)
         if (s.state.diagnosis) s.setState({ diagnosis: undefined })
@@ -171,11 +172,7 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
         core.watchdog.onManualStop(id)
         core.server(id).forceStop()
       },
-      restart: async (id) => {
-        core.checkLicense(false)
-        await core.sleep.beforeStart(id)
-        await core.server(id).restart()
-      },
+      restart: (id) => core.restartServer(id),
       acceptEula: (id) => core.server(id).acceptEula(),
       sendCommand: (id, command) => core.server(id).exec(command, 'stdin'),
       getLogs: (id) => core.server(id).getLogs(),
@@ -306,7 +303,8 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       check: (id) => core.checkUpdates(id),
       apply: (id, keys, taskId) => core.applyUpdates(id, keys, taskId),
       rollback: (id, txId, taskId) => core.rollbackUpdate(id, txId, taskId),
-      setPinned: (id, key, pinned) => core.setUpdatePinned(id, key, pinned)
+      setPinned: (id, key, pinned) => core.setUpdatePinned(id, key, pinned),
+      clearRecovery: (id) => core.clearUpdateRecovery(id)
     },
     world: {
       localWorlds: () => listLocalWorlds(),
@@ -437,6 +435,8 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       setGamerule: (id, name, value) => core.setGamerule(id, name, value)
     },
     mods: {
+      securityScan: (id) => core.modSecurityScan(id),
+      trustJar: (id, sha1, trusted) => core.trustJar(id, sha1, trusted),
       list: (id) => core.mods.list(id, core.modRef(id)),
       setEnabled: async (id, folder, fileName, enabled) => {
         await core.mods.setEnabled(core.modRef(id), folder, fileName, enabled)

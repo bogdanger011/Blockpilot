@@ -7,11 +7,24 @@ import { t } from './i18n'
  * Legacy versions (Java 8) need exactly 8: old Forge breaks on 9+. Modern ones run on any newer Java,
  * so the closest version at or above the requirement wins.
  */
+/**
+ * Java that the Minecraft launcher keeps for itself (.minecraft/runtime, the Microsoft Store launcher): the
+ * launcher replaces or deletes it on its own updates, so a server should not depend on it.
+ */
+export function isLauncherRuntime(path: string): boolean {
+  return /[\\/]\.minecraft[\\/]runtime[\\/]|[\\/]Minecraft Launcher[\\/]runtime[\\/]|[\\/]Packages[\\/]Microsoft\.4297127D64EC6/i.test(path)
+}
+
+/** BlockPilot's own Java first, then system installs, the launcher's runtimes last. */
+const javaRank = (j: JavaInstall) => (j.managed ? 0 : isLauncherRuntime(j.path) ? 2 : 1)
+
 export function pickJava(installs: JavaInstall[], required: number): JavaInstall | undefined {
-  const exact = installs.find((j) => j.major === required)
-  if (exact) return exact
-  if (required <= 8) return undefined
-  return [...installs].filter((j) => j.major >= required).sort((a, b) => a.major - b.major)[0]
+  const exact = installs.filter((j) => j.major === required).sort((a, b) => javaRank(a) - javaRank(b))[0]
+  if (exact && javaRank(exact) < 2) return exact
+  if (required <= 8) return exact
+  const newer = [...installs].filter((j) => j.major > required && javaRank(j) < 2).sort((a, b) => a.major - b.major)[0]
+  // a stable newer Java beats the launcher's exact one; the launcher's is still better than none
+  return newer ?? exact ?? [...installs].filter((j) => j.major >= required).sort((a, b) => a.major - b.major)[0]
 }
 
 export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {

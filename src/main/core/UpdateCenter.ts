@@ -7,7 +7,7 @@
 // here: that is a backup restore, a separate step with its own warning.
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, existsSync } from 'node:fs'
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, posix, resolve, sep } from 'node:path'
 import type { ServerType, UpdateCategory, UpdateCheck, UpdateHistoryEntry, UpdateItem } from '@shared/types'
 import { downloadFile, getJson } from './http'
@@ -426,11 +426,19 @@ export class UpdateCenter {
   async rollback(s: UpdateServer, txId: string, host: UpdateHost): Promise<UpdateHistoryEntry> {
     if (this.busy.has(s.id)) throw new Error(t("Обновление этого сервера уже идёт"))
     if (!/^[\w-]+$/.test(txId)) throw new Error(t("Неверный идентификатор"))
-    const snap = join(s.dir, STAGE, txId, 'journal.json')
-    const journal = JSON.parse(await readFile(snap, 'utf8').catch(() => 'null')) as Journal | null
-    if (!journal) throw new Error(t("Файлы прежней версии для этого обновления не сохранились"))
+    // Acquire synchronously, before the first await: concurrent rollback calls cannot pass this point together.
     this.busy.add(s.id)
-    const original = (await this.history(s.id)).find((h) => h.id === txId)
+    const snap = join(s.dir, STAGE, txId, 'journal.json')
+    let journal: Journal | null = null
+    try {
+      journal = JSON.parse(await readFile(snap, 'utf8')) as Journal
+      if (!journal || !Array.isArray(journal.ops) || !journal.jarFile || !['applying', 'verifying', 'done'].includes(journal.state)) throw new Error('Invalid update journal')
+    } catch (e) {
+      this.busy.delete(s.id)
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw new Error(t("Файлы прежней версии для этого обновления не сохранились"))
+      throw new Error(t("Журнал обновления повреждён; запуск и откат требуют ручной проверки"))
+    }
+    const original = (await this.history(s.id).catch(() => [])).find((h) => h.id === txId)
     const entry: UpdateHistoryEntry = { id: `${txId}-rollback`, at: Date.now(), kind: 'rollback', result: 'failed', items: (original?.items ?? []).map((i) => ({ ...i, from: i.to, to: i.from })), canRollback: false }
     const wasRunning = s.isRunning()
     try {
@@ -484,20 +492,52 @@ export class UpdateCenter {
    */
   async recover(dir: string, setJarFile: (jar: string) => Promise<void>): Promise<string | null> {
     const file = join(dir, STAGE, 'journal.json')
-    const journal = JSON.parse(await readFile(file, 'utf8').catch(() => 'null')) as Journal | null
-    if (!journal || journal.state === 'done') return null
+    let raw: string
+    try { raw = await readFile(file, 'utf8') } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
+      throw e
+    }
+    let journal: Journal
+    try {
+      journal = JSON.parse(raw) as Journal
+      if (!journal || typeof journal.tx !== 'string' || !/^[\w-]+$/.test(journal.tx) || !Array.isArray(journal.ops) || !journal.jarFile || typeof journal.jarFile.before !== 'string' || typeof journal.jarFile.after !== 'string' || !['applying', 'verifying', 'done'].includes(journal.state)) throw new Error('invalid schema')
+      for (const op of journal.ops) {
+        if (!op || typeof op.to !== 'string' || (op.from !== undefined && typeof op.from !== 'string') || (op.kept !== undefined && typeof op.kept !== 'string')) throw new Error('invalid operation')
+        inside(dir, op.to)
+        if (op.from !== undefined) inside(dir, op.from)
+        if (op.kept !== undefined) inside(dir, op.kept)
+      }
+    } catch { throw new Error(t("Журнал обновления повреждён; автоматический запуск запрещён")) }
+    if (journal.state === 'done') return null
     await this.undo(dir, journal, { setJarFile })
     await rm(join(dir, STAGE, journal.tx, 'new'), { recursive: true, force: true })
     return t("Прерванное обновление {0} откачено при запуске", journal.tx)
   }
 
+  /** Moves a live journal the recovery could not use aside (for a manual look); returns its new name. */
+  async setAsideJournal(dir: string): Promise<string | null> {
+    const live = join(dir, STAGE, 'journal.json')
+    if (!existsSync(live)) return null
+    const kept = join(dir, STAGE, `journal.manual-check-${Date.now()}.json`)
+    await rename(live, kept)
+    return kept
+  }
+
   private async writeJournal(dir: string, journal: Journal): Promise<void> {
     await mkdir(join(dir, STAGE, journal.tx), { recursive: true })
     const data = JSON.stringify(journal, null, 1)
-    // the live journal (recovery) and the transaction's own copy (manual rollback later)
-    if (journal.state !== 'done') await writeFile(join(dir, STAGE, 'journal.json'), data)
+    const atomicWrite = async (target: string, contents: string) => {
+      const temp = `${target}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
+      try {
+        const handle = await open(temp, 'wx', 0o600)
+        try { await handle.writeFile(contents, 'utf8'); await handle.sync() } finally { await handle.close() }
+        await rename(temp, target)
+      } catch (e) { await rm(temp, { force: true }).catch(() => undefined); throw e }
+    }
+    // Keep both recovery journal and transaction snapshot durable before proceeding.
+    if (journal.state !== 'done') await atomicWrite(join(dir, STAGE, 'journal.json'), data)
     else await rm(join(dir, STAGE, 'journal.json'), { force: true })
-    await writeFile(join(dir, STAGE, journal.tx, 'journal.json'), data)
+    await atomicWrite(join(dir, STAGE, journal.tx, 'journal.json'), data)
   }
 
   private async pruneSnapshots(dir: string, keep: string): Promise<void> {

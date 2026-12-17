@@ -10,7 +10,7 @@ export function ScheduleSection({ value, onChange }: { value?: ServerSchedule; o
   const s = value ?? EMPTY_SCHEDULE
   const set = (patch: Partial<ServerSchedule>) => onChange({ ...s, ...patch })
   return (
-    <div className="space-y-2.5 rounded-xl border border-line-soft bg-[#171a20] p-3 text-[12.5px]">
+    <div className="space-y-2.5 rounded-xl border border-line-soft bg-card p-3 text-[12.5px]">
       <div className="flex items-center gap-2 font-semibold">
         <CalendarClock className="size-4 text-ink-3" />
         {t("Расписание")}
@@ -21,7 +21,7 @@ export function ScheduleSection({ value, onChange }: { value?: ServerSchedule; o
           <span className="block text-[11px] text-ink-3">{t("Освобождает память и убирает накопившиеся лаги. Время — по часам компьютера.")}</span>
         </span>
         <div className="flex items-center gap-2">
-          <input type="time" value={s.restartTime} onChange={(e) => set({ restartTime: e.target.value })} className="h-8 rounded-lg border border-line bg-[#14171c] px-2 text-[12.5px]" />
+          <input type="time" value={s.restartTime} onChange={(e) => set({ restartTime: e.target.value })} className="h-8 rounded-lg border border-line bg-input px-2 text-[12.5px]" />
           <Toggle checked={s.restartEnabled} onChange={(v) => set({ restartEnabled: v })} />
         </div>
       </label>
@@ -45,7 +45,7 @@ export function ScheduleSection({ value, onChange }: { value?: ServerSchedule; o
               type="time"
               value={c.time}
               onChange={(e) => set({ commands: s.commands.map((x, j) => (j === i ? { ...x, time: e.target.value } : x)) })}
-              className="h-8 rounded-lg border border-line bg-[#14171c] px-2 text-[12.5px]"
+              className="h-8 rounded-lg border border-line bg-input px-2 text-[12.5px]"
             />
             <Input value={c.command} placeholder="say Доброе утро! / time set day" onChange={(e) => set({ commands: s.commands.map((x, j) => (j === i ? { ...x, command: e.target.value } : x)) })} />
             <button className="rounded-md p-1 text-ink-3 hover:bg-elevated hover:text-ink" onClick={() => set({ commands: s.commands.filter((_, j) => j !== i) })}>

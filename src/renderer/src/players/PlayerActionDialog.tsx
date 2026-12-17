@@ -169,7 +169,7 @@ function ActionForm({ serverId, kind, player }: { serverId: string; kind: Action
             </Field>
             {kind === 'ban' && player.ip && (
               <label className="flex cursor-pointer items-center gap-2 text-[12.5px]">
-                <input type="checkbox" className="size-4 accent-[#22c55e]" checked={alsoIp} onChange={(e) => setAlsoIp(e.target.checked)} />
+                <input type="checkbox" className="size-4 accent-brand" checked={alsoIp} onChange={(e) => setAlsoIp(e.target.checked)} />
                 {t("Также забанить IP")} <span className="font-mono text-ink-2">{player.ip}</span>
               </label>
             )}

@@ -10,7 +10,7 @@ import { t } from '@shared/i18n'
 export function ConsentScreen() {
   const [busy, setBusy] = useState(false)
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0b0d10]/90 p-6 backdrop-blur-sm animate-fade-in">
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-deep/90 p-6 backdrop-blur-sm animate-fade-in">
       <div className="w-full max-w-[560px] rounded-2xl border border-line bg-panel p-6 shadow-2xl animate-pop-in">
         <div className="mb-4 flex items-center gap-3">
           <LogoMark size={40} />
@@ -23,8 +23,8 @@ export function ConsentScreen() {
           {t("BlockPilot подключается к облачному сервису: он хранит лимит серверов, покупки через Telegram и помогает поддержке. Без него программа не работает.")}
         </p>
         <div className="mt-3 grid grid-cols-2 gap-3 text-[12px]">
-          <div className="rounded-xl border border-line-soft bg-[#171a20] p-3">
-            <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-[#4ade80]">
+          <div className="rounded-xl border border-line-soft bg-card p-3">
+            <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-brand-ink">
               <Check className="size-3.5" /> {t("Отправляется")}
             </div>
             <ul className="list-disc space-y-0.5 pl-4 text-ink-2">
@@ -34,8 +34,8 @@ export function ConsentScreen() {
               <li>{t("Telegram ID и @username — только если привяжете")}</li>
             </ul>
           </div>
-          <div className="rounded-xl border border-line-soft bg-[#171a20] p-3">
-            <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-[#f87171]">
+          <div className="rounded-xl border border-line-soft bg-card p-3">
+            <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-danger-ink">
               <X className="size-3.5" /> {t("Не отправляется")}
             </div>
             <ul className="list-disc space-y-0.5 pl-4 text-ink-2">
@@ -74,7 +74,7 @@ export function ConsentScreen() {
 export function BanScreen({ reason }: { reason?: string }) {
   const [busy, setBusy] = useState(false)
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0b0d10]/95 p-6 animate-fade-in">
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-deep/95 p-6 animate-fade-in">
       <div className="w-full max-w-[480px] rounded-2xl border border-danger/35 bg-panel p-6 text-center shadow-2xl">
         <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-danger/15">
           <Ban className="size-6 text-danger" />

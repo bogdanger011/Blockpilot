@@ -190,10 +190,10 @@ export function AdminTab({ serverId }: { serverId: string }) {
           </div>
           <div className="max-h-48 overflow-y-auto px-3 pb-3">
             {lists?.whitelist.map((p) => (
-              <div key={p.name} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-white/[0.03]">
+              <div key={p.name} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-fg/[0.03]">
                 <Avatar name={p.name} uuid={p.uuid} size={20} />
                 <span className="flex-1 text-[12.5px]">{p.name}</span>
-                <button className="rounded p-1 text-ink-3 hover:text-[#fca5a5] disabled:opacity-30" disabled={!online} title={t("Убрать")} onClick={async () => {
+                <button className="rounded p-1 text-ink-3 hover:text-danger-ink disabled:opacity-30" disabled={!online} title={t("Убрать")} onClick={async () => {
                   await doAction(serverId, { type: 'whitelist-remove', player: p.name }, t("{0} удалён из whitelist", p.name))
                   setTimeout(() => void loadLists(), 600)
                 }}>
@@ -222,11 +222,11 @@ export function AdminTab({ serverId }: { serverId: string }) {
           </div>
           <div className="max-h-44 overflow-y-auto px-3 pb-3">
             {lists?.ops.map((p) => (
-              <div key={p.name} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-white/[0.03]">
+              <div key={p.name} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-fg/[0.03]">
                 <Avatar name={p.name} uuid={p.uuid} size={20} />
                 <span className="flex-1 text-[12.5px]">{p.name}</span>
                 <Badge tone="violet">LVL {p.level}</Badge>
-                <button className="rounded p-1 text-ink-3 hover:text-[#fca5a5] disabled:opacity-30" disabled={!online} title={t("Снять OP")} onClick={async () => {
+                <button className="rounded p-1 text-ink-3 hover:text-danger-ink disabled:opacity-30" disabled={!online} title={t("Снять OP")} onClick={async () => {
                   await doAction(serverId, { type: 'deop', player: p.name }, t("{0}: OP снят", p.name))
                   setTimeout(() => void loadLists(), 600)
                 }}>
@@ -241,7 +241,7 @@ export function AdminTab({ serverId }: { serverId: string }) {
         <Card icon={<Gavel className="size-4" />} title={t("Баны")} subtitle={lists ? t("{0} игроков · {1} IP", lists.bannedPlayers.length, lists.bannedIps.length) : ''}>
           <div className="max-h-56 overflow-y-auto p-3">
             {lists?.bannedPlayers.map((b) => (
-              <div key={b.name} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-white/[0.03]">
+              <div key={b.name} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-fg/[0.03]">
                 <Avatar name={b.name} uuid={b.uuid} size={20} />
                 <div className="min-w-0 flex-1">
                   <div className="text-[12.5px]">{b.name}</div>
@@ -256,7 +256,7 @@ export function AdminTab({ serverId }: { serverId: string }) {
               </div>
             ))}
             {lists?.bannedIps.map((b) => (
-              <div key={b.ip} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-white/[0.03]">
+              <div key={b.ip} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-fg/[0.03]">
                 <Badge tone="red">IP</Badge>
                 <div className="min-w-0 flex-1">
                   <div className="font-mono text-[12px]">{b.ip}</div>
