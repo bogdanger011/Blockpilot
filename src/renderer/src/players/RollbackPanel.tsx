@@ -258,7 +258,7 @@ function TimelineBlock({ serverId, player, unlocked, onPick }: { serverId: strin
                       ) : p.lost.length || p.gained.length ? (
                         <div className="flex flex-wrap items-center gap-1">
                           {p.lost.slice(0, 8).map((it) => (
-                            <div key={`l-${it.id}`} className="w-7 rounded-md ring-1 ring-danger/50" title={t("Пропало: {0} ×{1}", it.id, it.count)}>
+                            <div key={`l-${it.id}`} className="w-10 rounded-md ring-1 ring-danger/50" title={t("Пропало: {0} ×{1}", it.id, it.count)}>
                               <Slot item={{ slot: -1, id: it.id, count: it.count }} />
                             </div>
                           ))}
