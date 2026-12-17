@@ -811,6 +811,8 @@ export interface BackupInfo {
   scope: BackupScope
   worlds: string[]
   serverVersion?: string
+  /** The archive exists but is not certain to be complete (e.g. the server did not confirm save-all). */
+  warning?: string
 }
 
 export interface BackupStatus {

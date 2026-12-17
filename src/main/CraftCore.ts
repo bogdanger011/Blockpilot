@@ -347,6 +347,8 @@ export class CraftCore {
     this.monitor.on('sample', (id: string, sample, memMaxMB: number) => opts.emit('server:stats', { serverId: id, sample, memMaxMB }))
     this.backups.on('status', (st) => opts.emit('backup:status', st))
     this.backups.on('changed', (id: string) => opts.emit('backups:changed', { serverId: id }))
+    // world saving could not be turned back on after a hot backup: the owner must know right away
+    this.backups.on('critical', ({ serverId, message }: { serverId: string; message: string }) => void this.telegram.notify(`🚨 <b>${escapeHtml(this.processes.all().find((s) => s.id === serverId)?.config.name ?? serverId)}</b>: ${escapeHtml(message)}`, 'crash'))
     for (const cfg of this.serversStore.get().servers) this.attach(this.normalize(cfg))
     this.recovered = this.recoverUpdates()
     this.sleep = new SleepService({
@@ -814,7 +816,7 @@ export class CraftCore {
     this.bus.on('backup:status', (b: BackupStatus) => {
       const was = backupRunning.get(b.serverId)
       backupRunning.set(b.serverId, b.running)
-      if (was && !b.running) void this.telegram.notify(b.lastError ? tr("⚠️ Бэкап <b>{0}</b> не удался: {1}", name(b.serverId), escapeHtml(b.lastError)) : tr("💾 Бэкап <b>{0}</b> готов", name(b.serverId)), b.lastError ? 'crash' : 'backups')
+      if (was && !b.running) void this.telegram.notify(b.lastError ? tr("⚠️ Бэкап <b>{0}</b>: {1}", name(b.serverId), escapeHtml(b.lastError)) : tr("💾 Бэкап <b>{0}</b> готов", name(b.serverId)), b.lastError ? 'crash' : 'backups')
     })
   }
 

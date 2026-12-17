@@ -264,6 +264,11 @@ export function BackupsTab({ serverId }: { serverId: string }) {
                       <div className="text-[11px] text-ink-3">{timeAgo(b.createdAt, now)}</div>
                     </td>
                     <td className="max-w-[260px] truncate border-b border-line-soft px-3 py-2 text-ink-2" title={b.comment}>
+                      {b.warning && (
+                        <span title={b.warning} className="mr-1.5">
+                          <Badge tone="yellow">{t("неполный")}</Badge>
+                        </span>
+                      )}
                       {b.comment || <span className="text-ink-3">—</span>}
                     </td>
                     <td className="border-b border-line-soft px-3 py-2 text-[11.5px] text-ink-2">
