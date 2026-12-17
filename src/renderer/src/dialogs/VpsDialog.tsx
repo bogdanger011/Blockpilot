@@ -30,7 +30,7 @@ function Link({ href, children }: { href: string; children: ReactNode }) {
 
 /** "Menu → Item" path as in the Oracle console (English labels, as the site shows them). */
 function Ui({ children }: { children: ReactNode }) {
-  return <span className="rounded bg-[#232833] px-1.5 py-px font-medium whitespace-nowrap text-ink">{children}</span>
+  return <span className="rounded bg-raised px-1.5 py-px font-medium whitespace-nowrap text-ink">{children}</span>
 }
 
 function Steps({ items }: { items: ReactNode[] }) {
@@ -72,7 +72,7 @@ function CopyLine({ label, value, secret }: { label: string; value: string; secr
   const toast = useApp((s) => s.toast)
   const [show, setShow] = useState(!secret)
   return (
-    <div className="flex items-center gap-2 rounded-lg border border-line-soft bg-[#14171c] px-3 py-2">
+    <div className="flex items-center gap-2 rounded-lg border border-line-soft bg-input px-3 py-2">
       <span className="w-20 shrink-0 text-[11.5px] text-ink-3">{label}</span>
       <span className="min-w-0 flex-1 truncate font-mono text-[13px] font-semibold">{show ? value : '•••••-•••••-•••••-•••••'}</span>
       {secret && (
@@ -105,7 +105,7 @@ function Intro({ other, setOther }: { other: boolean; setOther: (v: boolean) => 
           [t("Бесплатно"), t("Oracle Cloud Free Tier даёт бесплатный сервер ARM: до 4 ядер и 24 ГБ памяти. Хватает даже на сборку модов.")],
           [t("Та же панель"), t("Управляешь в браузере — интерфейс как в программе. Панель открывается через защищённый SSH-туннель и не торчит в интернет.")]
         ].map(([title, text]) => (
-          <div key={title} className="rounded-xl border border-line-soft bg-[#171a20] p-3">
+          <div key={title} className="rounded-xl border border-line-soft bg-card p-3">
             <div className="text-[12.5px] font-semibold">{title}</div>
             <div className="mt-1 text-[11.5px] leading-relaxed text-ink-3">{text}</div>
           </div>
@@ -126,8 +126,8 @@ function Intro({ other, setOther }: { other: boolean; setOther: (v: boolean) => 
           <li>{t("Условия Oracle могут меняться — сверяйся с их сайтом.")}</li>
         </ul>
       </Note>
-      <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-line-soft p-3 text-[12.5px] hover:bg-[#171a20]">
-        <input type="checkbox" className="size-4 accent-[#22c55e]" checked={other} onChange={(e) => setOther(e.target.checked)} />
+      <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-line-soft p-3 text-[12.5px] hover:bg-card">
+        <input type="checkbox" className="size-4 accent-brand" checked={other} onChange={(e) => setOther(e.target.checked)} />
         <span>
           {t("У меня уже есть другой VPS (Ubuntu или Debian)")}
           <span className="block text-[11.5px] text-ink-3">{t("Сразу к установке: понадобятся IP, пользователь и ключ или пароль.")}</span>
@@ -242,7 +242,7 @@ function Ports() {
           </>,
           <>
             <Ui>Security rules</Ui> → <Ui>Add Ingress Rules</Ui>{t(":")}
-            <div className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-lg border border-line-soft bg-[#14171c] p-2.5 font-mono text-[12px]">
+            <div className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-lg border border-line-soft bg-input p-2.5 font-mono text-[12px]">
               <span className="text-ink-3">Source CIDR</span>
               <span>0.0.0.0/0</span>
               <span className="text-ink-3">IP Protocol</span>
@@ -254,7 +254,7 @@ function Ports() {
           </>,
           <>
             {t("Ещё одно правило для Bedrock:")}
-            <div className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-lg border border-line-soft bg-[#14171c] p-2.5 font-mono text-[12px]">
+            <div className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-lg border border-line-soft bg-input p-2.5 font-mono text-[12px]">
               <span className="text-ink-3">Source CIDR</span>
               <span>0.0.0.0/0</span>
               <span className="text-ink-3">IP Protocol</span>
@@ -387,9 +387,9 @@ function Install({ other, status, reload }: { other: boolean; status: VpsStatus 
       )}
 
       {log.length > 0 && (
-        <div ref={logRef} className="max-h-[170px] space-y-0.5 overflow-y-auto rounded-xl border border-line-soft bg-[#0f1114] p-2.5 font-mono text-[11.5px]">
+        <div ref={logRef} className="max-h-[170px] space-y-0.5 overflow-y-auto rounded-xl border border-line-soft bg-deep p-2.5 font-mono text-[11.5px]">
           {log.map((l, i) => (
-            <div key={i} className={cx(l.step ? 'text-ink' : 'text-ink-3', l.line.startsWith('⚠') && 'text-[#facc15]')}>
+            <div key={i} className={cx(l.step ? 'text-ink' : 'text-ink-3', l.line.startsWith('⚠') && 'text-warn-ink')}>
               {l.step && (busy && i === log.length - 1 ? <Loader2 className="mr-1.5 inline size-3 animate-spin" /> : <CheckCircle2 className="mr-1.5 inline size-3 text-brand" />)}
               {l.line}
             </div>
@@ -466,7 +466,7 @@ function Install({ other, status, reload }: { other: boolean; status: VpsStatus 
               {t("Забыть сервер")}
             </Button>
           </div>
-          <div className="rounded-xl border border-line-soft bg-[#171a20] p-3">
+          <div className="rounded-xl border border-line-soft bg-card p-3">
             <div className="mb-1.5 text-[12.5px] font-semibold">{t("Что дальше")}</div>
             <Steps
               items={[
@@ -517,7 +517,7 @@ export function VpsDialog() {
                   <span
                     className={cx(
                       'mt-px flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold',
-                      i < step || (i === 4 && status?.saved) ? 'bg-brand text-[#052e12]' : step === i ? 'bg-brand/20 text-brand' : 'bg-[#232833] text-ink-3'
+                      i < step || (i === 4 && status?.saved) ? 'bg-brand text-on-brand' : step === i ? 'bg-brand/20 text-brand' : 'bg-raised text-ink-3'
                     )}
                   >
                     {i < step || (i === 4 && status?.saved) ? '✓' : visible.indexOf(i as Step) + 1}

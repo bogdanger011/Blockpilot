@@ -3,11 +3,11 @@ import type { ServerStatus } from '@shared/types'
 import { t } from '@shared/i18n'
 
 export const STATUS_META: Record<ServerStatus, { label: string; dot: string; text: string }> = {
-  online: { label: t("Онлайн"), dot: 'bg-brand shadow-[0_0_0_3px_rgb(34_197_94/0.18)]', text: 'text-[#4ade80]' },
+  online: { label: t("Онлайн"), dot: 'bg-brand shadow-[0_0_0_3px_rgb(34_197_94/0.18)]', text: 'text-brand-ink' },
   offline: { label: t("Офлайн"), dot: 'bg-[#5b616c]', text: 'text-ink-3' },
-  starting: { label: t("Запуск…"), dot: 'bg-warn animate-pulse', text: 'text-[#facc15]' },
+  starting: { label: t("Запуск…"), dot: 'bg-warn animate-pulse', text: 'text-warn-ink' },
   stopping: { label: t("Остановка…"), dot: 'bg-orange-400 animate-pulse', text: 'text-orange-300' },
-  crashed: { label: t("Сбой"), dot: 'bg-danger', text: 'text-[#f87171]' }
+  crashed: { label: t("Сбой"), dot: 'bg-danger', text: 'text-danger-ink' }
 }
 
 export function StatusDot({ status, sleeping, className }: { status: ServerStatus; sleeping?: boolean; className?: string }) {

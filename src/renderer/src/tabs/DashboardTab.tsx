@@ -55,7 +55,7 @@ function PlayersPanel({ serverId, className }: { serverId: string; className?: s
             </thead>
             <tbody>
               {online.map((p) => (
-                <tr key={p.name} className="group cursor-pointer hover:bg-white/[0.03]" onClick={() => openDrawer(p.name)}>
+                <tr key={p.name} className="group cursor-pointer hover:bg-fg/[0.03]" onClick={() => openDrawer(p.name)}>
                   <td className="border-t border-line-soft py-1.5 pl-2">
                     <div className="flex items-center gap-2.5">
                       <Avatar name={p.name} uuid={p.uuid} size={22} />
@@ -132,7 +132,7 @@ function ModsPanel({ serverId }: { serverId: string }) {
             </thead>
             <tbody>
               {(mods ?? []).map((m) => (
-                <tr key={`${m.folder}/${m.fileName}`} className="hover:bg-white/[0.03]">
+                <tr key={`${m.folder}/${m.fileName}`} className="hover:bg-fg/[0.03]">
                   <td className="border-t border-line-soft py-1.5 pl-2">
                     <div className="flex items-center gap-2.5">
                       <ModIcon mod={m} size={22} />
@@ -194,7 +194,7 @@ function StatTile({
   times: number[]
 }) {
   return (
-    <div className="flex min-w-0 flex-col rounded-xl border border-line-soft bg-[#171a20] p-3">
+    <div className="flex min-w-0 flex-col rounded-xl border border-line-soft bg-card p-3">
       <div className="flex items-center justify-between text-[11.5px] text-ink-3">
         <span>{label}</span>
         <span style={{ color }}>{icon}</span>
@@ -271,7 +271,7 @@ export function PerformancePanel({ serverId }: { serverId: string }) {
             { icon: <Boxes className="size-3.5" />, label: t("Сущности"), value: running && cur?.entities != null ? String(cur.entities) : '—' },
             { icon: <MapIcon className="size-3.5" />, label: t("Чанки"), value: running && cur?.chunks != null ? String(cur.chunks) : '—' }
           ].map((x) => (
-            <div key={x.label} className="flex items-center justify-between rounded-lg border border-line-soft bg-[#171a20] px-3 py-2">
+            <div key={x.label} className="flex items-center justify-between rounded-lg border border-line-soft bg-card px-3 py-2">
               <span className="flex items-center gap-1.5 text-ink-3">
                 {x.icon}
                 {x.label}

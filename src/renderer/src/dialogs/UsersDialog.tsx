@@ -20,6 +20,7 @@ import { copyText } from '../lib/storage'
 import { formatDateTime, timeAgo } from '../lib/format'
 import { Badge, Button, Field, Input, Modal, Segmented, Select } from '../components/ui'
 import { t } from '@shared/i18n'
+import { AppearanceSection } from './AppearanceSection'
 
 export const ROLE_LABEL: Record<Role, () => string> = {
   owner: () => t("Владелец"),
@@ -119,7 +120,7 @@ async function act(fn: () => Promise<unknown>, ok?: string): Promise<boolean> {
 }
 
 function Box({ children }: { children: ReactNode }) {
-  return <div className="rounded-xl border border-line-soft bg-[#171a20] p-3">{children}</div>
+  return <div className="rounded-xl border border-line-soft bg-card p-3">{children}</div>
 }
 
 // ------------------------------------------------------------------ grants editor (users and invitations)
@@ -410,7 +411,7 @@ function SessionList({ sessions, reload, showUser }: { sessions: SessionInfo[]; 
   return (
     <div className="space-y-1.5">
       {sessions.map((s) => (
-        <div key={s.id} className="flex items-center gap-2 rounded-lg border border-line-soft bg-[#171a20] px-3 py-2">
+        <div key={s.id} className="flex items-center gap-2 rounded-lg border border-line-soft bg-card px-3 py-2">
           <div className="min-w-0 flex-1">
             <div className="truncate">
               {showUser && <b>{s.username} · </b>}
@@ -453,7 +454,7 @@ function AuditTab() {
               <td className="px-2 py-1">{e.username ?? '—'}</td>
               <td className="px-2 py-1 font-mono">{e.action}</td>
               <td className="px-2 py-1 text-ink-2">{e.serverId ? (names.get(e.serverId) ?? e.serverId) : ''}</td>
-              <td className={e.ok ? 'px-2 py-1 text-brand' : 'px-2 py-1 text-[#fca5a5]'}>{e.ok ? t("успех") : (e.error ?? t("ошибка"))}</td>
+              <td className={e.ok ? 'px-2 py-1 text-brand' : 'px-2 py-1 text-danger-ink'}>{e.ok ? t("успех") : (e.error ?? t("ошибка"))}</td>
               <td className="px-2 py-1 text-ink-3">{e.ip}</td>
             </tr>
           ))}
@@ -514,6 +515,7 @@ function MeTab() {
         </Button>
       </Box>
       {sessions && <SessionList sessions={sessions} reload={reload} showUser={false} />}
+      <AppearanceSection />
     </div>
   )
 }

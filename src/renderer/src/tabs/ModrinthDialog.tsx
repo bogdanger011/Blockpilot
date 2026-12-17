@@ -125,7 +125,7 @@ export function ModrinthDialog({ serverId, onClose, onInstalled }: { serverId: s
   const Row = ({ h }: { h: CatalogHit }) => {
     const done = h.installed || installed.has(key(h))
     return (
-      <div className="flex items-center gap-3 rounded-xl border border-line-soft bg-[#171a20] p-2.5 transition-colors hover:border-line">
+      <div className="flex items-center gap-3 rounded-xl border border-line-soft bg-card p-2.5 transition-colors hover:border-line">
         {h.iconUrl ? <img src={h.iconUrl} className="size-10 shrink-0 rounded-lg bg-elevated object-cover" alt="" loading="lazy" /> : <div className="size-10 shrink-0 rounded-lg bg-elevated" />}
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">

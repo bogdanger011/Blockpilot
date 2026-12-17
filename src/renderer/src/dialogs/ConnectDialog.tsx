@@ -40,7 +40,7 @@ function Row({ state, title, text, action }: { state: RowState; title: string; t
 function AddressCard({ icon, label, value, note, tone = 'default' }: { icon: ReactNode; label: string; value: string; note?: string; tone?: 'default' | 'good' | 'muted' }) {
   const toast = useApp((s) => s.toast)
   return (
-    <div className={cx('rounded-xl border p-3', tone === 'good' ? 'border-brand/40 bg-brand/8' : 'border-line-soft bg-[#171a20]')}>
+    <div className={cx('rounded-xl border p-3', tone === 'good' ? 'border-brand/40 bg-brand/8' : 'border-line-soft bg-card')}>
       <div className="flex items-center gap-1.5 text-[11px] text-ink-3">
         {icon}
         {label}
@@ -68,7 +68,7 @@ function FriendPackCard({ id, address }: { id: string; address: string }) {
   const [busy, setBusy] = useState(false)
   const toast = useApp((s) => s.toast)
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-line-soft bg-[#171a20] p-3">
+    <div className="flex items-center gap-3 rounded-xl border border-line-soft bg-card p-3">
       <Package className="size-5 shrink-0 text-brand" />
       <div className="min-w-0 flex-1">
         <div className="text-[12.5px] font-semibold">{t("Сборка для друга")}</div>
@@ -106,7 +106,7 @@ function BedrockCard({ id, hosts, running }: { id: string; hosts: { label: strin
   if (!st) return null
   const ready = st.geyser && st.floodgate
   return (
-    <div className="rounded-xl border border-line-soft bg-[#171a20] p-3">
+    <div className="rounded-xl border border-line-soft bg-card p-3">
       <div className="flex items-center gap-3">
         <Smartphone className="size-5 shrink-0 text-info" />
         <div className="min-w-0 flex-1">
@@ -167,7 +167,7 @@ function Collapsible({ title, children, defaultOpen = false }: { title: string; 
   const [open, setOpen] = useState(defaultOpen)
   return (
     <div className="rounded-xl border border-line-soft">
-      <button className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-[12.5px] font-medium hover:bg-white/[0.02]" onClick={() => setOpen(!open)}>
+      <button className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-[12.5px] font-medium hover:bg-fg/[0.02]" onClick={() => setOpen(!open)}>
         {open ? <ChevronDown className="size-4 text-ink-3" /> : <ChevronRight className="size-4 text-ink-3" />}
         {title}
       </button>
@@ -394,7 +394,7 @@ export function ConnectDialog({ id }: { id: string }) {
             </div>
           )}
 
-          <div className="rounded-xl border border-line-soft bg-[#171a20] px-3.5">
+          <div className="rounded-xl border border-line-soft bg-card px-3.5">
             <div className="flex items-center justify-between border-b border-line-soft py-2">
               <span className="text-[11px] font-semibold tracking-wider text-ink-3 uppercase">{t("Чек-лист игры через интернет")}</span>
               <Button size="sm" variant="ghost" icon={<RefreshCw className={cx('size-3.5', loading && 'animate-spin')} />} onClick={() => void diagnose()}>

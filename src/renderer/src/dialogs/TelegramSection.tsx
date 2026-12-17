@@ -27,7 +27,7 @@ export function TelegramSection() {
   }, [])
   if (!st) return null
   return (
-    <div className="rounded-xl border border-line-soft bg-[#171a20] p-3">
+    <div className="rounded-xl border border-line-soft bg-card p-3">
       <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold">
         <BellRing className="size-4 text-ink-3" />
         {t("Уведомления в Telegram")}
@@ -84,9 +84,9 @@ export function TelegramSection() {
               </label>
             ))}
           </div>
-          {st.error && <p className="text-[11px] text-[#fca5a5]">{st.error}</p>}
+          {st.error && <p className="text-[11px] text-danger-ink">{st.error}</p>}
           <button
-            className="text-[11.5px] text-ink-3 hover:text-[#fca5a5]"
+            className="text-[11.5px] text-ink-3 hover:text-danger-ink"
             onClick={async () => {
               const r = await run(() => api.telegram.clear())
               if (r) {

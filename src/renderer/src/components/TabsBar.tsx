@@ -1,3 +1,5 @@
+import { useEffect } from 'react'
+import { useAppearance } from '../appearance'
 import type { ReactElement } from 'react'
 import { Archive, ArrowUpCircle, FolderOpen, LayoutDashboard, Puzzle, ShieldCheck, SlidersHorizontal, Terminal, Users } from 'lucide-react'
 import { clsx } from 'clsx'
@@ -19,7 +21,14 @@ export function TabsBar({ playersOnline, mods = true }: { playersOnline: number;
     { id: 'backups', label: t("Бэкапы"), icon: <Archive className="size-4" /> },
     { id: 'updates', label: t("Обновления"), icon: <ArrowUpCircle className="size-4" /> }
   ]
-  const tabs = all.filter((x) => mods || x.id !== 'mods')
+  const { tabOrder, hiddenTabs } = useAppearance((s) => s.a)
+  const tabs = all
+    .filter((x) => (mods || x.id !== 'mods') && !hiddenTabs.includes(x.id))
+    .sort((a, b) => tabOrder.indexOf(a.id) - tabOrder.indexOf(b.id))
+  // a tab the user just hid: show the overview instead of an empty screen
+  useEffect(() => {
+    if (!tabs.some((x) => x.id === tab)) setTab('dashboard')
+  }, [tabs.map((x) => x.id).join(','), tab])
   return (
     <div className="flex gap-1 overflow-x-auto border-b border-line px-6">
       {tabs.map((t) => (

@@ -122,7 +122,7 @@ export function ModsTab({ serverId }: { serverId: string }) {
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder={t("Поиск мода…")}
-              className="h-8 w-full rounded-lg border border-line bg-[#14171c] pr-2 pl-8 text-[12.5px] focus:border-brand/60 focus:outline-none"
+              className="h-8 w-full rounded-lg border border-line bg-input pr-2 pl-8 text-[12.5px] focus:border-brand/60 focus:outline-none"
             />
           </div>
           <Segmented<Filter>
@@ -184,7 +184,7 @@ export function ModsTab({ serverId }: { serverId: string }) {
         ) : (
           <div className="min-h-0 flex-1 overflow-auto">
             <table className="w-full border-separate border-spacing-0 text-left text-[12.5px]">
-              <thead className="sticky top-0 z-10 bg-[#1e2128] text-[11px] tracking-wide text-ink-3 uppercase">
+              <thead className="sticky top-0 z-10 bg-raised text-[11px] tracking-wide text-ink-3 uppercase">
                 <tr>
                   {[t("Мод"), t("Версия"), t("Загрузчик"), t("Файл"), t("Размер"), t("Включён"), ''].map((h, i) => (
                     <th key={i} className="border-b border-line px-3 py-2 font-semibold first:pl-4">
@@ -197,7 +197,7 @@ export function ModsTab({ serverId }: { serverId: string }) {
                 {list.map((m) => {
                   const key = `${m.folder}/${m.fileName}`
                   return (
-                    <tr key={key} className={cx('transition-colors hover:bg-white/[0.03]', !m.enabled && 'opacity-60')}>
+                    <tr key={key} className={cx('transition-colors hover:bg-fg/[0.03]', !m.enabled && 'opacity-60')}>
                       <td className="max-w-[360px] border-b border-line-soft px-3 py-2 pl-4">
                         <div className="flex items-center gap-2.5">
                           <ModIcon mod={m} />
@@ -247,7 +247,7 @@ export function ModsTab({ serverId }: { serverId: string }) {
                           </IconButton>
                         </div>
                         {menu === key && (
-                          <div className="absolute top-10 right-3 z-20 w-52 rounded-lg border border-line bg-[#1f232b] p-1 text-left shadow-xl animate-pop-in" onMouseLeave={() => setMenu(null)}>
+                          <div className="absolute top-10 right-3 z-20 w-52 rounded-lg border border-line bg-raised p-1 text-left shadow-xl animate-pop-in" onMouseLeave={() => setMenu(null)}>
                             <button
                               className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-[12.5px] hover:bg-hover"
                               onClick={() => {
@@ -258,7 +258,7 @@ export function ModsTab({ serverId }: { serverId: string }) {
                               <FolderOpen className="size-3.5" /> {t("Показать в проводнике")}
                             </button>
                             <button
-                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-[12.5px] text-[#fca5a5] hover:bg-danger/15"
+                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-[12.5px] text-danger-ink hover:bg-danger/15"
                               onClick={async () => {
                                 setMenu(null)
                                 const r = await confirm({ title: t("Удалить {0}?", m.name), message: t("Файл {0} будет перемещён в корзину.", m.fileName), danger: true, confirmLabel: t("Удалить") })
@@ -289,7 +289,7 @@ export function ModsTab({ serverId }: { serverId: string }) {
 
 export function DropHint({ onBrowse, onModrinth }: { onBrowse: () => void; onModrinth: () => void }) {
   return (
-    <div className="m-3 flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-[#343a45] px-4 py-4 text-center transition-colors hover:border-brand/50">
+    <div className="m-3 flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-line-strong px-4 py-4 text-center transition-colors hover:border-brand/50">
       <div className="flex items-center gap-2 text-[13px] font-semibold">
         <Upload className="size-4 text-brand" /> {t("Добавить моды")}
       </div>

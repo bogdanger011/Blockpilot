@@ -131,7 +131,7 @@ export function ModpackForm({ onClose }: { onClose: () => void }) {
           />
         ))}
         {state === 'error' && (
-          <div className="mt-1 flex items-start gap-2 rounded-xl border border-danger/25 bg-danger/8 p-3 text-[12.5px] text-[#fca5a5]">
+          <div className="mt-1 flex items-start gap-2 rounded-xl border border-danger/25 bg-danger/8 p-3 text-[12.5px] text-danger-ink">
             <TriangleAlert className="mt-0.5 size-4 shrink-0" />
             <div className="min-w-0 flex-1 break-words">{error || t("Установка не удалась")}</div>
           </div>
@@ -158,7 +158,7 @@ export function ModpackForm({ onClose }: { onClose: () => void }) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t("Поиск сборок на Modrinth: Cobblemon, Better MC, Fabulously Optimized…")}
-            className="h-9 w-full rounded-lg border border-line bg-[#14171c] pr-2 pl-8 text-[12.5px] focus:border-brand/60 focus:outline-none"
+            className="h-9 w-full rounded-lg border border-line bg-input pr-2 pl-8 text-[12.5px] focus:border-brand/60 focus:outline-none"
           />
         </div>
         <Button icon={<FileArchive className="size-4" />} onClick={() => void pickFile()}>
@@ -168,7 +168,7 @@ export function ModpackForm({ onClose }: { onClose: () => void }) {
 
       <div className="h-[290px] overflow-auto rounded-xl border border-line-soft">
         {searchError ? (
-          <div className="p-4 text-[12px] text-[#fca5a5]">{searchError}</div>
+          <div className="p-4 text-[12px] text-danger-ink">{searchError}</div>
         ) : !hits ? (
           <div className="flex h-full items-center justify-center">
             <Spinner />
@@ -182,7 +182,7 @@ export function ModpackForm({ onClose }: { onClose: () => void }) {
               <button
                 key={h.projectId}
                 onClick={() => setChoice({ kind: 'catalog', hit: h })}
-                className={cx('flex w-full items-start gap-3 border-b border-line-soft px-3 py-2.5 text-left last:border-0 hover:bg-white/[0.03]', active && 'bg-brand/8')}
+                className={cx('flex w-full items-start gap-3 border-b border-line-soft px-3 py-2.5 text-left last:border-0 hover:bg-fg/[0.03]', active && 'bg-brand/8')}
               >
                 {h.iconUrl ? <img src={h.iconUrl} alt="" className="size-10 shrink-0 rounded-lg" /> : <Package className="size-10 shrink-0 rounded-lg bg-elevated p-2 text-ink-3" />}
                 <div className="min-w-0 flex-1">
@@ -210,7 +210,7 @@ export function ModpackForm({ onClose }: { onClose: () => void }) {
       </div>
 
       {choice && (
-        <div className="space-y-2.5 rounded-xl border border-line-soft bg-[#171a20] p-3 animate-fade-in">
+        <div className="space-y-2.5 rounded-xl border border-line-soft bg-card p-3 animate-fade-in">
           <div className="text-[13px] font-semibold">{title}</div>
           <div className="text-[11.5px] text-ink-3">
             {choice.kind === 'file'
@@ -221,11 +221,11 @@ export function ModpackForm({ onClose }: { onClose: () => void }) {
             <label className="block text-[12px]">
               <span className="mb-1 block text-ink-3">{t("Версия сборки")}</span>
               {packVersions.error ? (
-                <span className="text-[#fca5a5]">{packVersions.error}</span>
+                <span className="text-danger-ink">{packVersions.error}</span>
               ) : !packVersions.versions ? (
                 <Spinner />
               ) : packVersions.versions.length === 0 ? (
-                <span className="text-[#fca5a5]">{t("У этой сборки нет версии для Fabric/Forge/NeoForge")}</span>
+                <span className="text-danger-ink">{t("У этой сборки нет версии для Fabric/Forge/NeoForge")}</span>
               ) : (
                 <Select value={packVersions.versionId} onChange={(e) => packVersions.setVersionId(e.target.value)}>
                   {packVersions.versions.map((v) => (

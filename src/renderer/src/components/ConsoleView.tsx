@@ -11,13 +11,13 @@ import { copyText, readStore, writeStore } from '../lib/storage'
 import { t } from '@shared/i18n'
 
 const LEVEL_CLASS: Record<LogLevel, string> = {
-  info: 'text-[#c9ced6]',
-  warn: 'text-[#facc15]',
-  error: 'text-[#f87171]',
+  info: 'text-ink',
+  warn: 'text-warn-ink',
+  error: 'text-danger-ink',
   debug: 'text-ink-3',
-  command: 'text-[#4ade80]',
-  system: 'text-[#60a5fa]',
-  chat: 'text-[#d8b4fe]'
+  command: 'text-brand-ink',
+  system: 'text-info-ink',
+  chat: 'text-violet-ink'
 }
 
 type Filter = 'all' | 'info' | 'warn' | 'error' | 'chat' | 'players' | 'commands'
@@ -68,7 +68,7 @@ const Line = memo(function Line({ line, q }: { line: LogLine; q: string }) {
   const prefix = idx > 0 ? line.text.slice(0, idx + 2) : ''
   const msg = idx > 0 ? line.text.slice(idx + 2) : line.text
   return (
-    <div className={clsx('px-3 whitespace-pre-wrap break-all hover:bg-white/[0.025]', LEVEL_CLASS[line.level])} style={{ contentVisibility: 'auto', containIntrinsicSize: '18px' }}>
+    <div className={clsx('px-3 whitespace-pre-wrap break-all hover:bg-fg/[0.025]', LEVEL_CLASS[line.level])} style={{ contentVisibility: 'auto', containIntrinsicSize: '18px' }}>
       {prefix && <span className="text-ink-3/80">{highlight(prefix, q)}</span>}
       {highlight(msg, q)}
     </div>
@@ -115,7 +115,7 @@ export function CommandInput({ serverId, compact }: { serverId: string; compact?
   }
 
   return (
-    <div className={clsx('flex items-center gap-2 border-t border-line-soft bg-[#121419] px-3', compact ? 'h-9' : 'h-11')}>
+    <div className={clsx('flex items-center gap-2 border-t border-line-soft bg-deep px-3', compact ? 'h-9' : 'h-11')}>
       <ChevronRight className="size-4 text-brand" />
       <input
         value={value}
@@ -186,7 +186,7 @@ export function ConsoleView({ serverId, compact = false, maxLines }: { serverId:
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t("Поиск: ник, ошибка, команда…")}
-              className="h-8 w-full rounded-lg border border-line bg-[#14171c] pr-2 pl-8 text-[12.5px] focus:border-brand/60 focus:outline-none"
+              className="h-8 w-full rounded-lg border border-line bg-input pr-2 pl-8 text-[12.5px] focus:border-brand/60 focus:outline-none"
             />
           </div>
           <Segmented<Filter>
@@ -233,7 +233,7 @@ export function ConsoleView({ serverId, compact = false, maxLines }: { serverId:
           const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24
           if (atBottom !== follow) setFollow(atBottom)
         }}
-        className={clsx('console-text min-h-0 flex-1 overflow-y-auto bg-[#0f1114] py-2', compact && 'text-[11.5px]')}
+        className={clsx('console-text min-h-0 flex-1 overflow-y-auto bg-deep py-2', compact && 'text-[11.5px]')}
       >
         {lines.length === 0 ? (
           <div className="px-3 text-ink-3">{logs?.length ? t("Нет строк, подходящих под фильтр.") : t("Консоль пуста. Запустите сервер, чтобы увидеть вывод.")}</div>

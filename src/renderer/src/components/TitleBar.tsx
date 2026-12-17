@@ -11,8 +11,8 @@ export function TitleBar() {
       {isMac && <div className="w-[64px]" />}
       <LogoMark size={16} />
       <span className="text-[12px] font-medium text-ink-2">BlockPilot</span>
-      {api.isDemo && <span className="ml-2 rounded bg-violet/15 px-1.5 text-[10.5px] font-semibold text-[#a78bfa]">{t("DEMO · данные-примеры")}</span>}
-      {api.isWeb && <span className="ml-2 rounded bg-brand/15 px-1.5 text-[10.5px] font-semibold text-[#4ade80]">{t("24/7 · веб-панель")}</span>}
+      {api.isDemo && <span className="ml-2 rounded bg-violet/15 px-1.5 text-[10.5px] font-semibold text-violet-ink">{t("DEMO · данные-примеры")}</span>}
+      {api.isWeb && <span className="ml-2 rounded bg-brand/15 px-1.5 text-[10.5px] font-semibold text-brand-ink">{t("24/7 · веб-панель")}</span>}
       <div className="flex-1" />
       {api.isWeb ? (
         <button className="rounded-md px-2 py-1 text-[11.5px] text-ink-3 hover:bg-elevated hover:text-ink" onClick={() => void api.logout?.()}>

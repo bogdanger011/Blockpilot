@@ -57,7 +57,7 @@ function Num({ label, hint, value, min, max, unit, onChange }: { label: string; 
           max={max}
           value={value}
           onChange={(e) => onChange(Math.min(max, Math.max(min, Math.round(Number(e.target.value) || min))))}
-          className="h-8 w-20 rounded-lg border border-line bg-[#14171c] px-2 text-[12.5px]"
+          className="h-8 w-20 rounded-lg border border-line bg-input px-2 text-[12.5px]"
         />
         <span className="w-8 text-ink-3">{unit}</span>
       </span>
@@ -91,7 +91,7 @@ export function WatchdogSection({ id, value, onChange }: { id: string; value?: W
   const delays = Array.from({ length: Math.min(w.maxAttempts, 5) }, (_, i) => Math.min(w.baseDelaySec * 2 ** i, w.maxDelaySec))
 
   return (
-    <div className="space-y-2.5 rounded-xl border border-line-soft bg-[#171a20] p-3 text-[12.5px]">
+    <div className="space-y-2.5 rounded-xl border border-line-soft bg-card p-3 text-[12.5px]">
       <label className="flex items-center justify-between gap-3">
         <span className="flex items-center gap-2 font-semibold">
           <Activity className="size-4 text-ink-3" />
@@ -138,7 +138,7 @@ export function WatchdogSection({ id, value, onChange }: { id: string; value?: W
       )}
 
       {status && w.enabled && (
-        <div className="rounded-lg border border-line-soft bg-[#14171c] p-2.5">
+        <div className="rounded-lg border border-line-soft bg-input p-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={HEALTH[status.health].tone}>{HEALTH[status.health].label()}</Badge>
             {status.exhausted && <Badge tone="red">{t("попытки исчерпаны")}</Badge>}

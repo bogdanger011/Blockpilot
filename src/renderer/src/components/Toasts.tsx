@@ -20,7 +20,7 @@ export function Toasts() {
           key={t.id}
           role="status"
           className={clsx(
-            'pointer-events-auto flex items-start gap-3 rounded-xl border bg-[#1f232b]/95 px-3.5 py-3 shadow-xl shadow-black/40 backdrop-blur animate-toast-in',
+            'pointer-events-auto flex items-start gap-3 rounded-xl border bg-raised/95 px-3.5 py-3 shadow-xl shadow-black/40 backdrop-blur animate-toast-in',
             t.kind === 'error' ? 'border-danger/30' : 'border-line'
           )}
         >

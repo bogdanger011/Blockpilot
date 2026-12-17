@@ -11,8 +11,23 @@
   --color-ink: #e6e8ec;
   --color-ink-2: #a3a9b4;
   --color-ink-3: #6b7280;
+  --color-card: #171a20;
+  --color-input: #14171c;
+  --color-deep: #0f1114;
+  --color-raised: #1f232b;
+  --color-line-strong: #3a404b;
+  /* "the opposite of the background": white washes on dark themes, black on the light one */
+  --color-fg: #ffffff;
   --color-brand: #22c55e;
   --color-brand-strong: #16a34a;
+  --color-brand-hover: color-mix(in oklab, var(--color-brand) 88%, white);
+  --color-on-brand: #06130a;
+  /* readable text in a status colour on the current background */
+  --color-brand-ink: color-mix(in oklab, var(--color-brand) 72%, white);
+  --color-danger-ink: #fca5a5;
+  --color-warn-ink: #facc15;
+  --color-info-ink: #93c5fd;
+  --color-violet-ink: #c4b5fd;
   --color-warn: #eab308;
   --color-danger: #ef4444;
   --color-info: #3b82f6;
@@ -72,6 +87,57 @@
   }
 }
 
+/* ---------------------------------------------------------------- themes (Settings → Appearance) */
+
+:root[data-theme='black'] {
+  --color-app: #000000;
+  --color-panel: #0a0b0d;
+  --color-sidebar: #000000;
+  --color-elevated: #15171a;
+  --color-hover: #1b1d21;
+  --color-line: #202329;
+  --color-line-soft: #16181c;
+  --color-card: #090a0c;
+  --color-input: #0c0d10;
+  --color-deep: #000000;
+  --color-raised: #111317;
+  --color-line-strong: #2c3037;
+}
+
+:root[data-theme='light'] {
+  --color-app: #f3f4f7;
+  --color-panel: #ffffff;
+  --color-sidebar: #e9ebef;
+  --color-elevated: #e4e7ec;
+  --color-hover: #dde1e7;
+  --color-line: #d3d8e0;
+  --color-line-soft: #e2e5ea;
+  --color-ink: #191c22;
+  --color-ink-2: #4a515e;
+  --color-ink-3: #737b89;
+  --color-card: #ffffff;
+  --color-input: #f7f8fa;
+  --color-deep: #eceef2;
+  --color-raised: #f0f2f5;
+  --color-line-strong: #bfc6d0;
+  --color-fg: #000000;
+  --color-brand-ink: color-mix(in oklab, var(--color-brand) 70%, black);
+  --color-danger-ink: #b91c1c;
+  --color-warn-ink: #92600a;
+  --color-info-ink: #1d4ed8;
+  --color-violet-ink: #6d28d9;
+  color-scheme: light;
+}
+
+:root:not([data-theme='light']) {
+  color-scheme: dark;
+}
+
+/* compact density: Tailwind spacing (padding, gaps) is a multiple of --spacing */
+:root[data-density='compact'] {
+  --spacing: 0.2rem;
+}
+
 @layer base {
   html,
   body,
@@ -94,24 +160,24 @@
     user-select: text;
   }
   ::selection {
-    background: rgb(34 197 94 / 0.35);
+    background: color-mix(in oklab, var(--color-brand) 35%, transparent);
   }
   * {
     scrollbar-width: thin;
-    scrollbar-color: #343a45 transparent;
+    scrollbar-color: var(--color-line-strong) transparent;
   }
   *::-webkit-scrollbar {
     width: 10px;
     height: 10px;
   }
   *::-webkit-scrollbar-thumb {
-    background: #2f3540;
+    background: var(--color-line);
     border-radius: 8px;
     border: 2px solid transparent;
     background-clip: padding-box;
   }
   *::-webkit-scrollbar-thumb:hover {
-    background: #3d4451;
+    background: var(--color-line-strong);
     background-clip: padding-box;
   }
   button {
@@ -121,7 +187,7 @@
     cursor: not-allowed;
   }
   :focus-visible {
-    outline: 2px solid rgb(34 197 94 / 0.6);
+    outline: 2px solid color-mix(in oklab, var(--color-brand) 60%, transparent);
     outline-offset: 1px;
   }
 }
@@ -147,6 +213,6 @@
 /* striped placeholder used for empty inventory slots */
 .slot-bg {
   background:
-    linear-gradient(180deg, rgb(255 255 255 / 0.025), transparent),
-    #1e222a;
+    linear-gradient(180deg, color-mix(in oklab, var(--color-fg) 2.5%, transparent), transparent),
+    var(--color-raised);
 }

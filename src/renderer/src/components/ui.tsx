@@ -9,12 +9,12 @@ export { clsx as cx }
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'warn' | 'success-solid' | 'danger-solid' | 'warn-solid' | 'info-solid'
 
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-brand text-[#06130a] hover:bg-[#2fd66b] shadow-[0_1px_0_rgb(255_255_255/0.15)_inset] font-semibold',
-  secondary: 'bg-elevated text-ink border border-line hover:bg-hover hover:border-[#363c47]',
+  primary: 'bg-brand text-on-brand hover:bg-brand-hover shadow-[0_1px_0_rgb(255_255_255/0.15)_inset] font-semibold',
+  secondary: 'bg-elevated text-ink border border-line hover:bg-hover hover:border-line-strong',
   ghost: 'text-ink-2 hover:text-ink hover:bg-elevated',
-  danger: 'bg-danger/10 text-[#fca5a5] border border-danger/25 hover:bg-danger/20',
-  warn: 'bg-warn/10 text-[#fde68a] border border-warn/25 hover:bg-warn/20',
-  'success-solid': 'bg-brand text-[#06130a] hover:bg-[#2fd66b] font-semibold',
+  danger: 'bg-danger/10 text-danger-ink border border-danger/25 hover:bg-danger/20',
+  warn: 'bg-warn/10 text-warn-ink border border-warn/25 hover:bg-warn/20',
+  'success-solid': 'bg-brand text-on-brand hover:bg-brand-hover font-semibold',
   'warn-solid': 'bg-[#d4a106] text-[#1a1400] hover:bg-[#e6b10c] font-semibold',
   'danger-solid': 'bg-[#dc3b3b] text-white hover:bg-[#ec4a4a] font-semibold',
   'info-solid': 'bg-info text-white hover:bg-[#4f8ff7] font-semibold'
@@ -80,13 +80,13 @@ export function IconButton({
 
 type Tone = 'green' | 'yellow' | 'red' | 'blue' | 'violet' | 'gray' | 'cyan'
 const TONES: Record<Tone, string> = {
-  green: 'bg-brand/12 text-[#4ade80] border-brand/25',
-  yellow: 'bg-warn/12 text-[#facc15] border-warn/25',
-  red: 'bg-danger/12 text-[#f87171] border-danger/25',
-  blue: 'bg-info/12 text-[#60a5fa] border-info/25',
-  violet: 'bg-violet/12 text-[#a78bfa] border-violet/25',
+  green: 'bg-brand/12 text-brand-ink border-brand/25',
+  yellow: 'bg-warn/12 text-warn-ink border-warn/25',
+  red: 'bg-danger/12 text-danger-ink border-danger/25',
+  blue: 'bg-info/12 text-info-ink border-info/25',
+  violet: 'bg-violet/12 text-violet-ink border-violet/25',
   cyan: 'bg-cyan-500/12 text-cyan-300 border-cyan-500/25',
-  gray: 'bg-white/5 text-ink-2 border-white/10'
+  gray: 'bg-fg/5 text-ink-2 border-fg/10'
 }
 
 export function Badge({ tone = 'gray', children, className, title }: { tone?: Tone; children: ReactNode; className?: string; title?: string }) {
@@ -181,7 +181,7 @@ export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputEleme
       {...rest}
       className={clsx(
         hasWidth(className) ? 'shrink-0' : 'w-full',
-        'h-8 min-w-0 rounded-lg border border-line bg-[#14171c] px-2.5 text-[12.5px] text-ink placeholder:text-ink-3',
+        'h-8 min-w-0 rounded-lg border border-line bg-input px-2.5 text-[12.5px] text-ink placeholder:text-ink-3',
         'transition-colors focus:border-brand/60 focus:outline-none',
         className
       )}
@@ -195,7 +195,7 @@ export function Select({ className, children, ...rest }: SelectHTMLAttributes<HT
       {...rest}
       className={clsx(
         hasWidth(className) ? 'shrink-0' : 'w-full',
-        'h-8 min-w-0 rounded-lg border border-line bg-[#14171c] px-2 text-[12.5px] text-ink focus:border-brand/60 focus:outline-none',
+        'h-8 min-w-0 rounded-lg border border-line bg-input px-2 text-[12.5px] text-ink focus:border-brand/60 focus:outline-none',
         className
       )}
     >
@@ -291,7 +291,7 @@ export function Drawer({ open, onClose, children, width = 520 }: { open: boolean
 export function ProgressBar({ value, tone = 'green', className }: { value: number; tone?: 'green' | 'yellow' | 'red' | 'blue' | 'violet'; className?: string }) {
   const color = { green: 'bg-brand', yellow: 'bg-warn', red: 'bg-danger', blue: 'bg-info', violet: 'bg-violet' }[tone]
   return (
-    <div className={clsx('h-1.5 w-full overflow-hidden rounded-full bg-white/8', className)}>
+    <div className={clsx('h-1.5 w-full overflow-hidden rounded-full bg-fg/8', className)}>
       <div className={clsx('h-full rounded-full transition-[width] duration-300', color)} style={{ width: `${Math.max(0, Math.min(100, value * 100))}%` }} />
     </div>
   )
@@ -307,7 +307,7 @@ export function Segmented<T extends string>({
   options: { value: T; label: ReactNode; count?: number }[]
 }) {
   return (
-    <div className="inline-flex rounded-lg border border-line bg-[#14171c] p-0.5">
+    <div className="inline-flex rounded-lg border border-line bg-input p-0.5">
       {options.map((o) => (
         <button
           key={o.value}
@@ -318,7 +318,7 @@ export function Segmented<T extends string>({
           )}
         >
           {o.label}
-          {o.count !== undefined && <span className="rounded bg-white/8 px-1 text-[10.5px] text-ink-2">{o.count}</span>}
+          {o.count !== undefined && <span className="rounded bg-fg/8 px-1 text-[10.5px] text-ink-2">{o.count}</span>}
         </button>
       ))}
     </div>

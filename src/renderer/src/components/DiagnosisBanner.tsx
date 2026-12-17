@@ -16,7 +16,7 @@ export function DiagnosisBanner({ server }: { server: ServerSummary }) {
   const fixable = d.issues.some((i) => i.fixable && i.severity === 'error')
   return (
     <div className="mx-6 mb-3 flex items-center gap-3 rounded-xl border border-danger/30 bg-danger/8 px-4 py-2.5 animate-fade-in">
-      <LifeBuoy className="size-4 shrink-0 text-[#f87171]" />
+      <LifeBuoy className="size-4 shrink-0 text-danger-ink" />
       <div className="min-w-0 flex-1">
         <div className="text-[12.5px] font-semibold">{d.title}</div>
         <div className="text-[11.5px] text-ink-3">{d.issues[0]?.message ?? d.explanation}</div>

@@ -16,7 +16,7 @@ export function CurseForgeSection() {
   }, [])
   if (configured === null) return null
   return (
-    <div className="rounded-xl border border-line-soft bg-[#171a20] p-3 text-[12px]">
+    <div className="rounded-xl border border-line-soft bg-card p-3 text-[12px]">
       <div className="mb-1.5 flex items-center gap-2 text-[13px] font-semibold">
         <KeyRound className="size-4 text-ink-3" />
         {t("Каталог CurseForge")}

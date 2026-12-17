@@ -32,7 +32,7 @@ function ItemRow({ item, selected, onSelect, onPin }: { item: UpdateItem; select
   const selectable = item.status === 'update' && !item.pinned && item.missingDependencies.length === 0
   return (
     <div className="flex items-start gap-3 border-b border-line-soft px-3 py-2.5 last:border-0">
-      <input type="checkbox" className="mt-1 size-4 accent-[#22c55e]" disabled={!selectable} checked={selected && selectable} onChange={(e) => onSelect(e.target.checked)} />
+      <input type="checkbox" className="mt-1 size-4 accent-brand" disabled={!selectable} checked={selected && selectable} onChange={(e) => onSelect(e.target.checked)} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="truncate text-[13px] font-semibold">{item.name}</span>
@@ -67,7 +67,7 @@ function ItemRow({ item, selected, onSelect, onPin }: { item: UpdateItem; select
         ))}
       </div>
       <button
-        className={cx('rounded-md p-1.5 hover:bg-elevated', item.pinned ? 'text-[#c4b5fd]' : 'text-ink-3 hover:text-ink')}
+        className={cx('rounded-md p-1.5 hover:bg-elevated', item.pinned ? 'text-violet-ink' : 'text-ink-3 hover:text-ink')}
         title={item.pinned ? t("Снять закрепление") : t("Закрепить текущую версию: не предлагать обновления")}
         onClick={onPin}
       >
@@ -119,7 +119,7 @@ function RecoveryBlock({ serverId, reason, onCleared }: { serverId: string; reas
   return (
     <Card className="shrink-0 border-danger/50 bg-danger/5 p-4">
       <div className="flex items-start gap-3">
-        <AlertTriangle className="mt-0.5 size-5 shrink-0 text-[#fca5a5]" />
+        <AlertTriangle className="mt-0.5 size-5 shrink-0 text-danger-ink" />
         <div className="min-w-0 flex-1 text-[12.5px]">
           <div className="text-[14px] font-semibold">{t("Запуск заблокирован: обновление не удалось откатить")}</div>
           <div className="mt-1 text-ink-2">{t("Обновление было прервано (сбой, выключение), и вернуть прежние файлы автоматически не получилось. Чтобы не запустить сервер с наполовину заменёнными файлами, BlockPilot его не запускает.")}</div>
@@ -301,7 +301,7 @@ export function UpdatesTab({ serverId }: { serverId: string }) {
               progress={i === (progress.step ?? 0) ? progress.progress : undefined}
             />
           ))}
-          {progress.error && <div className="mt-1 text-[12px] text-[#fca5a5]">{progress.error}</div>}
+          {progress.error && <div className="mt-1 text-[12px] text-danger-ink">{progress.error}</div>}
         </Card>
       )}
 
@@ -343,7 +343,7 @@ export function UpdatesTab({ serverId }: { serverId: string }) {
       )}
 
       <Card className="shrink-0 overflow-hidden p-0">
-        <button className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-[12.5px] font-semibold hover:bg-white/[0.02]" onClick={() => setShowHistory(!showHistory)}>
+        <button className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-[12.5px] font-semibold hover:bg-fg/[0.02]" onClick={() => setShowHistory(!showHistory)}>
           <History className="size-4 text-ink-3" />
           {t("История обновлений ({0})", status?.history.length ?? 0)}
         </button>

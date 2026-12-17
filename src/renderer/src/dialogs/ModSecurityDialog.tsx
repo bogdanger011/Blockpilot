@@ -54,13 +54,13 @@ export function ModSecurityDialog({ id, fromStart }: { id: string; fromStart?: b
     <Modal open onClose={close} width={720} icon={<ShieldCheck className="size-4" />} title={t("Проверка безопасности модов и плагинов")} subtitle={t("Сверка с Modrinth и поиск признаков известных вредоносов")}>
       <div className="space-y-3 text-[12.5px]">
         {fromStart && blocking.length > 0 && (
-          <div className="rounded-xl border border-danger/50 bg-danger/10 p-3 text-[#fecaca]">
+          <div className="rounded-xl border border-danger/50 bg-danger/10 p-3 text-danger-ink">
             {t("Сервер не запущен: в файлах ниже найдены признаки вредоносного кода. Удалите их (скачайте заново с официальной страницы мода) и запустите сервер снова.")}
           </div>
         )}
         {report?.host.length ? (
           <div className="rounded-xl border border-danger/50 bg-danger/10 p-3">
-            <div className="flex items-center gap-2 font-semibold text-[#fecaca]">
+            <div className="flex items-center gap-2 font-semibold text-danger-ink">
               <ShieldAlert className="size-4" />
               {t("Следы вредоноса на этом компьютере")}
             </div>
@@ -77,7 +77,7 @@ export function ModSecurityDialog({ id, fromStart }: { id: string; fromStart?: b
             {t("Проверяю каждый файл… Первая проверка больших сборок занимает до минуты.")}
           </div>
         )}
-        {error && <div className="text-[#fca5a5]">{error}</div>}
+        {error && <div className="text-danger-ink">{error}</div>}
 
         {report && (
           <>
@@ -93,9 +93,9 @@ export function ModSecurityDialog({ id, fromStart }: { id: string; fromStart?: b
               {items.map((i: ModSecurityItem) => {
                 const R = RISK[i.risk]
                 return (
-                  <div key={`${i.folder}/${i.fileName}`} className="rounded-lg border border-line-soft bg-[#171a20] px-3 py-2">
+                  <div key={`${i.folder}/${i.fileName}`} className="rounded-lg border border-line-soft bg-card px-3 py-2">
                     <div className="flex items-center gap-2">
-                      <R.icon className={i.risk === 'danger' ? 'size-4 text-[#fca5a5]' : i.risk === 'suspicious' ? 'size-4 text-warn' : i.risk === 'verified' ? 'size-4 text-brand' : 'size-4 text-ink-3'} />
+                      <R.icon className={i.risk === 'danger' ? 'size-4 text-danger-ink' : i.risk === 'suspicious' ? 'size-4 text-warn' : i.risk === 'verified' ? 'size-4 text-brand' : 'size-4 text-ink-3'} />
                       <span className="min-w-0 flex-1 truncate font-medium">
                         {i.fileName}
                         <span className="ml-1.5 text-[11px] font-normal text-ink-3">{i.folder}</span>
@@ -104,7 +104,7 @@ export function ModSecurityDialog({ id, fromStart }: { id: string; fromStart?: b
                       <Badge tone={R.tone}>{R.label()}</Badge>
                     </div>
                     {i.findings.map((f) => (
-                      <div key={f.detail} className={f.level === 'danger' ? 'mt-0.5 pl-6 text-[11.5px] text-[#fca5a5]' : 'mt-0.5 pl-6 text-[11.5px] text-warn'}>
+                      <div key={f.detail} className={f.level === 'danger' ? 'mt-0.5 pl-6 text-[11.5px] text-danger-ink' : 'mt-0.5 pl-6 text-[11.5px] text-warn'}>
                         {f.detail}
                       </div>
                     ))}

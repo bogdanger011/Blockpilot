@@ -85,7 +85,7 @@ export function TunnelPanel({ id, port, saved }: { id: string; port: number; sav
         </span>
         {busy && <Loader2 className="size-3.5 animate-spin text-ink-3" />}
         {st?.linked && st.state === 'off' && (
-          <button className="text-[11px] text-ink-3 hover:text-[#fca5a5]" onClick={async () => setSt((await run(() => api.network.tunnelUnlink())) ?? st)}>
+          <button className="text-[11px] text-ink-3 hover:text-danger-ink" onClick={async () => setSt((await run(() => api.network.tunnelUnlink())) ?? st)}>
             {t("Отвязать")}
           </button>
         )}
@@ -100,7 +100,7 @@ export function TunnelPanel({ id, port, saved }: { id: string; port: number; sav
             value={manual}
             onChange={(e) => setManual(e.target.value)}
             placeholder={t("Адрес туннеля, например name.joinmc.link")}
-            className="h-8 flex-1 rounded-lg border border-line bg-[#14171c] px-2.5 font-mono text-[12px] focus:border-brand/60 focus:outline-none"
+            className="h-8 flex-1 rounded-lg border border-line bg-input px-2.5 font-mono text-[12px] focus:border-brand/60 focus:outline-none"
           />
           <Button size="sm" onClick={async () => (await run(() => api.network.setTunnelAddress(id, manual.trim()))) !== undefined && toast('success', manual.trim() ? t("Адрес туннеля сохранён") : t("Адрес туннеля убран"))}>
             {t("Сохранить")}
@@ -110,7 +110,7 @@ export function TunnelPanel({ id, port, saved }: { id: string; port: number; sav
       {st && st.lines.length > 0 && (
         <details className="text-[11px] text-ink-3">
           <summary className="cursor-pointer">{t("Вывод агента")}</summary>
-          <pre className="mt-1 max-h-32 overflow-auto rounded-md bg-[#0f1115] p-2 font-mono whitespace-pre-wrap">{st.lines.slice(-20).join('\n')}</pre>
+          <pre className="mt-1 max-h-32 overflow-auto rounded-md bg-deep p-2 font-mono whitespace-pre-wrap">{st.lines.slice(-20).join('\n')}</pre>
         </details>
       )}
     </div>

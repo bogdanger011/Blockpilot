@@ -27,7 +27,7 @@ export function StatusCell({ p, now }: { p: PlayerInfo; now: number }) {
   if (p.online) {
     return (
       <div className="leading-tight">
-        <div className={clsx('flex items-center gap-1.5 text-[12px] font-medium', p.afk ? 'text-[#facc15]' : 'text-[#4ade80]')}>
+        <div className={clsx('flex items-center gap-1.5 text-[12px] font-medium', p.afk ? 'text-warn-ink' : 'text-brand-ink')}>
           <span className={clsx('size-1.5 rounded-full', p.afk ? 'bg-warn' : 'bg-brand')} />
           {p.afk ? 'AFK' : t("Онлайн")}
         </div>
@@ -66,7 +66,7 @@ export function GeoCell({ p }: { p: PlayerInfo }) {
     <div className="leading-tight">
       <div className="font-mono text-[11.5px] text-ink-2">{p.ip}</div>
       <div className="mt-0.5 flex items-center gap-1 text-[11px] text-ink-3">
-        {p.geo?.countryCode && <span className="rounded bg-white/8 px-1 font-semibold text-ink-2">{p.geo.countryCode}</span>}
+        {p.geo?.countryCode && <span className="rounded bg-fg/8 px-1 font-semibold text-ink-2">{p.geo.countryCode}</span>}
         <span className="truncate">{p.geo ? [p.geo.country, p.geo.city].filter(Boolean).join(', ') : '…'}</span>
       </div>
     </div>
@@ -75,7 +75,7 @@ export function GeoCell({ p }: { p: PlayerInfo }) {
 
 function Bar({ value, max, color }: { value: number; max: number; color: string }) {
   return (
-    <div className="h-1 w-14 overflow-hidden rounded-full bg-white/8">
+    <div className="h-1 w-14 overflow-hidden rounded-full bg-fg/8">
       <div className="h-full rounded-full" style={{ width: `${Math.max(0, Math.min(1, value / max)) * 100}%`, background: color }} />
     </div>
   )
@@ -86,7 +86,7 @@ export function VitalsCell({ p }: { p: PlayerInfo }) {
   return (
     <div className="space-y-1 text-[11px] tabular-nums">
       <div className="flex items-center gap-1.5" title={t("Здоровье {0} / 20", p.health?.toFixed(1))}>
-        <span className="w-3 text-[#f87171]">♥</span>
+        <span className="w-3 text-danger-ink">♥</span>
         <Bar value={p.health ?? 0} max={20} color="#ef4444" />
         <span className="text-ink-2">{Math.round(p.health ?? 0)}</span>
       </div>
@@ -100,9 +100,9 @@ export function VitalsCell({ p }: { p: PlayerInfo }) {
 }
 
 const DIM_COLOR: Record<string, string> = {
-  'minecraft:overworld': 'text-[#4ade80]',
-  'minecraft:the_nether': 'text-[#f87171]',
-  'minecraft:the_end': 'text-[#c4b5fd]'
+  'minecraft:overworld': 'text-brand-ink',
+  'minecraft:the_nether': 'text-danger-ink',
+  'minecraft:the_end': 'text-violet-ink'
 }
 
 export function PosCell({ p }: { p: PlayerInfo }) {

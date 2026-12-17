@@ -59,7 +59,7 @@ export function PlayersTab({ serverId }: { serverId: string }) {
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder={t("Ник, UUID, IP, страна…")}
-              className="h-8 w-full rounded-lg border border-line bg-[#14171c] pr-2 pl-8 text-[12.5px] focus:border-brand/60 focus:outline-none"
+              className="h-8 w-full rounded-lg border border-line bg-input pr-2 pl-8 text-[12.5px] focus:border-brand/60 focus:outline-none"
             />
           </div>
           <Segmented<Filter>
@@ -89,7 +89,7 @@ export function PlayersTab({ serverId }: { serverId: string }) {
       ) : (
         <div className="h-full overflow-auto">
           <table className="w-full min-w-[980px] border-separate border-spacing-0 text-left text-[12.5px]">
-            <thead className="sticky top-0 z-10 bg-[#1e2128] text-[11px] tracking-wide text-ink-3 uppercase">
+            <thead className="sticky top-0 z-10 bg-raised text-[11px] tracking-wide text-ink-3 uppercase">
               <tr>
                 {[t("Игрок"), t("Статус"), t("IP / Гео"), t("Пинг"), t("Режим"), t("HP / Еда"), 'XP', t("Координаты"), t("Роль"), ''].map((h, i) => (
                   <th key={i} className="border-b border-line px-3 py-2 font-semibold first:pl-4">
@@ -100,7 +100,7 @@ export function PlayersTab({ serverId }: { serverId: string }) {
             </thead>
             <tbody>
               {list.map((p) => (
-                <tr key={p.name} className="group cursor-pointer transition-colors hover:bg-white/[0.03]" onClick={() => openDrawer(p.name)}>
+                <tr key={p.name} className="group cursor-pointer transition-colors hover:bg-fg/[0.03]" onClick={() => openDrawer(p.name)}>
                   <td className="border-b border-line-soft px-3 py-2 pl-4">
                     <div className="flex items-center gap-2.5">
                       <Avatar name={p.name} uuid={p.uuid} size={28} />
@@ -145,7 +145,7 @@ export function PlayersTab({ serverId }: { serverId: string }) {
                         </>
                       )}
                       {!p.banned && (
-                        <IconButton title={t("Забанить")} className="size-7 border-danger/25 bg-danger/10 text-[#fca5a5] hover:bg-danger/20" onClick={() => openAction('ban', p)}>
+                        <IconButton title={t("Забанить")} className="size-7 border-danger/25 bg-danger/10 text-danger-ink hover:bg-danger/20" onClick={() => openAction('ban', p)}>
                           <Gavel className="size-3.5" />
                         </IconButton>
                       )}

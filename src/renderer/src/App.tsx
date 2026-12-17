@@ -39,6 +39,7 @@ import { PlayerDrawer } from './players/PlayerDrawer'
 import { PlayerActionDialog } from './players/PlayerActionDialog'
 import { t } from '@shared/i18n'
 import { useCan } from './access'
+import { useAppearance } from './appearance'
 
 function Content() {
   const server = useSelected()
@@ -132,6 +133,7 @@ function CloudGates() {
 export function App() {
   const ready = useApp((s) => s.ready)
   const init = useApp((s) => s.init)
+  const sidebarRight = useAppearance((s) => s.a.sidebar === 'right')
   useEffect(() => {
     void init()
   }, [init])
@@ -144,7 +146,7 @@ export function App() {
           <Spinner className="size-6" />
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1">
+        <div className={sidebarRight ? 'flex min-h-0 flex-1 flex-row-reverse' : 'flex min-h-0 flex-1'}>
           <Sidebar />
           <main className="min-w-0 flex-1 bg-app">
             <Content />
