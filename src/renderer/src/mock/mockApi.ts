@@ -436,10 +436,11 @@ export function createMockApi(): CraftApi {
   }, 6000)
 
   const mockCloud: CloudStatus = {
-    enabled: true,
+    // #nocloud = a build without the BlockPilot cloud (self-built): free tier, no subscription
+    enabled: !demoFlag('nocloud'),
     consent: !demoFlag('consent'),
     mode: 'online',
-    maxServers: 8,
+    maxServers: demoFlag('nocloud') ? 2 : 8,
     free: 2,
     banned: demoFlag('banned'),
     banReason: demoFlag('banned') ? L('Попытка взлома лицензии', 'License cracking attempt') : undefined,

@@ -4,6 +4,7 @@ import { api } from '../api'
 import { run, useApp } from '../store'
 import { Button, Modal } from '../components/ui'
 import { t } from '@shared/i18n'
+import { NoCloudNote } from '../components/PlusLock'
 
 export function LimitDialog() {
   const close = () => useApp.getState().openDialog(null)
@@ -12,6 +13,10 @@ export function LimitDialog() {
   return (
     <Modal open onClose={close} width={460} icon={<Star className="size-4" />} title={t("Лимит серверов")} subtitle={t("Используется {0} из {1}", count, cloud?.maxServers ?? '∞')}>
       <div className="space-y-3 text-[12.5px] leading-relaxed text-ink-2">
+        {cloud?.enabled === false ? (
+          <NoCloudNote title={t("Бесплатно доступно {0} сервера", cloud.free)} />
+        ) : (
+          <>
         <p>
           {t("Бесплатно доступно")} {cloud?.free ?? 2} {t("сервера. Больше слотов можно получить за ⭐ Telegram Stars в нашем боте — они действуют для всех ваших установок, привязанных к Telegram.")}
         </p>
@@ -33,6 +38,8 @@ export function LimitDialog() {
           </Button>
         </div>
         <p className="text-[11.5px] text-ink-3">{t("После оплаты нажмите «Обновить» в Настройки → Аккаунт или подождите пару минут.")}</p>
+          </>
+        )}
       </div>
     </Modal>
   )

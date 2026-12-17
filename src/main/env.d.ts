@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 // Build-time configuration for official releases (set in CI or a .env file next to package.json).
 interface ImportMetaEnv {
-  /** BlockPilot Cloud base URL, e.g. https://cloud.example.com — empty = no cloud (unlimited). */
+  /** BlockPilot Cloud base URL, e.g. https://cloud.example.com — empty = no cloud (free tier, no subscription). */
   readonly MAIN_VITE_CLOUD_URL?: string
   /** Cloud server public key (base64), printed by the server on start. */
   readonly MAIN_VITE_CLOUD_PUBLIC_KEY?: string

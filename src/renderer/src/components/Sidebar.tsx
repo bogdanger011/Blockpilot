@@ -75,7 +75,7 @@ function AddButton() {
   const openDialog = useApp((s) => s.openDialog)
   const cloud = useApp((s) => s.cloud)
   const count = useApp((s) => s.servers.length)
-  const max = cloud?.enabled ? cloud.maxServers : null
+  const max = cloud ? cloud.maxServers : null
   const full = max !== null && max !== undefined && count >= max
   return (
     <>
