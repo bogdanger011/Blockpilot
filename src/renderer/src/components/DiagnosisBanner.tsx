@@ -43,6 +43,21 @@ export function DiagnosisBanner({ server }: { server: ServerSummary }) {
           {t("Исправить и запустить")}
         </Button>
       )}
+      {d.hint === 'config' && (
+        <Button
+          variant="primary"
+          icon={<Wrench className="size-4" />}
+          loading={busy}
+          onClick={async () => {
+            setBusy(true)
+            const r = await run(() => api.servers.resetBrokenConfigs(id))
+            setBusy(false)
+            if (r) await run(() => api.servers.start(id), t("Настройки сброшены: {0}. Сервер запускается", r.length))
+          }}
+        >
+          {t("Сбросить битые настройки и запустить")}
+        </Button>
+      )}
       {d.hint === 'memory' && (
         <Button onClick={() => useApp.getState().openDialog({ kind: 'server-settings', id })}>{t("Настройки запуска")}</Button>
       )}

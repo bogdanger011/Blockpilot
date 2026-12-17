@@ -20,7 +20,7 @@ const MAX_LOG_LINES = 5000
 
 export class CraftError extends Error {
   constructor(
-    public code: 'EULA_REQUIRED' | 'NOT_FOUND' | 'RUNNING' | 'INVALID' | 'CLOSING',
+    public code: 'EULA_REQUIRED' | 'NOT_FOUND' | 'RUNNING' | 'INVALID' | 'CLOSING' | 'PORT_BUSY',
     message: string
   ) {
     super(`[${code}] ${message}`)
@@ -58,6 +58,37 @@ function isPortFree(port: number): Promise<boolean> {
   })
 }
 
+/** Is the game port free on every interface (how Minecraft binds it)? */
+export function isGamePortFree(port: number): Promise<boolean> {
+  return new Promise((res) => {
+    const srv = createServer()
+    srv.once('error', () => res(false))
+    srv.listen({ port, host: '0.0.0.0', exclusive: true }, () => srv.close(() => res(true)))
+  })
+}
+
+/** Which program listens on a TCP port (Windows: netstat + tasklist), e.g. "java.exe (PID 1234)". */
+export function portHolder(port: number): Promise<string | undefined> {
+  if (!isWin) return Promise.resolve(undefined)
+  const run = (cmd: string, args: string[]) =>
+    new Promise<string>((res) => {
+      let out = ''
+      const p = spawn(cmd, args, { windowsHide: true })
+      p.stdout.on('data', (d) => (out += d))
+      p.on('error', () => res(''))
+      p.on('exit', () => res(out))
+    })
+  return (async () => {
+    const net = await run('netstat', ['-ano', '-p', 'TCP'])
+    const line = net.split(/\r?\n/).find((l) => new RegExp(`^\\s*TCP\\s+\\S+:${port}\\s+\\S+\\s+LISTENING\\s+(\\d+)`, 'i').test(l))
+    const pid = line?.trim().split(/\s+/).pop()
+    if (!pid || !/^\d+$/.test(pid)) return undefined
+    const task = await run('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'])
+    const name = /^"([^"]+)"/.exec(task.trim())?.[1]
+    return name ? `${name} (PID ${pid})` : `PID ${pid}`
+  })().catch(() => undefined)
+}
+
 function killTree(pid: number): void {
   if (isWin) {
     spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true })
@@ -82,6 +113,8 @@ export interface ManagedServerDeps {
   startBlocked?: () => string | undefined
   /** The Watchdog restarts crashed servers itself: the classic autoRestart then does nothing. */
   crashHandled?: () => boolean
+  /** Name of another running server of BlockPilot on this game port. */
+  portOwner?: (port: number) => string | undefined
   allocRconPort: (self: ManagedServer) => Promise<number>
   onConfigChange: (cfg: ServerConfig) => void
 }
@@ -336,6 +369,19 @@ export class ManagedServer extends EventEmitter {
     }
     if (cfg.autoRcon) await this.ensureRcon()
     await this.refreshStaticInfo()
+    // a busy port would only show after the whole (sometimes minute-long) modded start: check it first
+    const port = this.state.port
+    if (port && !(await isGamePortFree(port))) {
+      const other = this.deps.portOwner?.(port)
+      if (other) throw new CraftError('PORT_BUSY', t("Порт {0} занят сервером «{1}». Остановите его или смените server-port в «Свойствах».", port, other))
+      const holder = await portHolder(port)
+      throw new CraftError(
+        'PORT_BUSY',
+        holder
+          ? t("Порт {0} занят программой {1}. Если это java.exe — скорее всего, это сервер, оставшийся от прошлого запуска: закройте его в Диспетчере задач. Или смените server-port в «Свойствах».", port, holder)
+          : t("Порт {0} уже занят другой программой. Закройте её или смените server-port в «Свойствах».", port)
+      )
+    }
 
     const hasUserJvmArgs = existsSync(join(cfg.directory, 'user_jvm_args.txt'))
     // the app may have started shutting down while the checks above awaited
@@ -589,6 +635,7 @@ export class ServerProcessManager extends EventEmitter {
       closing: () => this.closing,
       startBlocked: () => this.opts.startBlocked?.(config.id),
       crashHandled: () => !!this.opts.crashHandled?.(config.id),
+      portOwner: (port) => this.all().find((o) => o.id !== config.id && o.isRunning() && o.state.port === port)?.config.name,
       onConfigChange: this.opts.onConfigChange,
       allocRconPort: (self) => this.allocRconPort(self)
     })

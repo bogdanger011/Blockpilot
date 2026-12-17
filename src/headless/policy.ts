@@ -148,6 +148,7 @@ export const RULES: Rules = {
     forceStop: SW('server.control'),
     restart: SW('server.control'),
     dismissDiagnosis: S('server.control'),
+    resetBrokenConfigs: SW('server.configure'),
     acceptEula: SW('server.configure'),
     sendCommand: SW(['console.basic', 'console.command'], { check: checkCommand }),
     getLogs: S('console.view'),

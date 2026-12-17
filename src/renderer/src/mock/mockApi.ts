@@ -614,6 +614,7 @@ export function createMockApi(): CraftApi {
         setState(id, { status: 'offline', startedAt: undefined, playersOnline: 0, rconConnected: false })
       },
       dismissDiagnosis: async () => {},
+      resetBrokenConfigs: async () => ['config/archers/villages.json.broken-demo'],
       restart: async (id) => {
         await api.servers.stop(id)
         setTimeout(() => void api.servers.start(id), 2600)

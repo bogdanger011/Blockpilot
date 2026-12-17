@@ -107,6 +107,8 @@ export interface InvokeApi {
     restart(id: string): Promise<void>
     /** Hides the crash explanation banner. */
     dismissDiagnosis(id: string): Promise<void>
+    /** Renames damaged mod config files so the mods write their defaults again; returns the new names. */
+    resetBrokenConfigs(id: string): Promise<string[]>
     acceptEula(id: string): Promise<void>
     sendCommand(id: string, command: string): Promise<CommandResult>
     getLogs(id: string): Promise<LogLine[]>
@@ -386,6 +388,7 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
     'forceStop',
     'restart',
     'dismissDiagnosis',
+    'resetBrokenConfigs',
     'acceptEula',
     'sendCommand',
     'getLogs',

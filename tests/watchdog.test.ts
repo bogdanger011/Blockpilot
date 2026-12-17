@@ -225,7 +225,9 @@ describe('Watchdog: recovering', () => {
     await sleep(400)
     expect(r.starts.length).toBe(3) // no fourth attempt, no loop
     const gaps = [r.starts[1] - r.starts[0], r.starts[2] - r.starts[1]]
-    expect(gaps[1]).toBeGreaterThan(gaps[0]) // 2nd wait (100 ms) > 1st (50 ms) + start time
+    // each wait is at least its backoff delay (100 ms, then 200 ms); the start in between only adds to it
+    expect(gaps[0]).toBeGreaterThanOrEqual(95)
+    expect(gaps[1]).toBeGreaterThanOrEqual(195)
     const st = await r.wd.status('s1')
     expect(st).toMatchObject({ exhausted: true, attempts: 3 })
     expect((await kinds(r)).filter((k) => k === 'exhausted').length).toBe(1)

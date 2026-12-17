@@ -161,6 +161,7 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       add: (input) => core.addServer(input).finally(syncCloud),
       update: (id, patch) => core.updateServer(id, patch),
       remove: (id, deleteFiles) => core.removeServer(id, deleteFiles).finally(syncCloud),
+      resetBrokenConfigs: (id) => core.resetBrokenConfigs(id),
       dismissDiagnosis: async (id) => {
         const s = core.server(id)
         if (s.state.diagnosis) s.setState({ diagnosis: undefined })

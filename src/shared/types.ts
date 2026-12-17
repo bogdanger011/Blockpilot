@@ -384,7 +384,7 @@ export interface ModDoctorReport {
   issues: ModIssue[]
 }
 
-export type CrashHint = 'mods' | 'memory' | 'port' | 'eula' | 'java' | 'world' | 'unknown'
+export type CrashHint = 'mods' | 'memory' | 'port' | 'eula' | 'java' | 'world' | 'config' | 'unknown'
 
 export interface CrashDiagnosis {
   at: number
@@ -396,6 +396,8 @@ export interface CrashDiagnosis {
   suspects: string[]
   /** crash-reports/… file name, when one was written. */
   crashReport?: string
+  /** Damaged config files (relative paths) for hint 'config'. */
+  files?: string[]
 }
 
 export interface ModFixResult {

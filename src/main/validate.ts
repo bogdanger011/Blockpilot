@@ -315,6 +315,7 @@ export const SCHEMAS: Schemas = {
     forceStop: [ID],
     restart: [ID],
     dismissDiagnosis: [ID],
+    resetBrokenConfigs: [ID],
     acceptEula: [ID],
     sendCommand: [ID, COMMAND],
     getLogs: [ID],

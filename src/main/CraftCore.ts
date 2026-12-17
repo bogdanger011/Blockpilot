@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir, totalmem } from 'node:os'
-import { dirname, join, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import type {
   AdminLists,
   AppSettings,
@@ -30,7 +30,7 @@ import type {
   UpdateCenterStatus,
   UpdateHistoryEntry
 } from '@shared/types'
-import { DEFAULT_BACKUP_SETTINGS, isPluginServer } from '@shared/minecraft'
+import { DEFAULT_BACKUP_SETTINGS, isPluginServer, recommendedJavaFor } from '@shared/minecraft'
 import { JsonStore } from './core/Store'
 import { ManagedServer, ServerProcessManager } from './core/ServerProcessManager'
 import { PlayerTracker } from './core/PlayerTracker'
@@ -71,6 +71,7 @@ import { EventEmitter } from 'node:events'
 import { Scheduler, isValidTime } from './core/Scheduler'
 import { TOOL_PROJECTS, acceptBluemapDownload, chunkyCommands, dimensionDirs, mirrorBackups, sparkUrl, toolsStatus } from './core/ServerTools'
 import { diagnoseLog, latestCrashReport, loaderOf, summarize } from './core/ModDoctor'
+import { findBrokenConfigs, setAsideConfigs } from './core/ConfigCheck'
 import { BackupManager, type BackupTarget } from './core/BackupManager'
 import { FileManager } from './core/FileManager'
 import { GeoIpService } from './core/GeoIp'
@@ -506,7 +507,51 @@ export class CraftCore {
     }
     await this.sleep.beforeStart(id)
     await ensureFloodgateAuth(s.dir).catch(() => false)
+    await this.ensureServerJava(s)
+    this.warnMemory(s)
     await s.start()
+  }
+
+  /**
+   * The Java a server was set up with can vanish — most often the Minecraft launcher's own runtime, which the
+   * launcher replaces on its updates. Instead of failing with "Java not found", pick (or download) a matching
+   * one and remember it.
+   */
+  private async ensureServerJava(s: ManagedServer): Promise<void> {
+    const java = s.config.javaPath
+    if (!java || !isAbsolute(java) || existsSync(java)) return
+    const required = await javaRequirement(s.config.version).catch(() => recommendedJavaFor(s.config.version))
+    s.systemLine(tr(tr("Java по пути «{0}» больше нет (лаунчер Minecraft мог обновить или удалить её). Подбираю Java {1}…", java, required)))
+    const found = await ensureJava(required, this.runtimesDir(), (phase) => s.systemLine(phase))
+    await this.updateServer(s.id, { javaPath: found.path })
+    s.systemLine(tr(tr("Для сервера выбрана Java {0}: {1}", found.version, found.path)))
+  }
+
+  /** Servers asking for more memory together than the computer has end in slowdowns or "could not reserve" crashes. */
+  private warnMemory(s: ManagedServer): void {
+    const total = totalmem() / 1024 ** 3
+    const others = this.processes.all().filter((o) => o.id !== s.id && o.isRunning())
+    const asked = s.config.memoryMaxGB + others.reduce((n, o) => n + o.config.memoryMaxGB, 0)
+    if (asked > total - 2)
+      s.systemLine(
+        tr(
+          tr("Внимание: серверам выделено {0} ГБ ОЗУ{1}, а в компьютере {2} ГБ. Windows и игре тоже нужна память — уменьшите ОЗУ в «Настройках запуска», иначе возможны лаги и падения."),
+          asked,
+          others.length ? tr(tr(" (вместе с запущенными: {0})", others.map((o) => o.config.name).join(', '))) : '',
+          Math.round(total)
+        )
+      )
+  }
+
+  /** Sets damaged mod configs aside (renamed, not deleted) so the mods write their defaults again. */
+  async resetBrokenConfigs(id: string): Promise<string[]> {
+    const s = this.server(id)
+    if (s.isRunning()) throw new Error(tr("Остановите сервер, чтобы сбросить настройки модов"))
+    const broken = await findBrokenConfigs(s.dir)
+    const renamed = await setAsideConfigs(s.dir, broken.map((b) => b.file))
+    if (renamed.length) s.systemLine(tr(tr("Повреждённые настройки отложены (моды создадут новые): {0}", renamed.join(', '))))
+    s.setState({ diagnosis: undefined })
+    return renamed
   }
 
   // ------------------------------------------------------------ mod and plugin security (ModScanner.ts)
@@ -718,7 +763,22 @@ export class CraftCore {
         .map((l) => l.text)
         .join('\n')
       const report = await latestCrashReport(s.dir, since)
-      const diagnosis = diagnoseLog(log, report)
+      let diagnosis = diagnoseLog(log, report)
+      // a damaged mod config explains many "it just crashes" cases the log does not name
+      if (!diagnosis || diagnosis.hint === 'unknown') {
+        const broken = await findBrokenConfigs(s.dir).catch(() => [])
+        if (broken.length)
+          diagnosis = {
+            at: Date.now(),
+            hint: 'config',
+            title: tr(tr("Сервер не запустился: повреждены файлы настроек модов ({0})", broken.length)),
+            explanation: tr(tr("Повреждены: {0}. Такое бывает после сбоя или выключения ПК во время записи. BlockPilot переименует эти файлы, и моды создадут настройки по умолчанию.", broken.map((b) => b.file).join(', '))),
+            issues: [],
+            suspects: diagnosis?.suspects ?? [],
+            crashReport: diagnosis?.crashReport,
+            files: broken.map((b) => b.file)
+          }
+      }
       if (!diagnosis) return
       if (diagnosis.hint === 'java' && s.state.javaRequired) return // the Java banner already offers the fix
       if (diagnosis.hint === 'mods' && !diagnosis.issues.length && loaderOf(s.config.type) !== 'none') {
