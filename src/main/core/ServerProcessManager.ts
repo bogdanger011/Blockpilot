@@ -115,6 +115,8 @@ export interface ManagedServerDeps {
   crashHandled?: () => boolean
   /** Name of another running server of BlockPilot on this game port. */
   portOwner?: (port: number) => string | undefined
+  /** How autoRestart starts the server again: through the app's full start (its checks), not around it. */
+  autoStart?: () => Promise<void>
   allocRconPort: (self: ManagedServer) => Promise<number>
   onConfigChange: (cfg: ServerConfig) => void
 }
@@ -469,7 +471,7 @@ export class ManagedServer extends EventEmitter {
       if (this.crashTimes.length <= 3) {
         this.systemLine(t("Автоперезапуск через 5 секунд…"))
         setTimeout(() => {
-          if (!this.isRunning()) this.start().catch((e) => this.systemLine(t("Автоперезапуск не удался: {0}", e.message)))
+          if (!this.isRunning()) (this.deps.autoStart ? this.deps.autoStart() : this.start()).catch((e: Error) => this.systemLine(t("Автоперезапуск не удался: {0}", e.message)))
         }, 5000)
       } else {
         this.systemLine(t("Слишком много падений за 10 минут — автоперезапуск отключён до ручного запуска."))
@@ -615,6 +617,7 @@ export interface ProcessManagerOptions {
   stopTimeoutSec: () => number
   startBlocked?: (id: string) => string | undefined
   crashHandled?: (id: string) => boolean
+  autoStart?: (id: string) => Promise<void>
   onConfigChange: (cfg: ServerConfig) => void
 }
 
@@ -635,6 +638,7 @@ export class ServerProcessManager extends EventEmitter {
       closing: () => this.closing,
       startBlocked: () => this.opts.startBlocked?.(config.id),
       crashHandled: () => !!this.opts.crashHandled?.(config.id),
+      autoStart: this.opts.autoStart ? () => this.opts.autoStart!(config.id) : undefined,
       portOwner: (port) => this.all().find((o) => o.id !== config.id && o.isRunning() && o.state.port === port)?.config.name,
       onConfigChange: this.opts.onConfigChange,
       allocRconPort: (self) => this.allocRconPort(self)

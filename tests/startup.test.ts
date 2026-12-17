@@ -134,3 +134,42 @@ describe('before the server process starts', () => {
     await s.waitForExit()
   })
 })
+
+describe('autoRestart after a crash', () => {
+  it('starts again through the app (its checks), not around it', async () => {
+    const { ServerProcessManager } = await import('../src/main/core/ServerProcessManager')
+    const dir = tmp()
+    writeFileSync(join(dir, 'server.jar'), 'not a jar')
+    writeFileSync(join(dir, 'eula.txt'), 'eula=true')
+    writeFileSync(join(dir, 'server.properties'), 'server-port=0\n')
+    const viaApp: string[] = []
+    const pm = new ServerProcessManager({ stopTimeoutSec: () => 5, onConfigChange: () => undefined, autoStart: async (id) => void viaApp.push(id) })
+    // node refuses the JVM flags and exits with an error: a crash right at start
+    const s = pm.add({ id: 'crashy', name: 'Crashy', directory: dir, jarFile: 'server.jar', javaPath: process.execPath, memoryMinGB: 0, memoryMaxGB: 1, jvmArgs: '', serverArgs: 'nogui', type: 'vanilla', version: '1.21.1', autoRcon: false, autoRestart: true, createdAt: 0 } as never)
+    await s.start()
+    await s.waitForExit()
+    expect(s.state.status).toBe('crashed')
+    await new Promise((r) => setTimeout(r, 5600))
+    expect(viaApp).toEqual(['crashy'])
+    expect(s.isRunning()).toBe(false)
+  }, 20_000)
+})
+
+describe('restoring a backup', () => {
+  it('no start while the world is being replaced; afterwards it starts normally', async () => {
+    const { core, id } = await setupServer('server-port=0\nlevel-name=world\n', process.execPath)
+    const dir = core.server(id).dir
+    mkdirSync(join(dir, 'world', 'region'), { recursive: true })
+    writeFileSync(join(dir, 'world', 'level.dat'), 'OLD')
+    writeFileSync(join(dir, 'world', 'region', 'r.0.0.mca'), Buffer.alloc(2 * 1024 * 1024, 1))
+    const backup = await core.backups.createBackup(id, 'manual', 'test')
+    writeFileSync(join(dir, 'world', 'level.dat'), 'NEW')
+    const restoring = core.backups.restore(id, backup.id, false)
+    // the very start of the server process is refused while the files are replaced
+    await expect(core.server(id).start()).rejects.toThrow(/восстановление из бэкапа/)
+    await restoring
+    const { readFileSync } = await import('node:fs')
+    expect(readFileSync(join(dir, 'world', 'level.dat'), 'utf8')).toBe('OLD')
+    expect(core.backups.isRestoring(id)).toBe(false)
+  }, 30_000)
+})

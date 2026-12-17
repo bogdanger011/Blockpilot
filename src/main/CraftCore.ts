@@ -306,10 +306,14 @@ export class CraftCore {
     this.processes = new ServerProcessManager({
       stopTimeoutSec: () => this.settings.get().stopTimeoutSec,
       crashHandled: (id) => this.watchdog.handlesCrashes(this.server(id)),
+      // the classic autoRestart after a crash goes through the full start (not a manual start: counters stay)
+      autoStart: (id) => this.startServer(id, { skipModCheck: true, by: 'watchdog' }),
       startBlocked: (id) =>
         this.cloneLocked.has(id)
           ? tr(tr("Сервер сейчас копируется — запустите его, когда копирование закончится"))
-          : this.updateRecoveryRequired.has(id)
+          : this.backups.isRestoring(id)
+            ? tr(tr("Идёт восстановление из бэкапа — сервер можно будет запустить, когда оно закончится"))
+            : this.updateRecoveryRequired.has(id)
             ? tr(tr("Запуск заблокирован: прерванное обновление не удалось откатить ({0}). Проверьте файлы и разрешите запуск во вкладке «Обновления».", this.updateRecoveryRequired.get(id)!))
             : this.updateLocked.has(id)
               ? tr(tr("Идёт обновление сервера — он запустится сам, когда файлы будут заменены"))
@@ -943,7 +947,7 @@ export class CraftCore {
       step++
       if (input.startAfter) {
         progress(tr(tr("Запуск сервера…")))
-        await this.server(summary.config.id).start()
+        await this.startServer(summary.config.id, { skipModCheck: true })
       }
       this.opts.emit('progress', { taskId, phase: tr(tr("Готово")), progress: 1, done: true, step: steps.length, steps })
       return summary
