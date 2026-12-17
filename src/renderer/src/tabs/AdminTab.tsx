@@ -1,12 +1,13 @@
 // Admin panel: world controls, game rules, whitelist, operators and ban lists.
-import { useEffect, useState } from 'react'
-import { CloudLightning, CloudRain, Crown, Gavel, Globe2, ListChecks, Megaphone, Moon, Pickaxe, Plus, RefreshCw, Save, ShieldCheck, Sun, Sunrise, Sunset, UserMinus, Wand2, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { CloudLightning, CloudRain, Crown, Gavel, Globe2, ListChecks, ImagePlus, Megaphone, Moon, Pickaxe, Plus, Skull, Trash2, RefreshCw, Save, ShieldCheck, Sun, Sunrise, Sunset, UserMinus, Wand2, X } from 'lucide-react'
 import type { AdminLists, GameruleValue } from '@shared/types'
 import { api } from '../api'
 import { run, useApp } from '../store'
 import { Avatar } from '../components/Avatar'
 import { Badge, Button, Card, IconButton, Input, Select, Toggle } from '../components/ui'
 import { doAction } from '../players/PlayerActionDialog'
+import { formatDateTime } from '../lib/format'
 import { t } from '@shared/i18n'
 
 /**
@@ -81,6 +82,9 @@ export function AdminTab({ serverId }: { serverId: string }) {
       <div className="flex min-h-0 flex-col gap-4 overflow-y-auto pr-1 [&>section]:shrink-0">
         <Card icon={<Globe2 className="size-4" />} title={t("Мир")} subtitle={online ? t("Команды выполняются сразу") : t("Запустите сервер")}>
           <div className="space-y-3 p-4">
+            <ServerPicture serverId={serverId} />
+            <HardcoreSwitch serverId={serverId} props={props} onChanged={setProps} />
+            {props?.hardcore === 'true' && <HardcoreRunSwitch serverId={serverId} />}
             <div>
               <div className="mb-1.5 text-[11.5px] text-ink-3">{t("Время")}</div>
               <div className="grid grid-cols-4 gap-1.5">
@@ -334,3 +338,141 @@ function PropertyRow({ serverId, label, prop, props, on, off, onSaved }: { serve
     </div>
   )
 }
+
+/** Any picture → the 64×64 PNG the game shows in its server list (centre square, smooth scaling), as base64. */
+async function toServerIcon(file: File): Promise<string> {
+  // a data: URL, not a blob: one: the page's CSP allows images from data: only
+  const url = await new Promise<string>((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result))
+    r.onerror = () => reject(r.error)
+    r.readAsDataURL(file)
+  })
+  {
+    const img = new Image()
+    img.src = url
+    await img.decode()
+    const side = Math.min(img.naturalWidth, img.naturalHeight)
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 64
+    const ctx = canvas.getContext('2d')!
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 64, 64)
+    return canvas.toDataURL('image/png').split(',')[1]
+  }
+}
+
+/** The picture friends see next to the server in Minecraft's server list. */
+function ServerPicture({ serverId }: { serverId: string }) {
+  const icon = useApp((s) => s.servers.find((x) => x.config.id === serverId)?.iconDataUrl)
+  const running = useApp((s) => s.servers.find((x) => x.config.id === serverId)?.state.status !== 'offline')
+  const input = useRef<HTMLInputElement>(null)
+  const saved = running ? t("Картинка сохранена — друзья увидят её после перезапуска сервера") : t("Картинка сохранена")
+  return (
+    <div className="flex items-center gap-3">
+      <div className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-lg border border-line bg-elevated">
+        {icon ? <img src={icon} alt="" className="size-full [image-rendering:pixelated]" /> : <ImagePlus className="size-4 text-ink-3" />}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="text-[12.5px]">{t("Картинка сервера")}</div>
+        <div className="text-[11px] text-ink-3">{t("В списке серверов игры")}</div>
+      </div>
+      <input
+        ref={input}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        className="hidden"
+        onChange={async (e) => {
+          const file = e.target.files?.[0]
+          e.target.value = ''
+          if (!file) return
+          const png = await toServerIcon(file).catch(() => null)
+          if (!png) return useApp.getState().toast('warning', t("Не удалось открыть картинку"))
+          await run(() => api.admin.setServerIcon(serverId, png), saved)
+        }}
+      />
+      <Button size="sm" onClick={() => input.current?.click()}>
+        {icon ? t("Сменить") : t("Выбрать")}
+      </Button>
+      {icon && (
+        <IconButton title={t("Убрать картинку")} onClick={() => void run(() => api.admin.setServerIcon(serverId, null), t("Картинка убрана"))}>
+          <Trash2 className="size-4" />
+        </IconButton>
+      )}
+    </div>
+  )
+}
+
+/** Hardcore: one life. Changing it on a running server restarts it (the world file is edited while it is stopped). */
+function HardcoreSwitch({ serverId, props, onChanged }: { serverId: string; props: Record<string, string> | null; onChanged: (p: Record<string, string>) => void }) {
+  const running = useApp((s) => s.servers.find((x) => x.config.id === serverId)?.state.status !== 'offline')
+  const [busy, setBusy] = useState(false)
+  const on = props?.hardcore === 'true'
+  return (
+    <label className="flex items-center gap-3">
+      <div className="grid size-10 shrink-0 place-items-center rounded-lg border border-line bg-elevated">
+        <Skull className="size-4 text-danger" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="text-[12.5px]">{t("Хардкор")}</div>
+        <div className="text-[11px] text-ink-3">{t("Одна жизнь на игрока")}</div>
+      </div>
+      <Toggle
+        checked={on}
+        disabled={!props || busy}
+        onChange={async (next) => {
+          const ok = await useApp.getState().confirm({
+            title: next ? t("Включить хардкор?") : t("Выключить хардкор?"),
+            message:
+              (next
+                ? t("После смерти игрок станет наблюдателем и больше не сможет играть в этом мире. Сложность станет «Сложная», поменять её будет нельзя.")
+                : t("Игроки снова смогут возрождаться. Те, кто уже стал наблюдателем, останутся им, пока вы не смените им режим во вкладке «Игроки»."))
+              + (running ? ' ' + t("Сервер перезапустится.") : ''),
+            confirmLabel: next ? t("Включить") : t("Выключить")
+          })
+          if (!ok.ok) return
+          setBusy(true)
+          try {
+            const done = await run(async () => (await api.admin.setHardcore(serverId, next), true), next ? t("Хардкор включён") : t("Хардкор выключен"))
+            if (done && props) onChanged({ ...props, hardcore: String(next), ...(next ? { difficulty: 'hard' } : {}) })
+          } finally {
+            setBusy(false)
+          }
+        }}
+      />
+    </label>
+  )
+}
+
+/** Hardcore runs: wipe the world when everyone has died. Only offered while hardcore is on. */
+function HardcoreRunSwitch({ serverId }: { serverId: string }) {
+  const hrun = useApp((s) => s.servers.find((x) => x.config.id === serverId)?.config.hardcoreRun)
+  const on = !!hrun?.wipe
+  return (
+    <label className="ml-[52px] flex items-center gap-3">
+      <div className="min-w-0 flex-1">
+        <div className="text-[12.5px]">{t("Удалять мир, когда все погибли")}</div>
+        <div className="text-[11px] text-ink-3">
+          {on && hrun ? t("Забег №{0} · с {1} · смертей: {2}", hrun.run, formatDateTime(hrun.startedAt).split(',')[0], hrun.deaths.length) : t("И начинать новый забег")}
+        </div>
+      </div>
+      <Toggle
+        checked={on}
+        onChange={async (next) => {
+          if (next) {
+            const ok = await useApp.getState().confirm({
+              title: t("Удалять мир, когда все погибли?"),
+              message: t(
+                "Когда погибнут все, кто играл в этом мире за последние 7 дней, начнётся отсчёт 60 секунд: отменить удаление можно здесь или в Telegram. Потом мир уйдёт на кладбище (хранятся 3 последних мира), все бэкапы сервера удалятся, а сервер запустится с новым миром."
+              ),
+              confirmLabel: t("Включить")
+            })
+            if (!ok.ok) return
+          }
+          await run(() => api.admin.setHardcoreWipe(serverId, next), next ? t("Забег начался: удачи") : t("Мир больше не удаляется"))
+        }}
+      />
+    </label>
+  )
+}
+

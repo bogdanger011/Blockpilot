@@ -417,7 +417,12 @@ export const SCHEMAS: Schemas = {
   admin: {
     lists: [ID],
     gamerules: [ID, arr(str({ min: 1, max: 64, pattern: /^\w+$/ }), 300)],
-    setGamerule: [ID, str({ min: 1, max: 64, pattern: /^\w+$/ }), str({ max: 32, pattern: /^[\w.-]*$/ })]
+    setGamerule: [ID, str({ min: 1, max: 64, pattern: /^\w+$/ }), str({ max: 32, pattern: /^[\w.-]*$/ })],
+    // a 64×64 PNG is a few KB; 200 000 base64 chars is far more than any real one
+    setServerIcon: [ID, opt(str({ min: 8, max: 200_000, pattern: /^[A-Za-z0-9+/]+=*$/ }))],
+    setHardcore: [ID, bool],
+    setHardcoreWipe: [ID, bool],
+    cancelHardcoreWipe: [ID]
   },
   mods: {
     securityScan: [ID],

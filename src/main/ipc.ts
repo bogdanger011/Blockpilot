@@ -464,7 +464,11 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
     admin: {
       lists: (id) => core.adminLists(id),
       gamerules: (id, names) => core.gamerules(id, names),
-      setGamerule: (id, name, value) => core.setGamerule(id, name, value)
+      setGamerule: (id, name, value) => core.setGamerule(id, name, value),
+      setServerIcon: (id, png) => core.setServerIcon(id, png),
+      setHardcore: (id, on) => core.setHardcore(id, on),
+      setHardcoreWipe: (id, on) => core.setHardcoreWipe(id, on),
+      cancelHardcoreWipe: async (id) => core.cancelHardcoreWipe(id)
     },
     mods: {
       securityScan: (id) => core.modSecurityScan(id),

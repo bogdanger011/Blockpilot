@@ -63,6 +63,8 @@ export interface ServerConfig {
   schedule?: ServerSchedule
   /** Stop when empty, wake on the first join attempt. */
   sleep?: SleepSettings
+  /** Hardcore runs: when everyone has died the world goes to the graveyard and a new one starts. */
+  hardcoreRun?: HardcoreRun
   /** This server is a copy made with «Создать копию» (BlockPilot keeps no other link to the original). */
   clonedFrom?: { id: string; name: string; at: number; mode: CloneMode }
   /** Update Center: components kept at their current version (UpdateItem.key). */
@@ -328,6 +330,17 @@ export interface ServerSchedule {
 
 export type ServerIconPreset = 'grass' | 'stone' | 'nether' | 'end' | 'sand' | 'diamond'
 
+/** A hardcore "run": one world from its start until everyone in it has died. */
+export interface HardcoreRun {
+  /** Wipe the world when every participant has died. */
+  wipe: boolean
+  /** 1 for the first world, +1 after every wipe. */
+  run: number
+  startedAt: number
+  /** Deaths seen in the log during this run (newest last). */
+  deaths: { name: string; at: number; message: string }[]
+}
+
 /** Why a player was turned away at login. */
 export type FailedLoginReason = 'auth' | 'whitelist' | 'version'
 
@@ -363,6 +376,8 @@ export interface ServerRuntimeState {
   javaRequired?: number
   /** The last player who could not join (shown with a one-click fix while the server runs). */
   failedLogin?: FailedLogin
+  /** Everyone died in a hardcore run: the world is wiped at this time unless cancelled. */
+  hardcoreWipeAt?: number
   /** Why the last start failed, in plain words, with fixes (mods, memory, port...). */
   diagnosis?: CrashDiagnosis
   /** Stopped by sleep; the port is answered by BlockPilot and a join wakes it. */

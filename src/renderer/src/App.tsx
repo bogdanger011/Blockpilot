@@ -7,6 +7,7 @@ import { Sidebar } from './components/Sidebar'
 import { ServerHeader } from './components/ServerHeader'
 import { JavaFixBanner } from './components/JavaFixBanner'
 import { FailedLoginBanner } from './components/FailedLoginBanner'
+import { HardcoreWipeBanner } from './components/HardcoreWipeBanner'
 import { TabsBar } from './components/TabsBar'
 import { Toasts } from './components/Toasts'
 import { GlobalDrop } from './components/GlobalDrop'
@@ -72,6 +73,7 @@ function Content() {
       <ServerHeader server={server} />
       <JavaFixBanner server={server} />
       <DiagnosisBanner server={server} />
+      <HardcoreWipeBanner server={server} />
       <FailedLoginBanner server={server} />
       <TabsBar playersOnline={server.state.playersOnline} mods={addons} />
       <div key={`${id}:${tab}`} className="min-h-0 flex-1 p-5 animate-fade-in">
