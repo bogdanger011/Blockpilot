@@ -715,6 +715,11 @@ export function createMockApi(): CraftApi {
         const list = ids.map((id) => ({ id, stable: true }))
         return unstable && type === 'vanilla' ? [{ id: '26.5-snapshot-2', stable: false }, { id: '26.5-snapshot-1', stable: false }, ...list] : list
       },
+      templateVersions: async (tpl) => {
+        await wait(250)
+        const ids = tpl === 'anarchy' ? ['26.4', '26.3', '1.21.11', '1.21.4', '1.21.1', '1.20.6'] : ['1.21.11', '1.21.4', '1.21.1', '1.20.6']
+        return ids.map((id) => ({ id, stable: true }))
+      },
       pickWorldZip: async () => {
         await wait(400)
         return { path: 'C:\\Users\\you\\Downloads\\world-aternos.zip', name: L('Наш мир с Aternos', 'Our Aternos world'), version: '1.21.1', sizeMB: 186 }

@@ -1,5 +1,6 @@
 // Implements the typed API (shared/api.ts) on top of CraftCore + Electron dialogs/shell
 // and registers every method as an ipcMain handler named `<namespace>.<method>`.
+import { serverTemplate } from '@shared/templates'
 import { DRIVE_DEFAULTS, googleApp } from './core/DriveBackups'
 import { inspectWorldZip, listLocalWorlds } from './core/WorldTransfer'
 import { bedrockStatus, installBedrock } from './core/Bedrock'
@@ -15,6 +16,7 @@ import { probeJava } from './core/JavaDetector'
 import { detectAllJava, javaRequirement } from './core/JavaInstaller'
 import { inspectServerFolder } from './core/ServerDetector'
 import { catalogVersions } from './core/ServerCatalog'
+import { getJson } from './core/http'
 import { isExecutableFile, safeResolve } from './core/FileManager'
 import { inspectMrpack, modpackVersions, searchModpacks } from './core/Modpack'
 import { buildClientPack } from './core/ClientPack'
@@ -228,6 +230,15 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       clone: (id, input, taskId) => core.cloneServer(id, input, taskId).finally(syncCloud),
       cancelClone: (taskId) => core.cancelClone(taskId),
       playerPack: (id) => core.playerPackInfo(id),
+      templateVersions: async (id) => {
+        const tpl = serverTemplate(String(id))
+        if (!tpl) throw new Error('bad template')
+        const all = (await catalogVersions('paper', false)).filter((v) => v.stable)
+        if (!tpl.plugins.length) return all
+        // a version counts when Modrinth has a Paper/Bukkit file of every plugin for it
+        const lists = await Promise.all(tpl.plugins.map((p) => getJson<{ game_versions: string[] }>(`https://api.modrinth.com/v2/project/${encodeURIComponent(p.id)}`).then((r) => new Set(r.game_versions))))
+        return all.filter((v) => lists.every((l) => l.has(v.id)))
+      },
       pickWorldZip: async () => {
         const p = await host.selectFile(t("Архив с миром (.zip): на Aternos — «Миры» → скачать"), undefined, [{ name: 'ZIP', extensions: ['zip'] }])
         if (!p) return null

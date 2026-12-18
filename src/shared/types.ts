@@ -988,6 +988,8 @@ export interface CreateServerInput {
   modpack?: { path?: string; projectId?: string; versionId?: string; source?: ModpackSource; slug?: string }
   /** Moving in (Aternos…): a world .zip picked with servers.pickWorldZip, put in before the first start. */
   worldZip?: string
+  /** A ready-made plugin server (shared/templates.ts): its plugins and settings. */
+  template?: 'smp' | 'anarchy' | 'skyblock' | 'hardcore'
 }
 
 export interface ModpackInfo {

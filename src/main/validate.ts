@@ -360,7 +360,8 @@ export const SCHEMAS: Schemas = {
         startAfter: opt(bool),
         offlineMode: opt(bool),
         modpack: opt(obj({ path: opt(PATH), projectId: opt(PROJECT), versionId: opt(str({ min: 1, max: 64, pattern: /^[\w-]+$/ })), source: opt(oneOf('modrinth', 'curseforge')), slug: opt(str({ max: 128, pattern: /^[\w.-]+$/ })) })),
-        worldZip: opt(PATH)
+        worldZip: opt(PATH),
+        template: opt(oneOf('smp', 'anarchy', 'skyblock', 'hardcore'))
       }),
       TASK
     ],
@@ -368,6 +369,7 @@ export const SCHEMAS: Schemas = {
     exportClientPack: [ID, opt(str({ max: 300 }))],
     playerPack: [ID],
     pickWorldZip: [],
+    templateVersions: [oneOf('smp', 'anarchy', 'skyblock', 'hardcore')],
     savePlayerPack: [ID],
     installPlayerPack: [ID, TASK],
     searchModpacks: [

@@ -141,6 +141,8 @@ export interface InvokeApi {
     exportClientPack(id: string, address?: string): Promise<ClientPackResult | null>
     /** «Pack for players»: what the server's players need and whether it is in this computer's Minecraft. */
     playerPack(id: string): Promise<PlayerPackInfo>
+    /** Paper versions every plugin of the template has a file for, newest first. */
+    templateVersions(template: string): Promise<CatalogVersion[]>
     /** Picks a world .zip for a move (Aternos «Download»…) and reads its name and version; null = cancelled. */
     pickWorldZip(): Promise<WorldZipInfo | null>
     /** Saves the players' pack file (the original pack, or one made from the server's mods); null = cancelled. */
@@ -496,6 +498,7 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
     'exportClientPack',
     'playerPack',
     'pickWorldZip',
+    'templateVersions',
     'savePlayerPack',
     'installPlayerPack'
   ],

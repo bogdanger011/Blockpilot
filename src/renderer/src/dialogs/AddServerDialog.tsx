@@ -25,6 +25,7 @@ import { Badge, Button, Field, Input, Modal, ProgressBar, Segmented, Select, Spi
 import { ICON_PRESETS, BlockIcon } from '../components/ServerIcon'
 import { t } from '@shared/i18n'
 import { AternosForm } from './AternosForm'
+import { TemplateForm } from './TemplateForm'
 import { ModpackForm } from './ModpackForm'
 
 // ------------------------------------------------------------------ shared pieces
@@ -748,7 +749,7 @@ function ImportForm({ onClose }: { onClose: () => void }) {
 
 export function AddServerDialog() {
   const close = () => useApp.getState().openDialog(null)
-  const [mode, setMode] = useState<'create' | 'modpack' | 'aternos' | 'import'>('create')
+  const [mode, setMode] = useState<'create' | 'template' | 'modpack' | 'aternos' | 'import'>('create')
   return (
     <Modal
       open
@@ -759,7 +760,9 @@ export function AddServerDialog() {
       subtitle={
         mode === 'create'
           ? t("Выберите ядро и версию — Java, ядро и настройки BlockPilot установит сам")
-          : mode === 'modpack'
+          : mode === 'template'
+            ? t("Настроенный сервер на плагинах в одну кнопку")
+            : mode === 'modpack'
             ? t("Готовая сборка модов с Modrinth или CurseForge — сервер соберётся сам, без клиентских модов")
             : mode === 'aternos'
               ? t("Мир с Aternos → готовый сервер у тебя: без очередей и ожидания запуска")
@@ -772,12 +775,13 @@ export function AddServerDialog() {
           onChange={setMode}
           options={[
             { value: 'create', label: t("Новый сервер") },
+            { value: 'template', label: t("Готовый сервер") },
             { value: 'modpack', label: t("Сборка модов") },
             { value: 'aternos', label: t("Переезд с Aternos") },
             { value: 'import', label: t("Импорт папки") }
           ]}
         />
-        {mode === 'create' ? <CreateWizard onClose={close} /> : mode === 'modpack' ? <ModpackForm onClose={close} /> : mode === 'aternos' ? <AternosForm onClose={close} /> : <ImportForm onClose={close} />}
+        {mode === 'create' ? <CreateWizard onClose={close} /> : mode === 'template' ? <TemplateForm onClose={close} /> : mode === 'modpack' ? <ModpackForm onClose={close} /> : mode === 'aternos' ? <AternosForm onClose={close} /> : <ImportForm onClose={close} />}
       </div>
     </Modal>
   )

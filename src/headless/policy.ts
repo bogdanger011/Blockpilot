@@ -162,6 +162,7 @@ export const RULES: Rules = {
     exportClientPack: SW('files.view'),
     playerPack: S('server.view'),
     pickWorldZip: R('server.create'),
+    templateVersions: R('server.create'),
     savePlayerPack: SW('files.view'),
     installPlayerPack: SW('files.view'),
     searchModpacks: R('server.create'),

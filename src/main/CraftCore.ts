@@ -1,5 +1,7 @@
 // Wires all core modules together. Has no Electron dependency — Electron specifics
 // (dialogs, shell, window) live in ipc.ts / index.ts, which lets tests drive the core directly.
+import { serverTemplate } from '@shared/templates'
+import { installFromCatalog } from './core/Catalog'
 import { DriveBackups, DRIVE_DEFAULTS, googleApp } from './core/DriveBackups'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -1200,6 +1202,8 @@ export class CraftCore {
         packInfo = info
       }
       if (!input.acceptEula && input.startAfter) throw new Error(tr(tr("Чтобы запустить сервер, нужно принять Minecraft EULA")))
+      const template = serverTemplate(input.template)
+      if (template && !isPluginServer(input.type)) throw new Error(tr("Шаблоны с плагинами работают на Paper или Purpur"))
       const label = CATALOG_LABELS[input.type]
       const name = input.name?.trim() || `${label} ${input.version}`
       const parent = input.parentDirectory || this.defaultServersDir()
@@ -1245,7 +1249,8 @@ export class CraftCore {
         'white-list': 'false',
         'enforce-whitelist': 'false',
         // friends on TLauncher and other launchers without a licence
-        ...(input.offlineMode ? { 'online-mode': 'false' } : {})
+        ...(input.offlineMode ? { 'online-mode': 'false' } : {}),
+        ...(template?.properties ?? {})
       })
       const summary = await this.addServer({
         name,
@@ -1279,6 +1284,26 @@ export class CraftCore {
         this.server(summary.config.id).systemLine(
           tr("Сборка установлена, но {0} мод(ов) автор разрешил скачивать только с сайта CurseForge. Список со ссылками — в файле mods-to-download.txt в папке сервера. Положите их в mods и запустите сервер.", manualMods.length)
         )
+
+      // a ready-made server: its plugins, each one for this Minecraft version
+      if (template?.plugins.length) {
+        const missing: string[] = []
+        const ref = this.modRef(summary.config.id)
+        for (const [i, p] of template.plugins.entries()) {
+          progress(tr("Плагин {0} ({1} из {2})…", p.name, i + 1, template.plugins.length), i / template.plugins.length)
+          try {
+            const files = await installFromCatalog(this.mods, ref, 'modrinth', p.id, this.curseforgeKey())
+            if (p.addonOf) {
+              const addons = join(dir, 'plugins', p.addonOf, 'addons')
+              await mkdir(addons, { recursive: true })
+              for (const f of files) await rename(join(dir, 'plugins', f), join(addons, f)).catch(() => undefined)
+            }
+          } catch (e) {
+            missing.push(`${p.name}: ${(e as Error).message}`)
+          }
+        }
+        if (missing.length) this.server(summary.config.id).systemLine(tr("Не удалось поставить плагины шаблона — добавьте их во вкладке «Моды и плагины»: {0}", missing.join('; ')))
+      }
 
       // moving in: the world from the zip goes in before the first start (nothing to back up yet)
       if (input.worldZip) {

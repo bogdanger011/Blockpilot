@@ -146,7 +146,7 @@ describe('world zip from Aternos', () => {
     expect(await inspectWorldZip(zip)).toMatchObject({ name: 'Our SMP', version: '1.21.1', folder: 'world' })
     const bad = join(dir, 'bad.zip')
     writeFileSync(join(dir, 'x.txt'), 'x')
-    await createZip(bad, [{ abs: join(dir, 'x.txt'), name: 'x.txt', size: 1 }])
+    await createZip(bad, [{ abs: join(dir, 'x.txt'), name: 'x.txt', size: 1, mtime: new Date() }])
     await expect(inspectWorldZip(bad)).rejects.toThrow(/level\.dat/)
   })
 })
