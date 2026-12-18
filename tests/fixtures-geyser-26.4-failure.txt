@@ -1,0 +1,40 @@
+[15:13:26] [Server thread/ERROR]: Error occurred while enabling Geyser-Spigot v2.12.2-SNAPSHOT (Is it up to date?)
+java.lang.ExceptionInInitializerError
+	at Geyser-Spigot-2.12.2-b1343.jar//org.geysermc.geyser.platform.spigot.shaded.org.incendo.cloud.bukkit.internal.BukkitBrigadierMapper.registerUUID(BukkitBrigadierMapper.java:132) ~[?:?]
+	at Geyser-Spigot-2.12.2-b1343.jar//org.geysermc.geyser.platform.spigot.shaded.org.incendo.cloud.bukkit.internal.BukkitBrigadierMapper.registerBuiltInMappings(BukkitBrigadierMapper.java:82) ~[?:?]
+	at Geyser-Spigot-2.12.2-b1343.jar//org.geysermc.geyser.platform.spigot.shaded.org.incendo.cloud.paper.ModernPaperBrigadier.<init>(ModernPaperBrigadier.java:118) ~[?:?]
+	at Geyser-Spigot-2.12.2-b1343.jar//org.geysermc.geyser.platform.spigot.shaded.org.incendo.cloud.paper.LegacyPaperCommandManager.registerBrigadier(LegacyPaperCommandManager.java:174) ~[?:?]
+	at Geyser-Spigot-2.12.2-b1343.jar//org.geysermc.geyser.platform.spigot.shaded.org.incendo.cloud.paper.LegacyPaperCommandManager.registerBrigadier(LegacyPaperCommandManager.java:141) ~[?:?]
+	at Geyser-Spigot-2.12.2-b1343.jar//org.geysermc.geyser.platform.spigot.GeyserSpigotPlugin.onEnable(GeyserSpigotPlugin.java:205) ~[?:?]
+	at org.bukkit.plugin.java.JavaPlugin.setEnabled(JavaPlugin.java:280) ~[purpur-api-26.4.build.2667-experimental.jar:?]
+	at io.papermc.paper.plugin.manager.PaperPluginInstanceManager.enablePlugin(PaperPluginInstanceManager.java:201) ~[purpur-26.4.jar:26.4-2667-5b38471]
+	at io.papermc.paper.plugin.manager.PaperPluginManagerImpl.enablePlugin(PaperPluginManagerImpl.java:109) ~[purpur-26.4.jar:26.4-2667-5b38471]
+	at org.bukkit.plugin.SimplePluginManager.enablePlugin(SimplePluginManager.java:519) ~[purpur-api-26.4.build.2667-experimental.jar:?]
+	at org.bukkit.craftbukkit.CraftServer.enablePlugin(CraftServer.java:580) ~[purpur-26.4.jar:26.4-2667-5b38471]
+	at org.bukkit.craftbukkit.CraftServer.enablePlugins(CraftServer.java:537) ~[purpur-26.4.jar:26.4-2667-5b38471]
+	at net.minecraft.server.MinecraftServer.initPostWorld(MinecraftServer.java:651) ~[purpur-26.4.jar:26.4-2667-5b38471]
+	at net.minecraft.server.dedicated.DedicatedServer.initServer(DedicatedServer.java:380) ~[purpur-26.4.jar:26.4-2667-5b38471]
+	at net.minecraft.server.MinecraftServer.runServer(MinecraftServer.java:1271) ~[purpur-26.4.jar:26.4-2667-5b38471]
+	at net.minecraft.server.MinecraftServer.lambda$spin$0(MinecraftServer.java:302) ~[purpur-26.4.jar:26.4-2667-5b38471]
+	at java.base/java.lang.Thread.run(Thread.java:1516) ~[?:?]
+Caused by: java.lang.RuntimeException: java.lang.ClassNotFoundException: net.minecraft.commands.synchronization.ArgumentTypeInfos
+	at Geyser-Spigot-2.12.2-b1343.jar//org.geysermc.geyser.platform.spigot.shaded.org.incendo.cloud.bukkit.internal.CraftBukkitReflection.needClass(CraftBukkitReflection.java:188) ~[?:?]
+	at Geyser-Spigot-2.12.2-b1343.jar//org.geysermc.geyser.platform.spigot.shaded.org.incendo.cloud.bukkit.internal.CraftBukkitReflection.needMCClass(CraftBukkitReflection.java:161) ~[?:?]
+	at Geyser-Spigot-2.12.2-b1343.jar//org.geysermc.geyser.platform.spigot.shaded.org.incendo.cloud.bukkit.internal.MinecraftArgumentTypes$ArgumentTypeGetterImpl.<init>(MinecraftArgumentTypes.java:87) ~[?:?]
+	at Geyser-Spigot-2.12.2-b1343.jar//org.geysermc.geyser.platform.spigot.shaded.org.incendo.cloud.bukkit.internal.MinecraftArgumentTypes$ArgumentTypeGetterImpl.<init>(MinecraftArgumentTypes.java:79) ~[?:?]
+	at Geyser-Spigot-2.12.2-b1343.jar//org.geysermc.geyser.platform.spigot.shaded.org.incendo.cloud.bukkit.internal.MinecraftArgumentTypes.<clinit>(MinecraftArgumentTypes.java:54) ~[?:?]
+	... 17 more
+Caused by: java.lang.ClassNotFoundException: net.minecraft.commands.synchronization.ArgumentTypeInfos
+	at org.bukkit.plugin.java.PluginClassLoader.loadClass0(PluginClassLoader.java:208) ~[purpur-api-26.4.build.2667-experimental.jar:?]
+	at org.bukkit.plugin.java.PluginClassLoader.loadClass(PluginClassLoader.java:175) ~[purpur-api-26.4.build.2667-experimental.jar:?]
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:502) ~[?:?]
+	at java.base/java.lang.Class.forName0(Native Method) ~[?:?]
+	at java.base/java.lang.Class.forName(Class.java:478) ~[?:?]
+	at java.base/java.lang.Class.forName(Class.java:468) ~[?:?]
+	at Geyser-Spigot-2.12.2-b1343.jar//org.geysermc.geyser.platform.spigot.shaded.org.incendo.cloud.bukkit.internal.CraftBukkitReflection.needClass(CraftBukkitReflection.java:186) ~[?:?]
+	... 21 more
+[15:13:26] [Server thread/INFO]: [Geyser-Spigot] Disabling Geyser-Spigot v2.12.2-SNAPSHOT
+[15:13:26] [Server thread/INFO]: [Geyser-Spigot] Geyser успешно выключен.
+[15:13:26] [Server thread/INFO]: [spark] Starting background profiler...
+[15:13:26] [Server thread/INFO]: [spark] The async-profiler engine is not supported for your os/arch (windows11/amd64), so the built-in Java engine will be used instead.
+[15:13:26] [Server thread/INFO]: Starting remote control listener

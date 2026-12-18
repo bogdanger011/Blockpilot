@@ -307,6 +307,9 @@ export interface BedrockStatus {
   /** Fabric/NeoForge: the Geyser build for this Minecraft version is older than the current Geyser —
    *  Bedrock players on an updated game may be refused. */
   outdated?: { installed: string; latest: string }
+  /** Geyser failed to start in the server's last run (from logs/latest.log). `version`: it does not
+   *  support this Minecraft version yet (a Minecraft class it needs is missing). */
+  failed?: { version: boolean }
 }
 
 export interface SleepSettings {
