@@ -395,9 +395,10 @@ export function startWebServer(o: WebServerOptions): Promise<Server> {
       }
       if (path === '/auth/login' && req.method === 'POST') {
         if (!sameOrigin(req)) return json(res, 403, { error: 'forbidden' })
-        const body = (await readJson(req)) as { password?: string; username?: string } | null
+        const body = (await readJson(req)) as { password?: string; username?: string; code?: string } | null
         const username = typeof body?.username === 'string' ? body.username.slice(0, 64) : ''
-        const r = o.auth.login(String(body?.password ?? ''), ipOf(req), String(req.headers['user-agent'] ?? ''), username)
+        const code = typeof body?.code === 'string' ? body.code.slice(0, 40) : ''
+        const r = o.auth.login(String(body?.password ?? ''), ipOf(req), String(req.headers['user-agent'] ?? ''), username, code)
         if (r.retryAfter) {
           res.setHeader('Retry-After', String(r.retryAfter))
           return json(res, 429, { error: 'rate', retryAfter: r.retryAfter })
@@ -405,6 +406,11 @@ export function startWebServer(o: WebServerOptions): Promise<Server> {
         if (r.disabled) {
           audit.add({ action: 'auth.login', username: username || 'owner', ip: ipOf(req), ok: false, error: 'disabled' })
           return json(res, 403, { error: 'disabled' })
+        }
+        if (r.needCode) return json(res, 401, { error: 'code' })
+        if (r.wrongCode) {
+          audit.add({ action: 'auth.login', username: username || 'owner', ip: ipOf(req), ok: false, error: 'wrong 2fa code' })
+          return json(res, 401, { error: 'badcode' })
         }
         if (!r.token) {
           audit.add({ action: 'auth.login', username: username || 'owner', ip: ipOf(req), ok: false, error: 'wrong password' })

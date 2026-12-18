@@ -304,7 +304,12 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       endSession: () => webOnly(),
       endUserSessions: () => webOnly(),
       audit: () => [],
-      changePassword: () => webOnly()
+      changePassword: () => webOnly(),
+      twoFactorStatus: () => ({ enabled: false, recoveryLeft: 0 }),
+      twoFactorBegin: () => webOnly(),
+      twoFactorEnable: () => webOnly(),
+      twoFactorDisable: () => webOnly(),
+      twoFactorReset: () => webOnly()
     },
     watchdog: {
       status: (id) => core.watchdogStatus(id),

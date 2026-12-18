@@ -100,6 +100,8 @@ export interface AccessUser extends AccessGrants {
   lastActiveAt?: number
   /** Active sessions (browsers) right now. */
   sessions: number
+  /** Two-factor sign-in is on. */
+  twoFactor?: boolean
 }
 
 export interface AccessMe extends AccessGrants {

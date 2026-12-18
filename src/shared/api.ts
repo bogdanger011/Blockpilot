@@ -338,6 +338,15 @@ export interface InvokeApi {
     endUserSessions(userId: string): Promise<number>
     audit(limit?: number, userId?: string, serverId?: string): Promise<AuditEntry[]>
     changePassword(oldPassword: string, newPassword: string): Promise<void>
+    /** Two-factor sign-in (TOTP) of the current user. */
+    twoFactorStatus(): Promise<{ enabled: boolean; recoveryLeft: number }>
+    /** A new secret and its otpauth:// link for the QR code; on only after twoFactorEnable. */
+    twoFactorBegin(): Promise<{ secret: string; uri: string }>
+    /** Confirms with a code from the app; returns 10 one-time recovery codes (shown once). */
+    twoFactorEnable(code: string): Promise<string[]>
+    twoFactorDisable(password: string, code: string): Promise<void>
+    /** Owner: turn off another user's 2FA (lost phone). */
+    twoFactorReset(userId: string): Promise<void>
   }
   watchdog: {
     /** Health, attempts, the next planned attempt and the history. */
@@ -485,7 +494,7 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
   properties: ['get', 'save'],
   backups: ['list', 'status', 'createManual', 'runAutoNow', 'restore', 'remove', 'reveal', 'updateSettings', 'areaPreview', 'areaRollback', 'areaUndoList', 'areaUndo'],
   watchdog: ['status', 'check', 'reset'],
-  access: ['me', 'users', 'updateUser', 'removeUser', 'invite', 'invites', 'revokeInvite', 'sessions', 'endSession', 'endUserSessions', 'audit', 'changePassword'],
+  access: ['me', 'users', 'updateUser', 'removeUser', 'invite', 'invites', 'revokeInvite', 'sessions', 'endSession', 'endUserSessions', 'audit', 'changePassword', 'twoFactorStatus', 'twoFactorBegin', 'twoFactorEnable', 'twoFactorDisable', 'twoFactorReset'],
   updates: ['status', 'check', 'apply', 'rollback', 'setPinned', 'clearRecovery'],
   world: ['localWorlds', 'importLocal', 'importPick', 'exportZip', 'exportToGame'],
   vps: ['status', 'install', 'password', 'resetPassword', 'openPanel', 'check', 'forget'],

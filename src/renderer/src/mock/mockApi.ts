@@ -1220,7 +1220,8 @@ export function createMockApi(): CraftApi {
       }
     },
     access: {
-      me: async () => ({ multiUser: false, id: 'local', username: 'local', displayName: '', role: 'owner' as const, servers: '*' as const, extra: [], revoked: [], permissions: [...PERMISSIONS] }),
+      // #web = the 24/7 panel with users (multi-user mode)
+      me: async () => ({ multiUser: demoFlag('web'), id: 'local', username: demoFlag('web') ? 'owner' : 'local', displayName: demoFlag('web') ? 'Owner' : '', role: 'owner' as const, servers: '*' as const, extra: [], revoked: [], permissions: [...PERMISSIONS] }),
       users: async () => [],
       updateUser: async () => {
         throw new Error(L('Только в режиме 24/7', 'Only in the 24/7 mode'))
@@ -1237,7 +1238,12 @@ export function createMockApi(): CraftApi {
       endSession: async () => undefined,
       endUserSessions: async () => 0,
       audit: async () => [],
-      changePassword: async () => undefined
+      changePassword: async () => undefined,
+      twoFactorStatus: async () => ({ enabled: false, recoveryLeft: 0 }),
+      twoFactorBegin: async () => ({ secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', uri: 'otpauth://totp/BlockPilot:owner?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=BlockPilot' }),
+      twoFactorEnable: async () => ['abcde-fghjk', 'mnpqr-stuvw', 'xyz23-45678', '9abcd-efghj', 'kmnpq-rstuv', 'wxyz2-34567', '89abc-defgh', 'jkmnp-qrstu', 'vwxyz-23456', '789ab-cdefg'],
+      twoFactorDisable: async () => undefined,
+      twoFactorReset: async () => undefined
     },
     watchdog: (() => {
       const hist = (id: string): WatchdogEvent[] => {

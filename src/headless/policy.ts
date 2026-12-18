@@ -332,7 +332,12 @@ export const RULES: Rules = {
     endSession: W('any'),
     endUserSessions: W('users.manage'),
     audit: R('audit.view'),
-    changePassword: W('any')
+    changePassword: W('any'),
+    twoFactorStatus: R('any'),
+    twoFactorBegin: W('any'),
+    twoFactorEnable: W('any'),
+    twoFactorDisable: W('any'),
+    twoFactorReset: W('users.manage')
   }
 }
 

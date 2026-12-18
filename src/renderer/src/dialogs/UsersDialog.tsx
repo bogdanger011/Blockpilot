@@ -21,6 +21,7 @@ import { formatDateTime, timeAgo } from '../lib/format'
 import { Badge, Button, Field, Input, Modal, Segmented, Select } from '../components/ui'
 import { t } from '@shared/i18n'
 import { AppearanceSection } from './AppearanceSection'
+import qrcode from 'qrcode-generator'
 
 export const ROLE_LABEL: Record<Role, () => string> = {
   owner: () => t("Владелец"),
@@ -277,6 +278,18 @@ function UsersTab() {
               >
                 {u.status === 'active' ? t("Отключить") : t("Включить")}
               </Button>
+              {u.twoFactor && u.id !== me?.id && me?.role === 'owner' && (
+                <Button
+                  size="sm"
+                  icon={<KeyRound className="size-3.5" />}
+                  onClick={async () => {
+                    const r = await confirm({ title: t("Сбросить двухфакторный вход для {0}?", u.username), message: t("Нужно, если человек потерял телефон. Он выйдет из всех браузеров и войдёт только по паролю, а потом сможет включить 2FA заново."), confirmLabel: t("Сбросить") })
+                    if (r.ok && (await act(() => api.access.twoFactorReset(u.id), t("Двухфакторный вход сброшен")))) reload()
+                  }}
+                >
+                  {t("Сбросить 2FA")}
+                </Button>
+              )}
               {u.sessions > 0 && u.id !== me?.id && (
                 <Button size="sm" icon={<LogOut className="size-3.5" />} onClick={async () => (await act(() => api.access.endUserSessions(u.id), t("Сессии завершены"))) && reload()}>
                   {t("Завершить сессии")}
@@ -514,8 +527,132 @@ function MeTab() {
           {t("Сменить пароль")}
         </Button>
       </Box>
+      <TwoFactorBox />
       {sessions && <SessionList sessions={sessions} reload={reload} showUser={false} />}
       <AppearanceSection />
     </div>
   )
 }
+
+// ------------------------------------------------------------------ two-factor sign-in
+
+/** The otpauth:// link as an SVG QR code, drawn from the matrix (no HTML injected). */
+function QrCode({ text }: { text: string }) {
+  const qr = qrcode(0, 'M')
+  qr.addData(text)
+  qr.make()
+  const n = qr.getModuleCount()
+  let d = ''
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) d += `M${x + 2} ${y + 2}h1v1h-1z`
+  return (
+    <svg viewBox={`0 0 ${n + 4} ${n + 4}`} className="size-40 shrink-0 rounded-lg bg-white" shapeRendering="crispEdges" role="img" aria-label={t("QR-код для приложения-аутентификатора")}>
+      <path d={d} fill="#000" />
+    </svg>
+  )
+}
+
+function TwoFactorBox() {
+  const [st, reload] = useLoad(() => api.access.twoFactorStatus())
+  const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null)
+  const [code, setCode] = useState('')
+  const [recovery, setRecovery] = useState<string[] | null>(null)
+  const [off, setOff] = useState(false)
+  const [pw, setPw] = useState('')
+  if (!st) return null
+  if (recovery)
+    return (
+      <Box>
+        <div className="font-semibold">{t("Двухфакторный вход включён")}</div>
+        <div className="mt-1 text-[11.5px] text-ink-3">{t("Сохраните резервные коды: каждым можно войти один раз, если телефона нет под рукой. Больше они не покажутся.")}</div>
+        <div className="mt-2 grid grid-cols-2 gap-1 font-mono text-[12.5px]">
+          {recovery.map((r) => (
+            <span key={r} className="rounded bg-elevated px-2 py-1">{r}</span>
+          ))}
+        </div>
+        <div className="mt-2 flex gap-2">
+          <Button size="sm" icon={<ClipboardCopy className="size-3.5" />} onClick={() => void copyText(recovery.join('\n'))}>
+            {t("Скопировать")}
+          </Button>
+          <Button size="sm" variant="primary" onClick={() => setRecovery(null)}>
+            {t("Я сохранил коды")}
+          </Button>
+        </div>
+      </Box>
+    )
+  return (
+    <Box>
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="font-semibold">{t("Двухфакторный вход")}</div>
+          <div className="text-[11.5px] text-ink-3">
+            {st.enabled ? t("Включён: при входе нужен код из приложения. Резервных кодов осталось: {0}", st.recoveryLeft) : t("Кроме пароля — код из приложения на телефоне (Google Authenticator, Aegis, 2FAS)")}
+          </div>
+        </div>
+        {st.enabled ? <Badge tone="green">{t("ВКЛ")}</Badge> : <Badge>{t("ВЫКЛ")}</Badge>}
+      </div>
+      {!st.enabled && !setup && (
+        <Button className="mt-2" size="sm" variant="primary" icon={<KeyRound className="size-3.5" />} onClick={async () => { try { setSetup(await api.access.twoFactorBegin()) } catch (e) { useApp.getState().toast('error', t("Не получилось"), errorMessage(e)) } }}>
+          {t("Включить")}
+        </Button>
+      )}
+      {!st.enabled && setup && (
+        <div className="mt-3 flex gap-3">
+          <QrCode text={setup.uri} />
+          <div className="min-w-0 flex-1 space-y-2 text-[12px]">
+            <div>{t("1. Отсканируйте QR-код приложением-аутентификатором.")}</div>
+            <div className="text-ink-3">
+              {t("Не сканируется? Введите ключ вручную:")} <span className="break-all font-mono text-ink">{setup.secret}</span>
+            </div>
+            <div>{t("2. Введите 6 цифр из приложения:")}</div>
+            <div className="flex gap-2">
+              <Input inputMode="numeric" autoComplete="one-time-code" maxLength={8} placeholder="123456" value={code} onChange={(e) => setCode(e.target.value)} />
+              <Button
+                variant="primary"
+                disabled={code.replace(/\s/g, '').length !== 6}
+                onClick={async () => {
+                  try {
+                    const codes = await api.access.twoFactorEnable(code)
+                    setRecovery(codes)
+                    setSetup(null)
+                    setCode('')
+                    reload()
+                  } catch (e) {
+                    useApp.getState().toast('error', t("Не получилось"), errorMessage(e))
+                  }
+                }}
+              >
+                {t("Подтвердить")}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+      {st.enabled && !off && (
+        <Button className="mt-2" size="sm" onClick={() => setOff(true)}>
+          {t("Отключить")}
+        </Button>
+      )}
+      {st.enabled && off && (
+        <div className="mt-2 grid grid-cols-[1fr_1fr_auto] gap-2">
+          <Input type="password" autoComplete="current-password" placeholder={t("Пароль")} value={pw} onChange={(e) => setPw(e.target.value)} />
+          <Input autoComplete="one-time-code" placeholder={t("Код или резервный код")} value={code} onChange={(e) => setCode(e.target.value)} />
+          <Button
+            variant="danger"
+            disabled={!pw || code.trim().length < 6}
+            onClick={async () => {
+              if (await act(() => api.access.twoFactorDisable(pw, code), t("Двухфакторный вход отключён"))) {
+                setOff(false)
+                setPw('')
+                setCode('')
+                reload()
+              }
+            }}
+          >
+            {t("Отключить")}
+          </Button>
+        </div>
+      )}
+    </Box>
+  )
+}
+

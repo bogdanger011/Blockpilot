@@ -531,7 +531,12 @@ export const SCHEMAS: Schemas = {
     endSession: [ID],
     endUserSessions: [ID],
     audit: [opt(int(1, 1000)), opt(ID), opt(ID)],
-    changePassword: [PASSWORD, PASSWORD]
+    changePassword: [PASSWORD, PASSWORD],
+    twoFactorStatus: [],
+    twoFactorBegin: [],
+    twoFactorEnable: [str({ min: 6, max: 12, pattern: /^[\d\s]+$/ })],
+    twoFactorDisable: [PASSWORD, str({ min: 6, max: 40 })],
+    twoFactorReset: [ID]
   },
   watchdog: {
     status: [ID],
