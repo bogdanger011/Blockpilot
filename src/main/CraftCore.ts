@@ -230,13 +230,23 @@ export function pngSize(png: Buffer): { width: number; height: number } | null {
   return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) }
 }
 
-/** Sets Data.hardcore in level.dat (and Difficulty to hard when on), written next to it and swapped in. */
+/**
+ * Sets hardcore in level.dat (and hard difficulty when on), written next to it and swapped in.
+ * 26.x keeps both in Data.difficulty_settings (difficulty as a word); older versions in Data.hardcore
+ * and Data.Difficulty (a number). A field in the wrong place is dropped by the server on its next save.
+ */
 export async function setLevelHardcore(levelDat: string, on: boolean): Promise<void> {
   const { name, root } = readNbtTree(await readFile(levelDat))
   const data = root.value.get('Data')
   if (!data || data.type !== 10) throw new Error(tr(tr("Не удалось прочитать level.dat мира")))
-  data.value.set('hardcore', { type: 1, value: on ? 1 : 0 })
-  if (on) data.value.set('Difficulty', { type: 1, value: 3 })
+  const settings = data.value.get('difficulty_settings')
+  if (settings?.type === 10) {
+    settings.value.set('hardcore', { type: 1, value: on ? 1 : 0 })
+    if (on) settings.value.set('difficulty', { type: 8, value: 'hard' })
+  } else {
+    data.value.set('hardcore', { type: 1, value: on ? 1 : 0 })
+    if (on) data.value.set('Difficulty', { type: 1, value: 3 })
+  }
   await writeFile(`${levelDat}.tmp`, writeNbtTree(root, name))
   await rename(`${levelDat}.tmp`, levelDat)
 }
