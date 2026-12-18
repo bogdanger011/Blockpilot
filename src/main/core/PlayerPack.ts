@@ -2,6 +2,7 @@
 // game folder (.minecraft/versions/BlockPilot-<pack>) with the loader and every mod of the pack — the
 // client-only ones too — plus a profile in the official launcher and the server in the multiplayer list.
 // The player's own worlds and mods are never touched. The game is started from their launcher, not from us.
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
@@ -21,16 +22,28 @@ export function minecraftDir(): string {
   return join(homedir(), '.minecraft')
 }
 
-/** "All the Mods 10" → "All-the-Mods-10": a safe folder and version name. */
+const CYRILLIC: Record<string, string> = {
+  а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u',
+  ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya', і: 'i', ї: 'yi', є: 'ye', ґ: 'g'
+}
+
+/**
+ * "All the Mods 10" → "All-the-Mods-10", "Тест FO" → "Test-FO": a safe folder and version name. Cyrillic is
+ * spelled in Latin letters; whatever else is dropped gets a short hash, so two packs never share a folder.
+ */
 export function packSlug(name: string): string {
-  return (
-    name
-      .normalize('NFKD')
-      .replace(/[^\w\s.-]/g, '')
-      .trim()
-      .replace(/\s+/g, '-')
-      .slice(0, 48) || 'pack'
-  )
+  const latin = [...name.normalize('NFC')].map((ch) => {
+    const low = ch.toLowerCase()
+    const tr = CYRILLIC[low]
+    if (tr === undefined) return ch
+    return ch !== low && tr ? tr[0].toUpperCase() + tr.slice(1) : tr
+  }).join('')
+  const ascii = latin.normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+  const slug = ascii.replace(/[^\w\s.-]/g, '').trim().replace(/\s+/g, '-').slice(0, 48)
+  // something was lost (CJK, emoji…) or nothing is left: a short hash keeps names apart
+  const lost = ascii.replace(/[\w\s.-]/g, '').replace(/[«»"'!?:;,()[\]{}+&|/\\#@*~^%$=<>`—–]/g, '').length > 0
+  if (slug && !lost) return slug
+  return `${slug || 'pack'}-${createHash('sha1').update(name).digest('hex').slice(0, 6)}`
 }
 
 export interface PlayerInstallInput {

@@ -75,7 +75,13 @@ afterAll(() => configureEnv({ fetch: realFetch }))
 describe('pack for players', () => {
   it('makes safe names', () => {
     expect(packSlug('All the Mods 10: «Sky»!')).toBe('All-the-Mods-10-Sky')
-    expect(packSlug('   ')).toBe('pack')
+    expect(packSlug('Тест FO')).toBe('Test-FO')
+    expect(packSlug('DuoSoul: Боёвка + Чилл')).toBe('DuoSoul-Boevka-Chill')
+    expect(packSlug('Щит и Юла')).toBe('Schit-i-Yula')
+    // nothing Latin left: a hash, different for different names
+    expect(packSlug('魔法の旅')).toMatch(/^pack-[0-9a-f]{6}$/)
+    expect(packSlug('魔法の旅')).not.toBe(packSlug('冒険の旅'))
+    expect(packSlug('   ')).toMatch(/^pack-/)
   })
 
   it("keeps the player's own profiles and updates ours in place", async () => {
