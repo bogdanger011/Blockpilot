@@ -38,4 +38,18 @@ describe('hardcore in level.dat', () => {
     data = (readNbtTree(readFileSync(file)).root.value.get('Data') as CompoundTag).value
     expect(data.get('hardcore')).toEqual({ type: 1, value: 0 })
   })
+
+  it('26.x: writes into Data.difficulty_settings (difficulty as a word), not next to it', async () => {
+    const file = join(tmp, 'level26.dat')
+    const settings = compound([['difficulty', { type: 8, value: 'easy' }], ['hardcore', { type: 1, value: 0 }], ['locked', { type: 1, value: 0 }]])
+    writeFileSync(file, writeNbtTree(compound([['Data', compound([['difficulty_settings', settings], ['LevelName', { type: 8, value: 'world' }]])]])))
+    await setLevelHardcore(file, true)
+    const data = (readNbtTree(readFileSync(file)).root.value.get('Data') as CompoundTag).value
+    const ds = (data.get('difficulty_settings') as CompoundTag).value
+    expect(ds.get('hardcore')).toEqual({ type: 1, value: 1 })
+    expect(ds.get('difficulty')).toEqual({ type: 8, value: 'hard' })
+    expect(ds.get('locked')).toEqual({ type: 1, value: 0 })
+    expect(data.has('hardcore')).toBe(false)
+    expect(data.has('Difficulty')).toBe(false)
+  })
 })

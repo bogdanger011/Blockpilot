@@ -41,6 +41,8 @@ const isSwitch = (v: string | null | undefined): v is string => v === 'true' || 
 export function AdminTab({ serverId }: { serverId: string }) {
   const server = useApp((s) => s.servers.find((x) => x.config.id === serverId))
   const online = server?.state.status === 'online'
+  // the rules are read through RCON, which connects a moment after the server says it is up
+  const rcon = !!server?.state.rconConnected
   const [lists, setLists] = useState<AdminLists | null>(null)
   const [rules, setRules] = useState<Record<string, GameruleValue>>({})
   const [props, setProps] = useState<Record<string, string> | null>(null)
@@ -69,7 +71,7 @@ export function AdminTab({ serverId }: { serverId: string }) {
     void loadRules()
     void api.properties.get(serverId).then(setProps).catch(() => setProps(null))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serverId, online])
+  }, [serverId, online, rcon])
 
   const cmd = async (command: string, success: string) => {
     const r = await run(() => api.servers.sendCommand(serverId, command))

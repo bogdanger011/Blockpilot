@@ -26,6 +26,17 @@ describe('death messages', () => {
   })
 })
 
+describe('Minecraft 26.x log lines ("System chat: …")', () => {
+  it('reads joins, leaves, deaths and game mode changes, and ignores advancements', () => {
+    expect(parseEvent(L('System chat: karmababyFMC joined the game'))).toEqual({ kind: 'join', name: 'karmababyFMC' })
+    expect(parseEvent(L('System chat: karmababyFMC left the game'))).toEqual({ kind: 'leave', name: 'karmababyFMC' })
+    expect(parseEvent(L('System chat: karmababyFMC fell from a high place'))).toEqual({ kind: 'death', name: 'karmababyFMC', message: 'karmababyFMC fell from a high place' })
+    expect(parseEvent(L('System chat: [karmababyFMC: Set own game mode to Creative Mode]'))).toEqual({ kind: 'gamemode', name: 'karmababyFMC', mode: 'creative' })
+    expect(parseEvent(L('System chat: karmababyFMC has made the advancement [Monster Hunter]'))).toBeNull()
+    expect(parseEvent(L('System chat: Stopping the server'))).toEqual({ kind: 'stopping' })
+  })
+})
+
 describe('who is in the run and whether everyone is dead', () => {
   const now = 1_000_000 + 10 * DAY
   it('counts players online or seen since the run started and within 7 days; banned ones never', () => {

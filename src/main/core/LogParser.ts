@@ -55,11 +55,15 @@ export function classifyLine(line: string, prev: LogLevel = 'info'): LogLevel {
   return 'info'
 }
 
-/** Text after the `[time] [thread/LEVEL]: ` prefix. */
+/**
+ * Text after the `[time] [thread/LEVEL]: ` prefix. Minecraft 26.x also prefixes system messages
+ * ("System chat: Steve joined the game", deaths, advancements): that is dropped too.
+ */
 export function extractMessage(line: string): string {
   if (!line.startsWith('[')) return line
   const idx = line.indexOf(']: ')
-  return idx >= 0 ? line.slice(idx + 3) : line
+  const msg = idx >= 0 ? line.slice(idx + 3) : line
+  return msg.startsWith('System chat: ') ? msg.slice(13) : msg
 }
 
 const GAMEMODES: Record<string, Gamemode> = {
