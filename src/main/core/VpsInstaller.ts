@@ -34,7 +34,8 @@ export function validateTarget(c: VpsCredentials): void {
 /** Reads the private key the cloud gave; refuses anything that is not one (no reading of random files). */
 export async function readPrivateKey(path: string): Promise<Buffer> {
   const st = await stat(path).catch(() => null)
-  if (!st?.isFile() || st.size > 32 * 1024) throw new Error(t("Это не файл ключа SSH"))
+  if (!st) throw new Error(t("Файл ключа не найден: {0}. Его переместили или удалили — выберите файл ключа заново.", path))
+  if (!st.isFile() || st.size > 32 * 1024) throw new Error(t("Это не файл ключа SSH"))
   const buf = await readFile(path)
   const text = buf.toString('utf8')
   if (!/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/.test(text)) {
@@ -71,7 +72,7 @@ export function fingerprint(key: Buffer): string {
 export function explainSshError(err: Error & { level?: string; code?: string }): string {
   const m = err.message || String(err)
   if (err.level === 'client-authentication' || /All configured authentication methods failed/i.test(m))
-    return t("Сервер не принял ключ. Проверьте имя пользователя (на Oracle с Ubuntu это ubuntu) и что выбран именно тот .key, который скачали при создании сервера.")
+    return t("Сервер не принял ключ. Проверьте имя пользователя (на Oracle с Ubuntu это ubuntu, с Oracle Linux — opc) и что выбран именно тот .key, который скачали при создании сервера.")
   if (err.level === 'client-timeout' || /Timed out while waiting for handshake|ETIMEDOUT/i.test(m))
     return t("Сервер не отвечает. Проверьте IP-адрес и что сервер в статусе Running (запуск занимает пару минут).")
   if (/ECONNREFUSED/i.test(m)) return t("Сервер отклонил подключение к порту SSH. Подождите минуту после создания сервера и попробуйте снова.")
@@ -139,7 +140,8 @@ async function connect(c: VpsCredentials, pinned: string | undefined, onFingerpr
           }
           stream.on('data', take)
           stream.stderr.on('data', take)
-          stream.on('close', (code: number | null) => resolve({ code: code ?? 0, out }))
+          // no exit code = the stream dropped or a signal ended it: never a success
+          stream.on('close', (code: number | null) => resolve({ code: code ?? -1, out }))
           if (stdin !== undefined) stream.end(stdin)
         })
       }),
@@ -173,10 +175,25 @@ function sftpCall<T>(fn: (cb: (err: Error | null | undefined, v?: T) => void) =>
 const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 
 export interface InstallOptions {
+  /** Make a new panel password even if the server already has accounts (the app has none saved). */
+  resetPassword?: boolean
   packageDir: string
   pinned?: string
   onFingerprint: (fp: string) => void
   log: VpsLog
+}
+
+/** The failures people hit while installing, in plain words; otherwise the last lines of the log. */
+export function explainInstallFailure(code: number, out: string): string {
+  const tail = out.trim().split('\n').slice(-3).join(' / ')
+  if (/Could not get lock|dpkg was interrupted|Unable to acquire the dpkg/i.test(out))
+    return t("Сервер ещё устанавливает свои обновления (это бывает первые 10–15 минут после создания). Подождите пару минут и нажмите «Установить» снова.")
+  if (/Could not resolve host|curl: \(6\)|curl: \(7\)|curl: \(28\)|Temporary failure in name resolution/i.test(out))
+    return t("Сервер не смог скачать Node.js: нет доступа в интернет или не работает DNS. Подождите минуту и попробуйте снова.")
+  if (/No space left on device/i.test(out)) return t("На сервере закончилось место на диске.")
+  if (/Unsupported CPU/i.test(out)) return t("Процессор сервера не поддерживается: нужен x86_64 или ARM64 (Ampere).")
+  if (code === -1) return t("Связь с сервером оборвалась во время установки. Нажмите «Установить» снова — продолжится с того же места.")
+  return t("Установка не удалась (код {0}). Последние строки: {1}", code, tail)
 }
 
 /** Installs or updates BlockPilot 24/7 on the server. */
@@ -211,7 +228,8 @@ export async function installOnVps(c: VpsCredentials, o: InstallOptions): Promis
     o.log(t("Установка (1–3 минуты)…"), 'files')
     let password: string | undefined
     let buf = ''
-    const r = await s.exec(`${sudo}bash ${shq(remote + '/install-linux.sh')}; code=$?; rm -rf ${shq(remote)}; exit $code`, (chunk) => {
+    const env = o.resetPassword ? 'BLOCKPILOT_RESET_PASSWORD=1 ' : ''
+    const r = await s.exec(`${sudo}${env}bash ${shq(remote + '/install-linux.sh')}; code=$?; rm -rf ${shq(remote)}; exit $code`, (chunk) => {
       buf += chunk
       const lines = buf.split(/\r?\n/)
       buf = lines.pop() ?? ''
@@ -229,7 +247,7 @@ export async function installOnVps(c: VpsCredentials, o: InstallOptions): Promis
         else if (line.trim() && !/^BP_DONE/.test(line) && !/^Password: /.test(line)) o.log(line)
       }
     })
-    if (r.code !== 0 || !/BP_DONE/.test(r.out)) throw new Error(t("Установка не удалась (код {0}). Последние строки: {1}", r.code, r.out.trim().split('\n').slice(-3).join(' / ')))
+    if (r.code !== 0 || !/BP_DONE/.test(r.out)) throw new Error(explainInstallFailure(r.code, r.out))
 
     const port = Number(/BP_DONE port=(\d+)/.exec(r.out)?.[1] ?? 8080)
     // the panel is not exposed: panelUrl is its address on the server itself, reached through SSH

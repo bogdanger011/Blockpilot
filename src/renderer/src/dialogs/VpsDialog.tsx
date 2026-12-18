@@ -115,6 +115,7 @@ function Intro({ other, setOther }: { other: boolean; setOther: (v: boolean) => 
         <div className="mb-1.5 text-[12.5px] font-semibold">{t("Что понадобится")}</div>
         <ul className="list-disc space-y-1 pl-5 text-[12.5px] leading-relaxed text-ink-2">
           <li>{t("Банковская карта Visa или Mastercard для проверки личности. Oracle временно блокирует около 1 $ и возвращает. Деньги не списываются, пока сам не перейдёшь на платный тариф. Российские карты Oracle не принимает.")}</li>
+          <li>{t("Аккаунт Oracle можно завести только с 18 лет и на карту владельца. Если тебе меньше 18 — попроси родителей зарегистрироваться со своей картой. Нет подходящей карты — есть другие пути: старый ноутбук, который можно не выключать, или любой другой VPS (галочка «Другой VPS» ниже).")}</li>
           <li>{t("Почта и телефон для подтверждения.")}</li>
           <li>{t("Минут 20–30. Дальше всё делает BlockPilot.")}</li>
         </ul>
@@ -165,7 +166,8 @@ function Register() {
         ]}
       />
       <Note title={t("Про пробный период")}>
-        {t("Первые 30 дней Oracle даёт ещё и пробный баланс на 300 $. Когда он закончится, всё с пометкой Always Free продолжит работать бесплатно. Не нажимай")} <Ui>Upgrade to Paid</Ui>{t(" — и платить ничего не придётся.")}
+        {t("Первые 30 дней Oracle даёт ещё и пробный баланс на 300 $. Когда он закончится, всё с пометкой Always Free продолжит работать бесплатно. Не нажимай")} <Ui>Upgrade to Paid</Ui>{t(" — и платить ничего не придётся.")}{' '}
+        {t("Одно исключение: если бесплатных серверов неделями «нет в наличии» (Out of capacity), переход на Pay As You Go почти всегда это решает, а всё с пометкой Always Free остаётся бесплатным. Но тогда платным станет всё, что без этой пометки, — создавай только Always Free.")}
       </Note>
       <Trouble>
         <p>{t("• «Карта отклонена»: попробуй другую карту (не виртуальную и не предоплаченную) или включи в банке оплату за рубежом и онлайн-платежи.")}</p>
@@ -250,7 +252,7 @@ function Ports() {
               <span className="text-ink-3">Destination Port Range</span>
               <span>25565,19132</span>
             </div>
-            {t("и нажми")} <Ui>Add Ingress Rules</Ui>.
+            {t("Галочку")} <Ui>Stateless</Ui> {t("не ставь. Если поле не принимает порты через запятую — добавь два правила: 25565 и 19132. Потом нажми")} <Ui>Add Ingress Rules</Ui>.
           </>,
           <>
             {t("Ещё одно правило для Bedrock:")}
@@ -330,7 +332,9 @@ function Install({ other, status, reload }: { other: boolean; status: VpsStatus 
   const panelUrl = result?.panelUrl ?? saved?.panelUrl
   const sshPort = Number(/:(\d+)\/?$/.exec(panelUrl ?? '')?.[1]) || 8080
   const sshTarget = saved ?? { host: host.trim(), user: user.trim(), port: Number(port) || 22 }
-  const tunnelCommand = `ssh -L ${sshPort}:127.0.0.1:${sshPort}${sshTarget.port !== 22 ? ` -p ${sshTarget.port}` : ''} ${sshTarget.user}@${sshTarget.host}`
+  // with an Oracle key the plain command fails with "Permission denied (publickey)": point ssh at the key file
+  const keyFile = saved?.keyPath ?? (auth === 'key' ? keyPath : '')
+  const tunnelCommand = `ssh -L ${sshPort}:127.0.0.1:${sshPort}${sshTarget.port !== 22 ? ` -p ${sshTarget.port}` : ''}${keyFile ? ` -i "${keyFile}"` : ''} ${sshTarget.user}@${sshTarget.host}`
   /** Password-auth VPS: the SSH password typed in the form opens the tunnel too (never saved). */
   const sshPassword = auth === 'password' && password ? password : undefined
   const reachable = result?.reachable ?? saved?.reachable
@@ -409,6 +413,19 @@ function Install({ other, status, reload }: { other: boolean; status: VpsStatus 
           </div>
           <div className="text-[12px] text-ink-3">{t("Панель не открыта в интернет: кнопка «Открыть панель» подключается к ней через SSH. С другого компьютера — та же команда в терминале, потом http://localhost:{0}", sshPort)}</div>
           <CopyLine label={t("SSH-туннель")} value={tunnelCommand} />
+          {saved && !saved.keyPath && (
+            // a password-auth VPS: the SSH password is never saved, so ask for it to open the panel
+            <Field label={t("Пароль SSH (нужен, чтобы открыть панель; не сохраняется)")}>
+              <Input
+                type="password"
+                value={password}
+                onChange={(e) => {
+                  setAuth('password')
+                  setPassword(e.target.value)
+                }}
+              />
+            </Field>
+          )}
           {panelPassword ? <CopyLine label={t("Пароль")} value={panelPassword} secret /> : <div className="text-[12px] text-ink-3">{t("Пароль панели не сохранён на этом компьютере — нажми «Новый пароль».")}</div>}
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" icon={<ExternalLink className="size-4" />} onClick={() => void run(() => api.vps.openPanel(sshPassword))}>
