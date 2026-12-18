@@ -68,7 +68,7 @@ export class NetworkService {
     const ttl = this.gw?.value ? 5 * 60_000 : 60_000
     if (!force && this.gw && Date.now() - this.gw.at < ttl) return this.gw.value
     route ??= await this.deps.route()
-    let value = await this.discover({ timeoutMs: 3500, prefer: route })
+    let value = await this.discover({ timeoutMs: 3500, prefer: route, iface: route ? lanIpFor(route) : undefined })
     let ignored: string | undefined
     if (value && route && value.host !== route && sameSubnet24(value.host, route)) {
       ignored = `${value.friendlyName ?? value.modelName ?? t("устройство")} (${value.host})`
