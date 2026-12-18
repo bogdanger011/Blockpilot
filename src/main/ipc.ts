@@ -5,7 +5,8 @@ import { listLocalWorlds } from './core/WorldTransfer'
 import { bedrockStatus, installBedrock } from './core/Bedrock'
 import type { Host, UpdaterLike } from './host'
 import { cpus, homedir, release } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { copyFile, rm } from 'node:fs/promises'
 import type { ApiImpl } from '@shared/api'
 import type { ModFolder, VpsSaved } from '@shared/types'
 import { JsonStore } from './core/Store'
@@ -206,10 +207,10 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       create: (input, taskId) => core.createServer(input, taskId).finally(syncCloud),
       inspectModpack: (path) => (/\.zip$/i.test(String(path)) ? inspectCfPack(String(path)) : inspectMrpack(String(path))),
       searchModpacks: (query, source) => {
-        if (source !== 'curseforge') return searchModpacks(String(query ?? ''))
+        if (source !== 'curseforge') return searchModpacks(query ?? {})
         const key = core.curseforgeKey()
         if (!key) throw new Error(t("Сборки CurseForge недоступны: нет ключа CurseForge. Добавьте свой ключ в «Моды и плагины» → CurseForge"))
-        return searchCurseForgeModpacks(key, String(query ?? ''))
+        return searchCurseForgeModpacks(key, query ?? {})
       },
       modpackVersions: (projectId, source) => {
         if (source !== 'curseforge') return modpackVersions(String(projectId))
@@ -220,6 +221,22 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       clonePlan: (id, input) => core.clonePlan(id, input),
       clone: (id, input, taskId) => core.cloneServer(id, input, taskId).finally(syncCloud),
       cancelClone: (taskId) => core.cancelClone(taskId),
+      playerPack: (id) => core.playerPackInfo(id),
+      savePlayerPack: async (id) => {
+        const s = core.server(id)
+        const file = await core.playerPackFile(id)
+        const ext = /\.zip$/i.test(file.path) ? 'zip' : 'mrpack'
+        const safe = (s.config.pack?.name ?? s.config.name).replace(/[<>:"/\\|?*]+/g, '').trim() || 'pack'
+        const picked = await host.saveFile(t("Сохранить сборку для игроков"), `${safe}.${ext}`, [{ name: ext === 'zip' ? 'CurseForge modpack' : 'Modrinth modpack', extensions: [ext] }])
+        if (picked) await copyFile(file.path, picked.endsWith(`.${ext}`) ? picked : `${picked}.${ext}`)
+        if (file.temp) await rm(dirname(file.path), { recursive: true, force: true }).catch(() => undefined)
+        return picked || null
+      },
+      installPlayerPack: async (id, taskId) => {
+        if (host.kind !== 'desktop') throw new Error(t("Установить сборку в Minecraft можно только в программе на компьютере игрока"))
+        const r = await core.installPlayerPack(id, String(taskId))
+        return { profileName: r.profileName, manual: r.manual.length }
+      },
       exportClientPack: async (id, address) => {
         const s = core.server(id)
         const safe = s.config.name.replace(/[<>:"/\\|?*]+/g, '').trim() || 'server'

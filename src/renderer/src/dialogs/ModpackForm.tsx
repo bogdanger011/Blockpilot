@@ -1,17 +1,30 @@
 // «Сборка»: a server from a Modrinth or CurseForge modpack — pick one from a catalog or open a .mrpack / .zip file.
 import { useEffect, useState } from 'react'
-import { Download, FileArchive, Package, Search, TriangleAlert } from 'lucide-react'
-import type { ModpackHit, ModpackInfo, ModpackSource, ModpackVersion } from '@shared/types'
+import { Download, FileArchive, Ghost, Package, Search, TriangleAlert } from 'lucide-react'
+import { PACK_CATEGORIES, type ModpackHit, type ModpackInfo, type ModpackQuery, type ModpackSource, type ModpackVersion, type PackCategory } from '@shared/types'
 import { api, errorMessage } from '../api'
 import { useApp } from '../store'
 import { compact, formatBytes } from '../lib/format'
-import { Badge, Button, Segmented, Select, Spinner, Toggle, cx } from '../components/ui'
+import { Button, Segmented, Select, Spinner, Toggle, cx } from '../components/ui'
 import { CrackedFriendsField, EulaCheckbox, StepRow } from './AddServerDialog'
 import { t } from '@shared/i18n'
 
 type Choice = { kind: 'file'; path: string; info: ModpackInfo } | { kind: 'catalog'; hit: ModpackHit }
 
 const LOADER_LABEL: Record<string, string> = { fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', quilt: 'Quilt', vanilla: 'Vanilla' }
+
+const CATEGORY_LABEL: Record<PackCategory, () => string> = {
+  horror: () => t("Хоррор"),
+  adventure: () => t("Приключения"),
+  tech: () => t("Техника"),
+  magic: () => t("Магия"),
+  hardcore: () => t("Хардкор"),
+  skyblock: () => t("Скайблок"),
+  light: () => t("Для слабых ПК"),
+  vanilla: () => t("Ванилла+")
+}
+/** The versions people actually play packs on. */
+const GAME_VERSIONS = ['1.21.1', '1.20.1', '1.19.2', '1.18.2', '1.16.5', '1.12.2', '1.7.10']
 
 const versionLabel = (v: ModpackVersion) =>
   [v.versionNumber, `Minecraft ${v.gameVersions.join(', ')}`, v.loaders.map((l) => LOADER_LABEL[l] ?? l).join('/'), v.type === 'release' ? '' : v.type === 'beta' ? t("бета") : t("альфа")].filter(Boolean).join(' · ')
@@ -46,7 +59,13 @@ export function ModpackForm({ onClose }: { onClose: () => void }) {
   const progressMap = useApp((s) => s.progress)
   const [query, setQuery] = useState('')
   const [source, setSource] = useState<ModpackSource>('modrinth')
+  const [category, setCategory] = useState<PackCategory | undefined>()
+  const [sort, setSort] = useState<NonNullable<ModpackQuery['sort']>>('popular')
+  const [gameVersion, setGameVersion] = useState('')
+  const [loader, setLoader] = useState<ModpackQuery['loader'] | ''>('')
   const [hits, setHits] = useState<ModpackHit[] | null>(null)
+  const [total, setTotal] = useState(0)
+  const [more, setMore] = useState(false)
   const [searchError, setSearchError] = useState('')
   const [choice, setChoice] = useState<Choice | null>(null)
   const [eula, setEula] = useState(false)
@@ -58,17 +77,42 @@ export function ModpackForm({ onClose }: { onClose: () => void }) {
   const progress = taskId ? progressMap[taskId] : undefined
   const packVersions = useModpackVersions(choice?.kind === 'catalog' ? choice.hit.projectId : undefined, source)
 
+  const filters = (offset: number): ModpackQuery => ({ query: query.trim() || undefined, category, sort, gameVersion: gameVersion || undefined, loader: loader || undefined, offset })
   useEffect(() => {
+    let live = true
     const h = setTimeout(() => {
       setSearchError('')
       setHits(null)
       api.servers
-        .searchModpacks(query, source)
-        .then(setHits)
-        .catch((e) => setSearchError(errorMessage(e)))
+        .searchModpacks(filters(0), source)
+        .then((page) => {
+          if (!live) return
+          setHits(page.hits)
+          setTotal(page.total)
+        })
+        .catch((e) => live && setSearchError(errorMessage(e)))
     }, 300)
-    return () => clearTimeout(h)
-  }, [query, source])
+    return () => {
+      live = false
+      clearTimeout(h)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, source, category, sort, gameVersion, loader])
+
+  const loadMore = async () => {
+    if (!hits) return
+    setMore(true)
+    try {
+      const page = await api.servers.searchModpacks(filters(hits.length), source)
+      const seen = new Set(hits.map((h) => h.projectId))
+      setHits([...hits, ...page.hits.filter((h) => !seen.has(h.projectId))])
+      setTotal(page.total)
+    } catch (e) {
+      useApp.getState().toast('error', t("Не удалось загрузить ещё"), errorMessage(e))
+    } finally {
+      setMore(false)
+    }
+  }
 
   useEffect(() => {
     if (progress?.done && progress.error && state === 'installing') {
@@ -103,13 +147,13 @@ export function ModpackForm({ onClose }: { onClose: () => void }) {
           autoRcon: true,
           startAfter: startAfter && eula,
           offlineMode: cracked || undefined,
-          modpack: choice.kind === 'file' ? { path: choice.path } : { projectId: choice.hit.projectId, versionId: packVersions.versionId || undefined, source: choice.hit.source ?? 'modrinth' }
+          modpack: choice.kind === 'file' ? { path: choice.path } : { projectId: choice.hit.projectId, versionId: packVersions.versionId || undefined, source: choice.hit.source ?? 'modrinth', slug: choice.hit.slug }
         },
         id
       )
       useApp.getState().select(created.config.id)
       useApp.getState().setTab(startAfter && eula ? 'console' : 'dashboard')
-      useApp.getState().toast('success', t("Сборка установлена"), t("Чтобы друг зашёл с теми же модами: «Друзьям» → «Сборка для друга»."))
+      useApp.getState().toast('success', t("Сборка установлена"), t("Чтобы друзья зашли с теми же модами: «Обзор» → «Сборка для игроков»."))
       onClose()
     } catch (e) {
       setState('error')
@@ -181,46 +225,91 @@ export function ModpackForm({ onClose }: { onClose: () => void }) {
         </Button>
       </div>
 
-      <div className="h-[290px] overflow-auto rounded-xl border border-line-soft">
+      <div className="flex flex-wrap gap-1.5">
+        {[undefined, ...PACK_CATEGORIES].map((c) => (
+          <button
+            key={c ?? 'all'}
+            onClick={() => setCategory(c)}
+            className={cx(
+              'flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] transition-colors',
+              category === c ? 'border-brand/50 bg-brand/12 text-ink' : 'border-line-soft text-ink-2 hover:border-line hover:text-ink'
+            )}
+          >
+            {c === 'horror' && <Ghost className="size-3" />}
+            {c ? CATEGORY_LABEL[c]() : t("Все")}
+          </button>
+        ))}
+      </div>
+      <div className="flex items-center gap-2 text-[11.5px] text-ink-3">
+        <span>{t("Сортировка")}</span>
+        <Select className="h-8 w-auto" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
+          <option value="popular">{t("Популярные")}</option>
+          <option value="newest">{t("Новые")}</option>
+          <option value="updated">{t("Обновлённые")}</option>
+        </Select>
+        <span>{t("Версия")}</span>
+        <Select className="h-8 w-auto" value={gameVersion} onChange={(e) => setGameVersion(e.target.value)}>
+          <option value="">{t("Любая")}</option>
+          {GAME_VERSIONS.map((v) => (
+            <option key={v} value={v}>
+              {v}
+            </option>
+          ))}
+        </Select>
+        <span>{t("Загрузчик")}</span>
+        <Select className="h-8 w-auto" value={loader} onChange={(e) => setLoader(e.target.value as typeof loader)}>
+          <option value="">{t("Любой")}</option>
+          <option value="fabric">Fabric</option>
+          <option value="forge">Forge</option>
+          <option value="neoforge">NeoForge</option>
+        </Select>
+        {hits && <span className="ml-auto tabular-nums">{t("найдено {0}", total.toLocaleString())}</span>}
+      </div>
+
+      <div className="h-[320px] overflow-auto rounded-xl border border-line-soft p-2">
         {searchError ? (
-          <div className="p-4 text-[12px] text-danger-ink">{searchError}</div>
+          <div className="p-2 text-[12px] text-danger-ink">{searchError}</div>
         ) : !hits ? (
           <div className="flex h-full items-center justify-center">
             <Spinner />
           </div>
         ) : hits.length === 0 ? (
-          <div className="p-4 text-[12px] text-ink-3">{t("Ничего не найдено")}</div>
+          <div className="p-2 text-[12px] text-ink-3">{t("Ничего не найдено")}</div>
         ) : (
-          hits.map((h) => {
-            const active = choice?.kind === 'catalog' && choice.hit.projectId === h.projectId
-            return (
-              <button
-                key={h.projectId}
-                onClick={() => setChoice({ kind: 'catalog', hit: h })}
-                className={cx('flex w-full items-start gap-3 border-b border-line-soft px-3 py-2.5 text-left last:border-0 hover:bg-fg/[0.03]', active && 'bg-brand/8')}
-              >
-                {h.iconUrl ? <img src={h.iconUrl} alt="" className="size-10 shrink-0 rounded-lg" /> : <Package className="size-10 shrink-0 rounded-lg bg-elevated p-2 text-ink-3" />}
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate text-[13px] font-semibold">{h.title}</span>
-                    {h.loaders.map((l) => (
-                      <Badge key={l} tone="gray">
-                        {LOADER_LABEL[l] ?? l}
-                      </Badge>
-                    ))}
-                  </div>
-                  <div className="line-clamp-2 text-[11.5px] text-ink-3">{h.description}</div>
-                </div>
-                <div className="shrink-0 text-right text-[11px] text-ink-3">
-                  <div className="flex items-center justify-end gap-1">
-                    <Download className="size-3" />
-                    {compact(h.downloads)}
-                  </div>
-                  <div>{h.gameVersions[0]}</div>
-                </div>
-              </button>
-            )
-          })
+          <>
+            <div className="grid grid-cols-3 gap-2">
+              {hits.map((h) => {
+                const active = choice?.kind === 'catalog' && choice.hit.projectId === h.projectId
+                return (
+                  <button
+                    key={h.projectId}
+                    title={h.description}
+                    onClick={() => setChoice({ kind: 'catalog', hit: h })}
+                    className={cx('flex min-w-0 items-start gap-2.5 rounded-lg border p-2 text-left transition-colors', active ? 'border-brand/60 bg-brand/8' : 'border-line-soft hover:border-line hover:bg-fg/[0.03]')}
+                  >
+                    {h.iconUrl ? <img src={h.iconUrl} alt="" loading="lazy" className="size-9 shrink-0 rounded-md" /> : <Package className="size-9 shrink-0 rounded-md bg-elevated p-2 text-ink-3" />}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[12.5px] font-semibold">{h.title}</div>
+                      <div className="truncate text-[11px] text-ink-3">{h.description}</div>
+                      <div className="mt-0.5 flex items-center gap-1 truncate text-[10.5px] text-ink-3">
+                        {[h.loaders.map((l) => LOADER_LABEL[l] ?? l).join('/'), h.gameVersions[0]].filter(Boolean).join(' · ')}
+                        <Download className="ml-1 size-2.5 shrink-0" />
+                        {compact(h.downloads)}
+                      </div>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+            {hits.length < total && (
+              <div className="mt-2 flex items-center justify-center gap-2 text-[11.5px] text-ink-3">
+                {t("показано {0} из {1}", hits.length, total.toLocaleString())}
+                <Button size="sm" loading={more} onClick={() => void loadMore()}>
+                  {t("Показать ещё")}
+                </Button>
+              </div>
+            )}
+          </>
         )}
       </div>
 

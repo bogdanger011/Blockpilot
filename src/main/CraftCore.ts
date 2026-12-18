@@ -3,10 +3,14 @@
 import { DriveBackups, DRIVE_DEFAULTS, googleApp } from './core/DriveBackups'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { homedir, totalmem } from 'node:os'
-import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir, totalmem } from 'node:os'
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import { installPackToMinecraft, minecraftDir, type PlayerInstallResult } from './core/PlayerPack'
+import { buildClientPack, detectLoaderVersion } from './core/ClientPack'
 import type {
+  PlayerPackInfo,
+  ServerPack,
   AdminLists,
   AppSettings,
   BackupSettings,
@@ -34,7 +38,7 @@ import type {
 } from '@shared/types'
 import { plusActive, type ProtectionAlert } from '@shared/types'
 import type { LogEvent } from './core/LogParser'
-import { DEFAULT_BACKUP_SETTINGS, isPluginServer, recommendedJavaFor } from '@shared/minecraft'
+import { DEFAULT_BACKUP_SETTINGS, isModdedServer, isPluginServer, recommendedJavaFor } from '@shared/minecraft'
 import { JsonStore } from './core/Store'
 import { ManagedServer, ServerProcessManager } from './core/ServerProcessManager'
 import { offlineUuid, PlayerTracker } from './core/PlayerTracker'
@@ -1085,6 +1089,80 @@ export class CraftCore {
     return this.opts.serversDir ?? join(this.opts.dataDir, 'servers')
   }
 
+  // ------------------------------------------------------------ Pack for players (PlayerPack.ts)
+
+  private async keepPack(id: string, from: string, pack: Omit<ServerPack, 'file'>): Promise<void> {
+    const dir = join(this.server(id).dir, '.blockpilot', 'pack')
+    await mkdir(dir, { recursive: true })
+    const file = basename(from).replace(/[^\w.+-]/g, '_')
+    await copyFile(from, join(dir, file))
+    await this.updateServer(id, { pack: { ...pack, file } })
+  }
+
+  playerPackInfo(id: string): PlayerPackInfo {
+    const s = this.server(id)
+    const p = s.config.pack
+    const url = !p ? undefined : p.source === 'modrinth' ? `https://modrinth.com/modpack/${p.slug || p.projectId}` : p.slug ? `https://www.curseforge.com/minecraft/modpacks/${p.slug}` : undefined
+    return {
+      available: isModdedServer(s.config.type),
+      pack: p ? { source: p.source, projectId: p.projectId, slug: p.slug, name: p.name, version: p.version, loader: p.loader, mcVersion: p.mcVersion, loaderVersion: p.loaderVersion, url } : undefined,
+      loader: s.config.type,
+      mcVersion: s.config.version,
+      minecraftFound: existsSync(minecraftDir()),
+      installed: s.config.playerInstall
+    }
+  }
+
+  /** The players' pack as a file: the kept original, or one made from the server's mods (temp file). */
+  async playerPackFile(id: string): Promise<{ path: string; temp: boolean; loaderVersion?: string }> {
+    const s = this.server(id)
+    const p = s.config.pack
+    if (p) {
+      const kept = join(s.dir, '.blockpilot', 'pack', p.file)
+      if (existsSync(kept)) return { path: kept, temp: false, loaderVersion: p.loaderVersion }
+    }
+    if (!isModdedServer(s.config.type)) throw new Error(tr("На этом сервере нет модов — игрокам ничего ставить не нужно"))
+    const out = join(await mkdtemp(join(tmpdir(), 'blockpilot-players-')), `${s.config.name.replace(/[<>:"/\\|?*]+/g, '').trim() || 'server'}.mrpack`)
+    await buildClientPack({ dir: s.dir, type: s.config.type, version: s.config.version, jarFile: s.config.jarFile, name: s.config.name }, out, this.doctor.scanner)
+    return { path: out, temp: true, loaderVersion: await detectLoaderVersion(s.dir, s.config.type, s.config.jarFile) }
+  }
+
+  /** Puts the pack into this computer's Minecraft: own version + folder, launcher profile, server in the list. */
+  async installPlayerPack(id: string, taskId: string): Promise<PlayerInstallResult> {
+    const s = this.server(id)
+    const progress = (phase: string, p?: number) => this.opts.emit('progress', { taskId, phase, progress: p })
+    try {
+      progress(tr("Подготовка сборки…"))
+      const file = await this.playerPackFile(id)
+      const p = s.config.pack
+      const props = await readPropertiesFile(join(s.dir, 'server.properties')).catch(() => ({}) as Record<string, string>)
+      const port = props['server-port'] || '25565'
+      const key = this.curseforgeKey()
+      const r = await installPackToMinecraft(
+        {
+          mcDir: minecraftDir(),
+          packPath: file.path,
+          name: p?.name ?? s.config.name,
+          loader: (p?.loader ?? s.config.type) as CatalogType,
+          mcVersion: p?.mcVersion ?? s.config.version,
+          loaderVersion: file.loaderVersion,
+          server: { name: s.config.name, address: port === '25565' ? 'localhost' : `localhost:${port}` },
+          memoryGB: Math.max(4, Math.min(8, Math.floor(totalmem() / 1024 ** 3 / 3))),
+          javaPath: s.config.javaPath,
+          curseforge: p?.source === 'curseforge' && key && p.projectId ? { key, modId: p.projectId } : undefined
+        },
+        progress
+      )
+      if (file.temp) await rm(dirname(file.path), { recursive: true, force: true }).catch(() => undefined)
+      await this.updateServer(id, { playerInstall: { profileName: r.profileName, at: Date.now() } })
+      this.opts.emit('progress', { taskId, phase: tr("Готово"), progress: 1, done: true })
+      return r
+    } catch (err) {
+      this.opts.emit('progress', { taskId, phase: tr("Ошибка"), done: true, error: (err as Error).message })
+      throw err
+    }
+  }
+
   /**
    * One-click server creation: Java → server software → settings → (first start).
    * Everything not given is chosen automatically.
@@ -1100,6 +1178,7 @@ export class CraftCore {
       let packPath: string | undefined
       let packFiles = 0
       let loaderVersion: string | undefined
+      let packInfo: { name: string; version: string } | undefined
       // a CurseForge pack: picked in its catalog, or a .zip with manifest.json opened from disk
       const cfPack = pack && (pack.source === 'curseforge' || (!!pack.path && /\.zip$/i.test(pack.path))) ? pack : undefined
       let cfDownload: CfPackDownload | undefined
@@ -1111,12 +1190,14 @@ export class CraftCore {
         input = { ...input, type: info.type, version: info.mcVersion, name: input.name?.trim() || `${info.name} ${info.version}`.trim() }
         loaderVersion = info.loaderVersion
         packFiles = info.serverFiles
+        packInfo = info
       } else if (pack) {
         packPath = pack.path || (await downloadModpack(pack.projectId!, progress, pack.versionId))
         const info = await inspectMrpack(packPath)
         input = { ...input, type: info.type, version: info.mcVersion, name: input.name?.trim() || `${info.name} ${info.version}`.trim() }
         loaderVersion = info.loaderVersion
         packFiles = info.serverFiles
+        packInfo = info
       }
       if (!input.acceptEula && input.startAfter) throw new Error(tr(tr("Чтобы запустить сервер, нужно принять Minecraft EULA")))
       const label = CATALOG_LABELS[input.type]
@@ -1179,6 +1260,20 @@ export class CraftCore {
         icon: input.icon,
         acceptEula: input.acceptEula
       })
+
+      // the pack file stays with the server: «Pack for players» gives it (client-only mods too) to the players
+      const keptFrom = cfDownload?.path ?? packPath
+      if (pack && packInfo && keptFrom)
+        await this.keepPack(summary.config.id, keptFrom, {
+          source: cfDownload ? 'curseforge' : 'modrinth',
+          projectId: pack.projectId,
+          slug: pack.slug,
+          name: packInfo.name,
+          version: packInfo.version,
+          loader: input.type,
+          mcVersion: input.version,
+          loaderVersion
+        }).catch((e) => this.opts.logger?.error('Keeping the modpack file failed', e))
 
       if (manualMods.length)
         this.server(summary.config.id).systemLine(

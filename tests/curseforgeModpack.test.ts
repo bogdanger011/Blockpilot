@@ -24,6 +24,7 @@ function zip(entries: Record<string, string | Buffer>): Promise<Buffer> {
 const manifest = (files: CfManifest['files']): CfManifest => ({ manifestType: 'minecraftModpack', name: 'Test Pack', version: '2.0', minecraft: { version: '1.20.1', modLoaders: [{ id: 'forge-47.2.0', primary: true }] }, files, overrides: 'overrides' })
 
 let packZip: Buffer
+let lastSearch: URLSearchParams | undefined
 let serverZip: Buffer
 const realFetch = env.fetch
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } })
@@ -40,7 +41,9 @@ beforeAll(async () => {
         return new Response(new Uint8Array(body), { status: 200, headers: { 'content-length': String(body.length) } })
       }
       if ((init?.headers as Record<string, string>)?.['x-api-key'] !== KEY) return json({}, 403)
-      if (url.pathname === '/v1/mods/search') return json({ data: [{ id: 5, slug: 'pack', name: 'Pack', summary: 'A pack', downloadCount: 9, latestFilesIndexes: [{ gameVersion: '1.20.1', modLoader: 1 }] }] })
+      if (url.pathname === '/v1/categories') return json({ data: [{ id: 4473, name: 'Horror' }, { id: 4475, name: 'Adventure and RPG' }, { id: 4472, name: 'Tech' }] })
+      if (url.pathname === '/v1/mods/search') lastSearch = url.searchParams
+      if (url.pathname === '/v1/mods/search') return json({ pagination: { totalCount: 1230 }, data: [{ id: 5, slug: 'pack', name: 'Pack', summary: 'A pack', downloadCount: 9, latestFilesIndexes: [{ gameVersion: '1.20.1', modLoader: 1 }] }] })
       if (url.pathname === '/v1/mods/5/files')
         return json({
           data: [
@@ -77,8 +80,21 @@ describe('CurseForge modpacks', () => {
   })
 
   it('searches the modpack class with the loaders of the latest files', async () => {
-    const hits = await searchCurseForgeModpacks(KEY, 'pack')
-    expect(hits[0]).toMatchObject({ source: 'curseforge', projectId: '5', loaders: ['forge'], gameVersions: ['1.20.1'] })
+    const page = await searchCurseForgeModpacks(KEY, { query: 'pack' })
+    expect(page.total).toBe(1230)
+    expect(page.hits[0]).toMatchObject({ source: 'curseforge', projectId: '5', loaders: ['forge'], gameVersions: ['1.20.1'] })
+  })
+
+  it('passes theme, sort, version, loader and page to CurseForge', async () => {
+    await searchCurseForgeModpacks(KEY, { category: 'horror', sort: 'newest', gameVersion: '1.20.1', loader: 'neoforge', offset: 48 })
+    expect(Object.fromEntries(lastSearch!)).toMatchObject({ categoryId: '4473', sortField: '11', gameVersion: '1.20.1', modLoaderType: '6', index: '48', pageSize: '24' })
+    // no such category on the site: the theme becomes search words
+    await searchCurseForgeModpacks(KEY, { category: 'skyblock' })
+    expect(lastSearch!.get('categoryId')).toBeNull()
+    expect(lastSearch!.get('searchFilter')).toBe('skyblock')
+    // popular with no words: by downloads
+    await searchCurseForgeModpacks(KEY, {})
+    expect(lastSearch!.get('sortField')).toBe('6')
   })
 
   it('installs from the author\'s server pack: mods and settings, not its jars and scripts', async () => {

@@ -69,6 +69,10 @@ export interface ServerConfig {
   clonedFrom?: { id: string; name: string; at: number; mode: CloneMode }
   /** Update Center: components kept at their current version (UpdateItem.key). */
   updatePins?: string[]
+  /** The modpack the server was built from (its file is kept for the players). */
+  pack?: ServerPack
+  /** «Pack for players» was installed into this computer's Minecraft. */
+  playerInstall?: { profileName: string; at: number }
   /** SHA-1 of mod/plugin files the owner trusts despite a security finding. */
   trustedJars?: string[]
   /** Health monitoring and recovery; absent = off (the classic autoRestart still applies). */
@@ -973,7 +977,7 @@ export interface CreateServerInput {
   offlineMode?: boolean
   /** Build the server from a Modrinth modpack: a local .mrpack file or a Modrinth project id. type/version come from the pack. */
   /** `versionId`: a Modrinth version of the pack; omitted = the newest release. */
-  modpack?: { path?: string; projectId?: string; versionId?: string; source?: ModpackSource }
+  modpack?: { path?: string; projectId?: string; versionId?: string; source?: ModpackSource; slug?: string }
 }
 
 export interface ModpackInfo {
@@ -1014,6 +1018,57 @@ export interface ModpackVersion {
 }
 
 export type ModpackSource = 'modrinth' | 'curseforge'
+
+/** A server's modpack: what the players need on their side. */
+export interface ServerPack {
+  source: ModpackSource
+  projectId?: string
+  slug?: string
+  name: string
+  version: string
+  loader: CatalogType
+  mcVersion: string
+  loaderVersion?: string
+  /** File name of the kept pack in <server>/.blockpilot/pack/. */
+  file: string
+}
+
+/** "Pack for players" on the Overview tab. */
+export interface PlayerPackInfo {
+  /** A modded server: there is something to give the players. */
+  available: boolean
+  /** Built from a modpack (complete, client-only mods too); otherwise made from the server's mods. */
+  pack?: Omit<ServerPack, 'file'> & { url?: string }
+  loader: string
+  mcVersion: string
+  /** The Minecraft folder was found on this computer. */
+  minecraftFound: boolean
+  /** Installed into this computer's Minecraft before. */
+  installed?: { profileName: string; at: number }
+}
+
+/** Themes of the modpack catalog (mapped to each site's own categories). */
+export type PackCategory = 'horror' | 'adventure' | 'tech' | 'magic' | 'hardcore' | 'skyblock' | 'light' | 'vanilla'
+export const PACK_CATEGORIES: PackCategory[] = ['horror', 'adventure', 'tech', 'magic', 'hardcore', 'skyblock', 'light', 'vanilla']
+
+export interface ModpackQuery {
+  query?: string
+  category?: PackCategory
+  sort?: 'popular' | 'newest' | 'updated'
+  /** Minecraft version, e.g. 1.20.1 */
+  gameVersion?: string
+  loader?: 'fabric' | 'forge' | 'neoforge'
+  offset?: number
+}
+
+export interface ModpackPage {
+  hits: ModpackHit[]
+  /** How many packs match in all. */
+  total: number
+}
+
+/** Page size of the modpack catalog. */
+export const PACK_PAGE = 24
 
 export interface ModpackHit {
   /** Absent = Modrinth. */

@@ -6,7 +6,7 @@
 import { mkdir, mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import type { CatalogType, ModpackHit, ModpackInfo, ModpackVersion } from '@shared/types'
+import { PACK_PAGE, type CatalogType, type ModpackInfo, type ModpackPage, type ModpackQuery, type ModpackVersion, type PackCategory } from '@shared/types'
 import { openZip } from './zip'
 import { extractZipSafe, isSafeEntryName } from './safeZip'
 import { downloadFile } from './http'
@@ -58,24 +58,66 @@ interface CfPackMod {
 
 const LOADER_NAMES: Record<number, string> = { 1: 'forge', 4: 'fabric', 6: 'neoforge' }
 
-export async function searchCurseForgeModpacks(key: string, query: string): Promise<ModpackHit[]> {
-  const params = new URLSearchParams({ gameId: String(MINECRAFT), classId: String(CLASS_MODPACKS), sortField: query ? '2' : '6', sortOrder: 'desc', pageSize: '24' })
-  if (query) params.set('searchFilter', query)
-  const res = await cf<{ data: CfPackMod[] }>(key, `/mods/search?${params}`)
-  return res.data.map((m) => {
-    const idx = m.latestFilesIndexes ?? []
-    return {
-      source: 'curseforge' as const,
-      projectId: String(m.id),
-      slug: m.slug,
-      title: m.name,
-      description: m.summary,
-      downloads: m.downloadCount,
-      iconUrl: m.logo?.thumbnailUrl,
-      gameVersions: [...new Set(idx.map((i) => i.gameVersion))].slice(0, 3),
-      loaders: [...new Set(idx.map((i) => LOADER_NAMES[i.modLoader ?? 0]).filter(Boolean))]
+/** Our themes as CurseForge's modpack category names (looked up by name: ids differ between games). */
+const CF_CATEGORY: Record<PackCategory, RegExp> = {
+  horror: /^horror$/i,
+  adventure: /^adventure/i,
+  tech: /^tech/i,
+  magic: /^magic$/i,
+  hardcore: /^hardcore$/i,
+  skyblock: /^skyblock$/i,
+  light: /^small|light/i,
+  vanilla: /^vanilla/i
+}
+const CF_WORDS: Record<PackCategory, string> = { horror: 'horror', adventure: 'adventure', tech: 'tech', magic: 'magic', hardcore: 'hardcore', skyblock: 'skyblock', light: 'light', vanilla: 'vanilla' }
+let cfCategories: Promise<{ id: number; name: string }[]> | undefined
+
+async function cfCategoryId(key: string, c: PackCategory): Promise<number | undefined> {
+  cfCategories ??= cf<{ data: { id: number; name: string; classId?: number }[] }>(key, `/categories?gameId=${MINECRAFT}&classId=${CLASS_MODPACKS}`).then(
+    (r) => r.data,
+    (e) => {
+      cfCategories = undefined
+      throw e
     }
-  })
+  )
+  return (await cfCategories).find((x) => CF_CATEGORY[c].test(x.name))?.id
+}
+
+const CF_LOADER = { forge: '1', fabric: '4', neoforge: '6' } as const
+const CF_SORT = { popular: '2', newest: '11', updated: '3' } as const
+
+export async function searchCurseForgeModpacks(key: string, q: ModpackQuery): Promise<ModpackPage> {
+  const offset = Math.max(0, Math.min(q.offset ?? 0, 10_000 - PACK_PAGE))
+  const params = new URLSearchParams({ gameId: String(MINECRAFT), classId: String(CLASS_MODPACKS), sortField: CF_SORT[q.sort ?? 'popular'], sortOrder: 'desc', pageSize: String(PACK_PAGE), index: String(offset) })
+  // popular without words: by downloads (CurseForge's "popularity" favours brand-new packs)
+  if (!q.query?.trim() && (q.sort ?? 'popular') === 'popular') params.set('sortField', '6')
+  let words = q.query?.trim() ?? ''
+  if (q.category) {
+    const id = await cfCategoryId(key, q.category).catch(() => undefined)
+    if (id) params.set('categoryId', String(id))
+    else words = [words, CF_WORDS[q.category]].filter(Boolean).join(' ')
+  }
+  if (words) params.set('searchFilter', words)
+  if (q.gameVersion) params.set('gameVersion', q.gameVersion)
+  if (q.loader) params.set('modLoaderType', CF_LOADER[q.loader])
+  const res = await cf<{ data: CfPackMod[]; pagination?: { totalCount?: number } }>(key, `/mods/search?${params}`)
+  return {
+    total: Math.min(res.pagination?.totalCount ?? res.data.length, 10_000),
+    hits: res.data.map((m) => {
+      const idx = m.latestFilesIndexes ?? []
+      return {
+        source: 'curseforge' as const,
+        projectId: String(m.id),
+        slug: m.slug,
+        title: m.name,
+        description: m.summary,
+        downloads: m.downloadCount,
+        iconUrl: m.logo?.thumbnailUrl,
+        gameVersions: [...new Set(idx.map((i) => i.gameVersion))].slice(0, 3),
+        loaders: [...new Set(idx.map((i) => LOADER_NAMES[i.modLoader ?? 0]).filter(Boolean))]
+      }
+    })
+  }
 }
 
 interface CfFile {

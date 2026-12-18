@@ -1,6 +1,9 @@
 // The typed contract between renderer and main process.
 // Every method of `InvokeApi` becomes an IPC channel named `<namespace>.<method>`.
 import type {
+  PlayerPackInfo,
+  ModpackPage,
+  ModpackQuery,
   DriveBackup,
   DriveServerStatus,
   DriveSettings,
@@ -31,7 +34,6 @@ import type {
   TelegramStatus,
   TunnelStatus,
   ClientPackResult,
-  ModpackHit,
   ModpackInfo,
   ModpackSource, ModpackVersion,
   UpdateCenterStatus,
@@ -136,8 +138,14 @@ export interface InvokeApi {
     inspectModpack(path: string): Promise<ModpackInfo>
     /** «Сборка для друга»: asks where to save and writes a client .mrpack from the server's mods (null = cancelled). */
     exportClientPack(id: string, address?: string): Promise<ClientPackResult | null>
+    /** «Pack for players»: what the server's players need and whether it is in this computer's Minecraft. */
+    playerPack(id: string): Promise<PlayerPackInfo>
+    /** Saves the players' pack file (the original pack, or one made from the server's mods); null = cancelled. */
+    savePlayerPack(id: string): Promise<string | null>
+    /** Installs the pack into this computer's Minecraft (desktop app); progress comes as `progress` events. */
+    installPlayerPack(id: string, taskId: string): Promise<{ profileName: string; manual: number }>
     /** Modpack catalog (Fabric/Forge/NeoForge) of Modrinth (default) or CurseForge. */
-    searchModpacks(query: string, source?: ModpackSource): Promise<ModpackHit[]>
+    searchModpacks(query: ModpackQuery, source?: ModpackSource): Promise<ModpackPage>
     /** Versions of a catalog modpack that can run as a server, newest first. */
     modpackVersions(projectId: string, source?: ModpackSource): Promise<ModpackVersion[]>
     /** «Создать копию»: what the copy would take and whether it can be made (nothing is written). */
@@ -482,7 +490,10 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
     'clonePlan',
     'clone',
     'cancelClone',
-    'exportClientPack'
+    'exportClientPack',
+    'playerPack',
+    'savePlayerPack',
+    'installPlayerPack'
   ],
   players: ['list', 'inventory', 'action', 'itemIcons', 'rollbackPreview', 'rollback', 'rollbackUndoList', 'rollbackUndo', 'rollbackTimeline'],
   cloud: ['status', 'acceptConsent', 'decline', 'refresh', 'linkTelegram', 'openBot', 'openRollback'],

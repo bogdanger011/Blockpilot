@@ -359,13 +359,26 @@ export const SCHEMAS: Schemas = {
         jvmArgs: opt(ARGS_LINE),
         startAfter: opt(bool),
         offlineMode: opt(bool),
-        modpack: opt(obj({ path: opt(PATH), projectId: opt(PROJECT), versionId: opt(str({ min: 1, max: 64, pattern: /^[\w-]+$/ })), source: opt(oneOf('modrinth', 'curseforge')) }))
+        modpack: opt(obj({ path: opt(PATH), projectId: opt(PROJECT), versionId: opt(str({ min: 1, max: 64, pattern: /^[\w-]+$/ })), source: opt(oneOf('modrinth', 'curseforge')), slug: opt(str({ max: 128, pattern: /^[\w.-]+$/ })) }))
       }),
       TASK
     ],
     inspectModpack: [PATH],
     exportClientPack: [ID, opt(str({ max: 300 }))],
-    searchModpacks: [SHORT, opt(oneOf('modrinth', 'curseforge'))],
+    playerPack: [ID],
+    savePlayerPack: [ID],
+    installPlayerPack: [ID, TASK],
+    searchModpacks: [
+      obj({
+        query: opt(SHORT),
+        category: opt(oneOf('horror', 'adventure', 'tech', 'magic', 'hardcore', 'skyblock', 'light', 'vanilla')),
+        sort: opt(oneOf('popular', 'newest', 'updated')),
+        gameVersion: opt(str({ max: 20, pattern: /^[\w.-]+$/ })),
+        loader: opt(oneOf('fabric', 'forge', 'neoforge')),
+        offset: opt(int(0, 100_000))
+      }),
+      opt(oneOf('modrinth', 'curseforge'))
+    ],
     modpackVersions: [PROJECT, opt(oneOf('modrinth', 'curseforge'))],
     clonePlan: [ID, CLONE_INPUT],
     clone: [ID, CLONE_INPUT, TASK],

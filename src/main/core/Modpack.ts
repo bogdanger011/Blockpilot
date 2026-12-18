@@ -3,7 +3,7 @@
 import { mkdir, mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
-import type { CatalogType, ModpackHit, ModpackInfo, ModpackVersion } from '@shared/types'
+import { PACK_PAGE, type CatalogType, type ModpackInfo, type ModpackPage, type ModpackQuery, type ModpackVersion, type PackCategory } from '@shared/types'
 import { openZip } from './zip'
 import { extractZipSafe, isSafeEntryName } from './safeZip'
 import { downloadFile, getJson } from './http'
@@ -55,6 +55,7 @@ export function packTarget(index: MrpackIndex): { type: CatalogType; mcVersion: 
 }
 
 const forServer = (f: MrpackFile) => (f.env?.server ?? 'required') !== 'unsupported'
+const forClient = (f: MrpackFile) => (f.env?.client ?? 'required') !== 'unsupported'
 
 export async function inspectMrpack(path: string): Promise<ModpackInfo> {
   const index = await readMrpackIndex(path)
@@ -92,11 +93,14 @@ function checkFile(f: MrpackFile, root: string): { target: string; url: string }
   return { target, url }
 }
 
-/** Downloads server-side files and applies overrides. Returns the number of files written. */
-export async function installMrpack(path: string, dir: string, onProgress: (phase: string, p?: number) => void): Promise<number> {
+/**
+ * Downloads the files of one side and applies overrides (+ server-overrides or client-overrides).
+ * Returns the number of files written.
+ */
+export async function installMrpack(path: string, dir: string, onProgress: (phase: string, p?: number) => void, side: 'server' | 'client' = 'server'): Promise<number> {
   const index = await readMrpackIndex(path)
   const root = resolve(dir)
-  const files = index.files.filter(forServer)
+  const files = index.files.filter(side === 'server' ? forServer : forClient)
   const plan = files.map((f) => ({ f, ...checkFile(f, root) })) // validate everything before the first download
   let done = 0
   const queue = [...plan]
@@ -112,27 +116,48 @@ export async function installMrpack(path: string, dir: string, onProgress: (phas
   await Promise.all(Array.from({ length: Math.min(6, plan.length) }, worker))
   onProgress(t("Настройки сборки (overrides)…"))
   let written = await extractZipSafe(path, root, (n) => (n.startsWith('overrides/') ? n.slice('overrides/'.length) : null))
-  written += await extractZipSafe(path, root, (n) => (n.startsWith('server-overrides/') ? n.slice('server-overrides/'.length) : null))
+  const extra = `${side}-overrides/`
+  written += await extractZipSafe(path, root, (n) => (n.startsWith(extra) ? n.slice(extra.length) : null))
   return done + written
 }
 
 // ---------------------------------------------------------------- Modrinth catalog
 
-export async function searchModpacks(query: string): Promise<ModpackHit[]> {
-  const facets = [['project_type:modpack'], ['categories:fabric', 'categories:forge', 'categories:neoforge']]
-  const res = await getJson<{ hits: { project_id: string; slug: string; title: string; description: string; downloads: number; icon_url?: string; versions: string[]; categories: string[] }[] }>(
-    `${MODRINTH}/search?limit=24&index=${query ? 'relevance' : 'downloads'}&query=${encodeURIComponent(query)}&facets=${encodeURIComponent(JSON.stringify(facets))}`
+/** Modrinth has tags for most themes; the rest are found by words in the description. */
+const MR_CATEGORY: Record<PackCategory, { tag?: string; words?: string }> = {
+  horror: { words: 'horror' },
+  adventure: { tag: 'adventure' },
+  tech: { tag: 'technology' },
+  magic: { tag: 'magic' },
+  hardcore: { tag: 'challenging' },
+  skyblock: { words: 'skyblock' },
+  light: { tag: 'lightweight' },
+  vanilla: { words: 'vanilla+' }
+}
+
+export async function searchModpacks(q: ModpackQuery): Promise<ModpackPage> {
+  const cat = q.category ? MR_CATEGORY[q.category] : undefined
+  const query = [q.query?.trim(), cat?.words].filter(Boolean).join(' ')
+  const facets: string[][] = [['project_type:modpack'], q.loader ? [`categories:${q.loader}`] : ['categories:fabric', 'categories:forge', 'categories:neoforge']]
+  if (cat?.tag) facets.push([`categories:${cat.tag}`])
+  if (q.gameVersion) facets.push([`versions:${q.gameVersion}`])
+  const index = q.sort === 'newest' ? 'newest' : q.sort === 'updated' ? 'updated' : query ? 'relevance' : 'downloads'
+  const res = await getJson<{ total_hits: number; hits: { project_id: string; slug: string; title: string; description: string; downloads: number; icon_url?: string; versions: string[]; categories: string[] }[] }>(
+    `${MODRINTH}/search?limit=${PACK_PAGE}&offset=${Math.max(0, q.offset ?? 0)}&index=${index}&query=${encodeURIComponent(query)}&facets=${encodeURIComponent(JSON.stringify(facets))}`
   )
-  return res.hits.map((h) => ({
-    projectId: h.project_id,
-    slug: h.slug,
-    title: h.title,
-    description: h.description,
-    downloads: h.downloads,
-    iconUrl: h.icon_url || undefined,
-    gameVersions: h.versions.slice(-3).reverse(),
-    loaders: h.categories.filter((c) => ['fabric', 'forge', 'neoforge', 'quilt'].includes(c))
-  }))
+  return {
+    total: res.total_hits,
+    hits: res.hits.map((h) => ({
+      projectId: h.project_id,
+      slug: h.slug,
+      title: h.title,
+      description: h.description,
+      downloads: h.downloads,
+      iconUrl: h.icon_url || undefined,
+      gameVersions: h.versions.slice(-3).reverse(),
+      loaders: h.categories.filter((c) => ['fabric', 'forge', 'neoforge', 'quilt'].includes(c))
+    }))
+  }
 }
 
 const SERVER_LOADERS = ['fabric', 'forge', 'neoforge']

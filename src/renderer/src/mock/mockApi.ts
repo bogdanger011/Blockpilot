@@ -395,6 +395,41 @@ function mockBedrock(id: string): BedrockStatus {
   return { supported, reason: supported ? undefined : t("На чистом Vanilla плагины не ставятся. Создайте сервер Paper той же версии — мир можно перенести, и Bedrock включится одной кнопкой."), geyser: on, floodgate: on, port: 19132, configured: on }
 }
 
+const mockPlayerInstalled: Record<string, { profileName: string; at: number }> = {}
+
+/** Demo modpack catalog (themes, loaders and versions like the real sites). */
+function mockPacks() {
+  const P = (projectId: string, title: string, ru: string, en: string, downloads: number, loaders: string[], gameVersions: string[], tags: string[]) => ({ projectId, slug: projectId, title, description: L(ru, en), downloads, loaders, gameVersions, tags })
+  return [
+    P('fo', 'Fabulously Optimized', 'Простая и быстрая сборка для красивой картинки и высокого FPS', 'Simple and fast pack for great graphics and high FPS', 9_800_000, ['fabric'], ['1.21.4'], ['light', 'vanilla']),
+    P('atm10', 'All the Mods 10', 'Техника и магия, 400+ модов', 'Tech and magic, 400+ mods', 9_100_000, ['neoforge'], ['1.21.1'], ['tech', 'magic']),
+    P('bmc', 'Better MC [FABRIC]', 'Ванилла+, сотни улучшений', 'Vanilla+, hundreds of improvements', 4_400_000, ['fabric'], ['1.21.1'], ['vanilla', 'adventure']),
+    P('cb', 'Cobblemon Official Modpack', 'Покемоны в Minecraft', 'Pokémon in Minecraft', 3_100_000, ['fabric'], ['1.21.1'], ['adventure']),
+    P('rl', 'RLCraft', 'Очень сложное выживание', 'Extremely hard survival', 18_000_000, ['forge'], ['1.12.2'], ['hardcore', 'adventure']),
+    P('fn', 'Fear Nightfall', 'Ночь, туман и то, что в нём', 'The night, the fog and what is in it', 2_100_000, ['forge'], ['1.19.2'], ['horror']),
+    P('dw', 'The Dweller Pack', 'Тебя кто-то преследует в пещерах', 'Something follows you in the caves', 860_000, ['fabric'], ['1.20.1'], ['horror']),
+    P('ch', 'Cave Horror Project', 'Шорохи, тени, пустые шахты', 'Rustling, shadows, empty mines', 540_000, ['forge'], ['1.20.1'], ['horror']),
+    P('ftf', 'From the Fog', 'Herobrine возвращается', 'Herobrine returns', 1_300_000, ['fabric'], ['1.21.1'], ['horror']),
+    P('ins', 'Insomnia SMP', 'Хоррор для игры с друзьями', 'Horror to play with friends', 310_000, ['neoforge'], ['1.21.1'], ['horror']),
+    P('br', 'Backrooms Escape', 'Бесконечные жёлтые комнаты', 'Endless yellow rooms', 720_000, ['fabric'], ['1.20.1'], ['horror']),
+    P('za', 'Zombie Apocalypse', 'Выживание среди орд', 'Survival among hordes', 1_800_000, ['forge'], ['1.20.1'], ['horror', 'hardcore']),
+    P('ah', 'Analog Horror', 'Кассеты, помехи, сигналы', 'Tapes, static, signals', 190_000, ['fabric'], ['1.21.1'], ['horror']),
+    P('ntl', 'Night Terrors Lite', 'Хоррор для слабых ПК', 'Horror for weak PCs', 240_000, ['fabric'], ['1.21.1'], ['horror', 'light']),
+    P('sb', 'SkyFactory 5', 'Скайблок с техникой', 'Skyblock with tech', 6_200_000, ['forge'], ['1.20.1'], ['skyblock', 'tech']),
+    P('sbo', 'Skyblock One Block', 'Один блок — целый мир', 'One block, a whole world', 2_900_000, ['fabric'], ['1.21.1'], ['skyblock']),
+    P('cr', 'Create: Above and Beyond', 'Механизмы и фабрики', 'Machines and factories', 5_100_000, ['forge'], ['1.16.5'], ['tech']),
+    P('enig', 'Enigmatica 9', 'Квесты, техника, магия', 'Quests, tech, magic', 3_400_000, ['forge'], ['1.19.2'], ['tech', 'magic']),
+    P('pm', 'Prominence II', 'RPG-приключение с боссами', 'RPG adventure with bosses', 4_100_000, ['fabric'], ['1.20.1'], ['adventure', 'magic']),
+    P('vh', 'Vault Hunters', 'Хардкорные подземелья', 'Hardcore dungeons', 7_700_000, ['forge'], ['1.18.2'], ['hardcore', 'adventure']),
+    P('ad', 'Additive', 'Лёгкая ванилла+ сборка', 'Light vanilla+ pack', 1_100_000, ['fabric'], ['1.21.1'], ['vanilla', 'light']),
+    P('mm', 'Medieval MC', 'Средневековье и замки', 'Middle ages and castles', 3_900_000, ['forge'], ['1.20.1'], ['adventure']),
+    P('ars', 'Ars Magica Pack', 'Заклинания и ритуалы', 'Spells and rituals', 640_000, ['neoforge'], ['1.21.1'], ['magic']),
+    P('duo', 'DuoSoul: Боёвка + Чилл', 'Кооперативная RPG-сборка для двоих', 'Co-op RPG pack for two', 1200, ['fabric'], ['1.21.1'], ['adventure']),
+    P('tnp', 'TerraFirmaGreg', 'Реалистичное выживание', 'Realistic survival', 980_000, ['forge'], ['1.20.1'], ['hardcore', 'tech']),
+    P('opt', 'Simply Optimized', 'Только оптимизация, +FPS', 'Optimization only, more FPS', 2_600_000, ['fabric'], ['1.21.1'], ['light'])
+  ]
+}
+
 const mockDrive = {
   connected: false,
   settings: { enabled: true, keep: 3, everyHours: 6 },
@@ -680,6 +715,34 @@ export function createMockApi(): CraftApi {
         const list = ids.map((id) => ({ id, stable: true }))
         return unstable && type === 'vanilla' ? [{ id: '26.5-snapshot-2', stable: false }, { id: '26.5-snapshot-1', stable: false }, ...list] : list
       },
+      playerPack: async (id) => {
+        const s = get(id)
+        return {
+          available: ['fabric', 'forge', 'neoforge', 'quilt'].includes(s.config.type),
+          pack:
+            s.config.name === 'Create Modded'
+              ? undefined
+              : { source: 'modrinth' as const, projectId: 'atm10', slug: 'all-the-mods-10', name: 'All the Mods 10', version: '2.41', loader: s.config.type as 'fabric', mcVersion: s.config.version, url: 'https://modrinth.com/modpack/all-the-mods-10' },
+          loader: s.config.type,
+          mcVersion: s.config.version,
+          minecraftFound: true,
+          installed: mockPlayerInstalled[id]
+        }
+      },
+      savePlayerPack: async () => {
+        await wait(500)
+        return 'C:\\Users\\you\\Desktop\\All the Mods 10.mrpack'
+      },
+      installPlayerPack: async (id, taskId) => {
+        const steps = ['Fabric…', ...Array.from({ length: 12 }, (_, i) => L(`Моды сборки: ${(i + 1) * 35} из 418`, `Pack mods: ${(i + 1) * 35} of 418`))]
+        for (let i = 0; i < steps.length; i++) {
+          emit('progress', { taskId, phase: steps[i], progress: i / steps.length })
+          await wait(220)
+        }
+        emit('progress', { taskId, phase: L('Готово', 'Done'), progress: 1, done: true })
+        mockPlayerInstalled[id] = { profileName: 'All the Mods 10 (BlockPilot)', at: Date.now() }
+        return { profileName: 'All the Mods 10 (BlockPilot)', manual: 0 }
+      },
       exportClientPack: async () => {
         await wait(900)
         return { path: 'C:\\Users\\you\\Desktop\\Survival SMP.mrpack', fromModrinth: 6, bundled: [], skippedServerOnly: [], loader: 'fabric 0.16.14', minecraft: '1.21.1' }
@@ -695,13 +758,15 @@ export function createMockApi(): CraftApi {
       },
       searchModpacks: async (q) => {
         await wait(300)
-        const all = [
-          { projectId: 'fo', slug: 'fabulously-optimized', title: 'Fabulously Optimized', description: L('Простая и быстрая сборка для красивой картинки и высокого FPS', 'Simple and fast pack for great graphics and high FPS'), downloads: 9_800_000, gameVersions: ['1.21.4'], loaders: ['fabric'] },
-          { projectId: 'cb', slug: 'cobblemon', title: 'Cobblemon Official Modpack', description: L('Покемоны в Minecraft', 'Pokémon in Minecraft'), downloads: 3_100_000, gameVersions: ['1.21.1'], loaders: ['fabric'] },
-          { projectId: 'bmc', slug: 'better-mc', title: 'Better MC [FABRIC]', description: L('Ванилла+, сотни улучшений', 'Vanilla+, hundreds of improvements'), downloads: 4_400_000, gameVersions: ['1.21.1'], loaders: ['fabric'] },
-          { projectId: 'duo', slug: 'duosoul', title: 'DuoSoul: Боёвка + Чилл', description: L('Кооперативная RPG-сборка для двоих', 'Co-op RPG pack for two'), downloads: 1200, gameVersions: ['1.21.1'], loaders: ['fabric'] }
-        ]
-        return all.filter((h) => !q || h.title.toLowerCase().includes(q.toLowerCase()))
+        const words = (q.query ?? '').toLowerCase()
+        const found = mockPacks().filter(
+          (h) => (!words || h.title.toLowerCase().includes(words)) && (!q.category || h.tags.includes(q.category)) && (!q.loader || h.loaders.includes(q.loader)) && (!q.gameVersion || h.gameVersions.includes(q.gameVersion))
+        )
+        const sorted = q.sort === 'newest' ? [...found].reverse() : found
+        const offset = q.offset ?? 0
+        // the demo catalog pretends to be as big as the real one
+        const total = q.category === 'horror' ? 1230 : q.category ? 2400 + found.length * 13 : 4812
+        return { total: words || q.loader || q.gameVersion ? found.length : total, hits: sorted.slice(offset, offset + 24).map(({ tags: _t, ...h }) => h) }
       },
       clonePlan: async (id, input) => {
         await wait(300)
