@@ -6,7 +6,7 @@ import { parseEvent } from '../src/main/core/LogParser'
 
 describe('Geyser that failed to start', () => {
   it('a real Purpur 26.4 log: Geyser is too old for this Minecraft version', () => {
-    const log = readFileSync(join(__dirname, 'fixtures-geyser-26.4.log'), 'utf8')
+    const log = readFileSync(join(__dirname, 'fixtures-geyser-26.4-failure.txt'), 'utf8')
     expect(parseGeyserFailure(log)).toEqual({ version: true })
   })
   it('another failure is reported without blaming the version; a healthy log is fine', () => {
