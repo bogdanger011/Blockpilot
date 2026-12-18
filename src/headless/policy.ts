@@ -285,6 +285,17 @@ export const RULES: Rules = {
     areaUndoList: S('backups.view'),
     areaUndo: SW('backups.restore', { lock: 'restore' })
   },
+  drive: {
+    status: R('integrations'),
+    connect: W('integrations'),
+    disconnect: W('integrations'),
+    updateSettings: W('integrations'),
+    serverStatus: S('backups.view'),
+    list: S('backups.view'),
+    upload: SW('backups.manage'),
+    download: SW('backups.manage'),
+    remove: SW('backups.manage')
+  },
   vps: {
     status: R('integrations'),
     install: W('integrations'),
@@ -396,6 +407,7 @@ export function filterEvent(u: PolicyUser, event: string, payload: unknown, task
       return server(p?.serverId, 'mods.view')
     case 'backup:status':
     case 'backups:changed':
+    case 'drive:status':
       return server(p?.serverId, 'backups.view')
     case 'progress':
       // a task started by this user, or (no known starter) owners only

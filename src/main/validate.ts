@@ -264,6 +264,9 @@ const CLONE_INPUT = obj({
 
 type Schemas = { [NS in Namespace]: { [M in keyof InvokeApi[NS]]: V[] } }
 
+/** A Google Drive file id. */
+const DRIVE_ID = str({ min: 1, max: 200, pattern: /^[\w-]+$/ })
+
 export const SCHEMAS: Schemas = {
   app: {
     getInfo: [],
@@ -480,6 +483,17 @@ export const SCHEMAS: Schemas = {
     areaRollback: [ID, str({ min: 1, max: 300 }), AREA, bool],
     areaUndoList: [ID],
     areaUndo: [ID, str({ min: 1, max: 64, pattern: /^[\w-]+$/ }), bool]
+  },
+  drive: {
+    status: [],
+    connect: [],
+    disconnect: [],
+    updateSettings: [obj({ enabled: opt(bool), keep: opt(int(1, 50)), everyHours: opt(int(1, 168)) })],
+    serverStatus: [ID],
+    list: [ID],
+    upload: [ID, str({ min: 1, max: 300 })],
+    download: [ID, DRIVE_ID],
+    remove: [ID, DRIVE_ID]
   },
   vps: {
     status: [],

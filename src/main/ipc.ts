@@ -1,5 +1,6 @@
 // Implements the typed API (shared/api.ts) on top of CraftCore + Electron dialogs/shell
 // and registers every method as an ipcMain handler named `<namespace>.<method>`.
+import { DRIVE_DEFAULTS, googleApp } from './core/DriveBackups'
 import { listLocalWorlds } from './core/WorldTransfer'
 import { bedrockStatus, installBedrock } from './core/Bedrock'
 import type { Host, UpdaterLike } from './host'
@@ -63,6 +64,13 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
   let vpsFile: JsonStore<{ saved?: VpsSaved }> | null = null
   const vpsStore = () => (vpsFile ??= new JsonStore<{ saved?: VpsSaved }>(join(host.userDataDir, 'vps.json'), {}))
   /** One SSH tunnel to the 24/7 panel, reused while it stays up. */
+  const driveStatus = () => ({
+    available: core.drive.available,
+    connected: core.secrets.has('gdrive'),
+    email: core.secrets.get('gdrive-email'),
+    settings: { ...DRIVE_DEFAULTS, ...core.settings.get().drive },
+    canConnect: host.kind === 'desktop'
+  })
   let panelTunnel: import('./core/VpsInstaller').PanelTunnel | null = null
   const tunnelToPanel = async (sshPassword?: unknown) => {
     const saved = vpsStore().get().saved
@@ -225,6 +233,49 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       list: async (filter, limit) => core.audit.list(limit ?? 300, filter ?? {}),
       clear: async (days) => core.audit.clear(Date.now() - days * 86_400_000),
       export: async (format, filter) => core.audit.export(format, filter ?? {})
+    },
+    drive: {
+      status: () => driveStatus(),
+      connect: async () => {
+        if (host.kind !== 'desktop') throw new Error(t("Подключить Google Drive можно только в программе на компьютере"))
+        const app = googleApp()
+        if (!app) throw new Error(t("Google Drive недоступен в этой сборке"))
+        const { connectGoogleDrive } = await import('./core/GoogleDrive')
+        const r = await connectGoogleDrive(app, (url) => host.openExternal(url))
+        await core.secrets.set('gdrive', r.refreshToken)
+        await core.secrets.set('gdrive-email', r.email)
+        return driveStatus()
+      },
+      disconnect: async () => {
+        const token = core.secrets.get('gdrive')
+        await core.secrets.set('gdrive', undefined)
+        await core.secrets.set('gdrive-email', undefined)
+        if (token) await (await import('./core/GoogleDrive')).revokeGoogleDrive(token)
+        return driveStatus()
+      },
+      updateSettings: async (patch) => {
+        const cur = { ...DRIVE_DEFAULTS, ...core.settings.get().drive }
+        const next = {
+          enabled: typeof patch.enabled === 'boolean' ? patch.enabled : cur.enabled,
+          keep: Math.max(1, Math.min(50, Math.round(Number(patch.keep ?? cur.keep)) || cur.keep)),
+          everyHours: Math.max(1, Math.min(168, Math.round(Number(patch.everyHours ?? cur.everyHours)) || cur.everyHours))
+        }
+        await core.settings.set({ ...core.settings.get(), drive: next })
+        return next
+      },
+      serverStatus: (id) => core.drive.status(id),
+      list: async (id) => (await core.drive.list(id)).map((f) => ({ id: f.id, name: f.name, size: f.size, createdAt: f.createdAt })),
+      upload: async (id, backupId) => {
+        const b = (await core.backups.list(id)).find((x) => x.id === backupId)
+        if (!b) throw new Error(t("Бэкап не найден"))
+        await core.drive.upload(id, b)
+      },
+      download: async (id, fileId) => {
+        const backupId = await core.drive.download(id, fileId)
+        host.send('backups:changed', { serverId: id })
+        return backupId
+      },
+      remove: (id, fileId) => core.drive.remove(fileId)
     },
     vps: {
       status: () => ({

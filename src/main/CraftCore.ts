@@ -1,5 +1,6 @@
 // Wires all core modules together. Has no Electron dependency — Electron specifics
 // (dialogs, shell, window) live in ipc.ts / index.ts, which lets tests drive the core directly.
+import { DriveBackups, DRIVE_DEFAULTS, googleApp } from './core/DriveBackups'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
@@ -9,6 +10,7 @@ import type {
   AdminLists,
   AppSettings,
   BackupSettings,
+  BackupInfo,
   BackupStatus,
   ServerRuntimeState,
   ToolId,
@@ -301,6 +303,8 @@ export class CraftCore {
   readonly tunnel: TunnelService
   readonly itemIcons: ItemIcons
   readonly secrets: Secrets
+  /** Copies of backups in the user's Google Drive. */
+  readonly drive: DriveBackups
   readonly telegram: TelegramService
   /** Every event the core emits, for in-process listeners (Telegram notifications). */
   readonly bus = new EventEmitter()
@@ -460,6 +464,20 @@ export class CraftCore {
     this.guard.start()
     this.backups.on('status', (st) => opts.emit('backup:status', st))
     this.backups.on('changed', (id: string) => opts.emit('backups:changed', { serverId: id }))
+    this.drive = new DriveBackups({
+      app: googleApp(),
+      refreshToken: () => this.secrets.get('gdrive'),
+      server: (id) => {
+        const s = this.processes.all().find((x) => x.id === id)
+        return s ? { name: s.config.name } : undefined
+      },
+      settings: () => ({ ...DRIVE_DEFAULTS, ...this.settings.get().drive }),
+      manualDir: (id) => this.backups.manualDir(id),
+      log: (id, text) => this.processes.all().find((s) => s.id === id)?.systemLine(text),
+      onAuthLost: () => void this.secrets.set('gdrive', undefined)
+    })
+    this.drive.on('status', (st) => opts.emit('drive:status', st))
+    this.backups.on('created', (id: string, b: BackupInfo) => this.drive.onBackupCreated(id, b))
     // world saving could not be turned back on after a hot backup: the owner must know right away
     this.backups.on('critical', ({ serverId, message }: { serverId: string; message: string }) => this.audit.add({ action: 'backup.save-on', source: 'system', serverId, ok: false, error: message }))
     this.backups.on('critical', ({ serverId, message }: { serverId: string; message: string }) => void this.telegram.notify(`🚨 <b>${escapeHtml(this.processes.all().find((s) => s.id === serverId)?.config.name ?? serverId)}</b>: ${escapeHtml(message)}`, 'crash'))

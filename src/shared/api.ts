@@ -1,6 +1,10 @@
 // The typed contract between renderer and main process.
 // Every method of `InvokeApi` becomes an IPC channel named `<namespace>.<method>`.
 import type {
+  DriveBackup,
+  DriveServerStatus,
+  DriveSettings,
+  DriveStatus,
   ProtectionStatus,
   AreaPreview,
   AreaSpec,
@@ -315,6 +319,24 @@ export interface InvokeApi {
     check(sshPassword?: string): Promise<boolean>
     forget(): Promise<void>
   }
+  /** Copies of backups in the user's own Google Drive. */
+  drive: {
+    /** available: this build can sign in to Google; connected: a Drive is linked. */
+    status(): Promise<DriveStatus>
+    /** Opens Google's sign-in in the browser and waits for the user to allow access. */
+    connect(): Promise<DriveStatus>
+    /** Forgets the Drive here and revokes the access at Google. The copies on the Drive stay. */
+    disconnect(): Promise<DriveStatus>
+    updateSettings(patch: Partial<DriveSettings>): Promise<DriveSettings>
+    /** The server's last copy: uploading, done or failed (also comes as `drive:status`). */
+    serverStatus(id: string): Promise<DriveServerStatus>
+    list(id: string): Promise<DriveBackup[]>
+    /** Copies a backup now, whatever the schedule. */
+    upload(id: string, backupId: string): Promise<void>
+    /** Takes a copy back into the server's backups; returns its backup id, for the usual restore. */
+    download(id: string, fileId: string): Promise<string>
+    remove(id: string, fileId: string): Promise<void>
+  }
   /** The journal of actions: the app, the 24/7 panel, Telegram commands and system events. */
   journal: {
     list(filter?: AuditFilter, limit?: number): Promise<AuditEntry[]>
@@ -499,6 +521,7 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
   updates: ['status', 'check', 'apply', 'rollback', 'setPinned', 'clearRecovery'],
   world: ['localWorlds', 'importLocal', 'importPick', 'exportZip', 'exportToGame'],
   vps: ['status', 'install', 'password', 'resetPassword', 'openPanel', 'check', 'forget'],
+  drive: ['status', 'connect', 'disconnect', 'updateSettings', 'serverStatus', 'list', 'upload', 'download', 'remove'],
   journal: ['list', 'clear', 'export']
 }
 
@@ -517,5 +540,6 @@ export const EVENT_NAMES: (keyof CraftEvents)[] = [
   'cloud',
   'tunnel',
   'vps:log',
+  'drive:status',
   'protection'
 ]

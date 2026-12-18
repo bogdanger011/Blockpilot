@@ -849,6 +849,44 @@ export interface BackupInfo {
   warning?: string
 }
 
+/** Copies of backups in the user's Google Drive (app-wide). */
+export interface DriveSettings {
+  /** Copy new backups to the connected Drive. */
+  enabled: boolean
+  /** Copies kept per server on the Drive (the newest). */
+  keep: number
+  /** Auto backups go up at most this often, hours; manual ones always. */
+  everyHours: number
+}
+
+export interface DriveServerStatus {
+  serverId: string
+  state: 'idle' | 'uploading' | 'ok' | 'error'
+  /** 0..1 while uploading */
+  progress?: number
+  fileName?: string
+  error?: string
+  at?: number
+}
+
+export interface DriveStatus {
+  /** This build can sign in to Google (the official builds carry the app's Google client). */
+  available: boolean
+  connected: boolean
+  email?: string
+  settings: DriveSettings
+  /** Connecting is only possible in the desktop app (Google's sign-in comes back to this computer). */
+  canConnect: boolean
+}
+
+/** A backup copy on the Drive. */
+export interface DriveBackup {
+  id: string
+  name: string
+  size: number
+  createdAt: number
+}
+
 export interface BackupStatus {
   serverId: string
   running: boolean
@@ -1082,6 +1120,8 @@ export interface AppSettings {
   afkMinutes: number
   /** Copy every backup to this folder too (e.g. a Яндекс Диск / Google Drive / OneDrive folder). Empty = off. */
   backupMirror?: string
+  /** Google Drive copies of backups (when a Drive is connected). */
+  drive?: DriveSettings
   /** Interface language; 'auto' follows the system locale. */
   language: 'auto' | 'ru' | 'en'
   /** Resource protection thresholds (absent = defaults). */
@@ -1194,6 +1234,7 @@ export interface CraftEvents {
   'cloud': CloudStatus
   'tunnel': TunnelStatus
   'vps:log': { line: string; step?: string }
+  'drive:status': DriveServerStatus
   protection: ProtectionStatus
 }
 

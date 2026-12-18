@@ -395,6 +395,17 @@ function mockBedrock(id: string): BedrockStatus {
   return { supported, reason: supported ? undefined : t("На чистом Vanilla плагины не ставятся. Создайте сервер Paper той же версии — мир можно перенести, и Bedrock включится одной кнопкой."), geyser: on, floodgate: on, port: 19132, configured: on }
 }
 
+const mockDrive = {
+  connected: false,
+  settings: { enabled: true, keep: 3, everyHours: 6 },
+  files: [
+    { id: 'g1', name: 'auto-2026-12-18_14-00-00.zip', size: 184_000_000, createdAt: Date.now() - 42 * 60_000 },
+    { id: 'g2', name: 'manual-2026-12-18_08-12-40.zip', size: 179_500_000, createdAt: Date.now() - 7 * 3600_000 },
+    { id: 'g3', name: 'auto-2026-12-17_20-00-00.zip', size: 176_200_000, createdAt: Date.now() - 19 * 3600_000 }
+  ]
+}
+const mockDriveStatus = () => ({ available: true, connected: mockDrive.connected, email: mockDrive.connected ? 'player@gmail.com' : undefined, settings: mockDrive.settings, canConnect: true })
+
 export function createMockApi(): CraftApi {
   const listeners = new Map<string, Set<Listener>>()
   /** Demo clone jobs: taskId → cancel requested. */
@@ -1185,6 +1196,33 @@ export function createMockApi(): CraftApi {
       },
       clear: async () => 0,
       export: async (format) => (format === 'json' ? '[]' : 'at,action')
+    },
+    drive: {
+      status: async () => mockDriveStatus(),
+      connect: async () => {
+        await wait(900)
+        mockDrive.connected = true
+        return mockDriveStatus()
+      },
+      disconnect: async () => {
+        mockDrive.connected = false
+        return mockDriveStatus()
+      },
+      updateSettings: async (patch) => (mockDrive.settings = { ...mockDrive.settings, ...patch }),
+      serverStatus: async (id) => ({ serverId: id, state: mockDrive.connected ? 'ok' : 'idle', at: Date.now() - 42 * 60_000 }),
+      list: async () => (mockDrive.connected ? mockDrive.files : []),
+      upload: async (id) => {
+        for (let i = 0; i <= 10; i++) {
+          emit('drive:status', { serverId: id, state: 'uploading', progress: i / 10, fileName: 'manual-now.zip' })
+          await wait(150)
+        }
+        emit('drive:status', { serverId: id, state: 'ok', progress: 1, at: Date.now() })
+      },
+      download: async () => {
+        await wait(800)
+        return 'manual/drive-auto.zip'
+      },
+      remove: async (_id, fileId) => void (mockDrive.files = mockDrive.files.filter((f) => f.id !== fileId))
     },
     vps: {
       status: async () => ({ available: true, saved: mockVps.saved, hasPassword: !!mockVps.password }),
