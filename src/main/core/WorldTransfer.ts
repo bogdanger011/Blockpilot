@@ -9,7 +9,8 @@ import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import type { LocalWorld, WorldImportResult } from '@shared/types'
 import { parseNbt, type NbtCompound } from './NbtReader'
-import { createZip, extractZipSafe, walkFiles, type ZipSource } from './safeZip'
+import { createZip, extractZipSafe, isSafeEntryName, walkFiles, type ZipSource } from './safeZip'
+import { openZip } from './zip'
 import { readPropertiesFile } from './ConfigParser'
 import { t } from '@shared/i18n'
 
@@ -59,6 +60,30 @@ export async function readLevel(worldDir: string): Promise<{ name?: string; vers
     }
   } catch {
     return {}
+  }
+}
+
+/** A world .zip (Aternos «Download», a singleplayer save…): its name and Minecraft version, without unpacking. */
+export async function inspectWorldZip(path: string): Promise<{ name?: string; version?: string; sizeMB: number; folder: string }> {
+  const zip = await openZip(path)
+  try {
+    // the shallowest level.dat is the world; deeper ones are datapacks or backups inside it
+    const levels = [...zip.entries.keys()].filter((n) => /(^|\/)level\.dat$/.test(n) && isSafeEntryName(n)).sort((a, b) => a.split('/').length - b.split('/').length)
+    if (!levels[0]) throw new Error(t("Это не мир Minecraft: в архиве нет файла level.dat"))
+    const raw = await zip.read(levels[0], 64 * 1024 * 1024)
+    let name: string | undefined
+    let version: string | undefined
+    try {
+      const data = parseNbt(raw!).Data as NbtCompound | undefined
+      name = str(data, 'LevelName')
+      version = str(data?.Version as NbtCompound | undefined, 'Name')
+    } catch {
+      throw new Error(t("level.dat повреждён — мир не прочитать"))
+    }
+    const folder = levels[0].includes('/') ? levels[0].slice(0, levels[0].lastIndexOf('/')).split('/').pop()! : basename(path).replace(/\.zip$/i, '')
+    return { name, version, sizeMB: Math.round((await stat(path)).size / 1024 / 1024), folder }
+  } finally {
+    zip.close()
   }
 }
 

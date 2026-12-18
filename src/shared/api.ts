@@ -1,6 +1,7 @@
 // The typed contract between renderer and main process.
 // Every method of `InvokeApi` becomes an IPC channel named `<namespace>.<method>`.
 import type {
+  WorldZipInfo,
   PlayerPackInfo,
   ModpackPage,
   ModpackQuery,
@@ -140,6 +141,8 @@ export interface InvokeApi {
     exportClientPack(id: string, address?: string): Promise<ClientPackResult | null>
     /** «Pack for players»: what the server's players need and whether it is in this computer's Minecraft. */
     playerPack(id: string): Promise<PlayerPackInfo>
+    /** Picks a world .zip for a move (Aternos «Download»…) and reads its name and version; null = cancelled. */
+    pickWorldZip(): Promise<WorldZipInfo | null>
     /** Saves the players' pack file (the original pack, or one made from the server's mods); null = cancelled. */
     savePlayerPack(id: string): Promise<string | null>
     /** Installs the pack into this computer's Minecraft (desktop app); progress comes as `progress` events. */
@@ -492,6 +495,7 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
     'cancelClone',
     'exportClientPack',
     'playerPack',
+    'pickWorldZip',
     'savePlayerPack',
     'installPlayerPack'
   ],

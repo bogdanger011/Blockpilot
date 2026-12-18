@@ -288,6 +288,14 @@ export interface LocalWorld {
   iconDataUrl?: string
 }
 
+/** A world .zip picked for a move (servers.pickWorldZip). */
+export interface WorldZipInfo {
+  path: string
+  name?: string
+  version?: string
+  sizeMB: number
+}
+
 export interface WorldImportResult {
   name: string
   version?: string
@@ -978,6 +986,8 @@ export interface CreateServerInput {
   /** Build the server from a Modrinth modpack: a local .mrpack file or a Modrinth project id. type/version come from the pack. */
   /** `versionId`: a Modrinth version of the pack; omitted = the newest release. */
   modpack?: { path?: string; projectId?: string; versionId?: string; source?: ModpackSource; slug?: string }
+  /** Moving in (Aternos…): a world .zip picked with servers.pickWorldZip, put in before the first start. */
+  worldZip?: string
 }
 
 export interface ModpackInfo {

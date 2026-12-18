@@ -1280,6 +1280,13 @@ export class CraftCore {
           tr("Сборка установлена, но {0} мод(ов) автор разрешил скачивать только с сайта CurseForge. Список со ссылками — в файле mods-to-download.txt в папке сервера. Положите их в mods и запустите сервер.", manualMods.length)
         )
 
+      // moving in: the world from the zip goes in before the first start (nothing to back up yet)
+      if (input.worldZip) {
+        progress(tr("Перенос мира…"))
+        const r = await this.importWorld(summary.config.id, input.worldZip, true)
+        this.server(summary.config.id).systemLine(tr("Мир перенесён: «{0}»{1}. Сервер обновит его при первом запуске, если версия новее мира.", r.name, r.version ? ` (Minecraft ${r.version})` : ''))
+      }
+
       // 4. First start (world generation happens in the console); not while mods are still missing
       step++
       if (input.startAfter && !manualMods.length) {

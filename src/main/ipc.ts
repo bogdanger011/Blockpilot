@@ -1,7 +1,7 @@
 // Implements the typed API (shared/api.ts) on top of CraftCore + Electron dialogs/shell
 // and registers every method as an ipcMain handler named `<namespace>.<method>`.
 import { DRIVE_DEFAULTS, googleApp } from './core/DriveBackups'
-import { listLocalWorlds } from './core/WorldTransfer'
+import { inspectWorldZip, listLocalWorlds } from './core/WorldTransfer'
 import { bedrockStatus, installBedrock } from './core/Bedrock'
 import type { Host, UpdaterLike } from './host'
 import { cpus, homedir, release } from 'node:os'
@@ -72,6 +72,8 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
     settings: { ...DRIVE_DEFAULTS, ...core.settings.get().drive },
     canConnect: host.kind === 'desktop'
   })
+  /** World zips picked with servers.pickWorldZip: the only ones servers.create may move in. */
+  const pickedWorlds = new Set<string>()
   let panelTunnel: import('./core/VpsInstaller').PanelTunnel | null = null
   const tunnelToPanel = async (sshPassword?: unknown) => {
     const saved = vpsStore().get().saved
@@ -204,7 +206,11 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
         await host.openPath(dirOf(id))
       },
       catalogVersions: (type, unstable) => catalogVersions(type, unstable),
-      create: (input, taskId) => core.createServer(input, taskId).finally(syncCloud),
+      create: (input, taskId) => {
+        // a world to move in must be one the user picked in this session (never an arbitrary path)
+        if (input?.worldZip && !pickedWorlds.has(input.worldZip)) throw new Error(t("Выберите архив с миром ещё раз"))
+        return core.createServer(input, taskId).finally(syncCloud)
+      },
       inspectModpack: (path) => (/\.zip$/i.test(String(path)) ? inspectCfPack(String(path)) : inspectMrpack(String(path))),
       searchModpacks: (query, source) => {
         if (source !== 'curseforge') return searchModpacks(query ?? {})
@@ -222,6 +228,13 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       clone: (id, input, taskId) => core.cloneServer(id, input, taskId).finally(syncCloud),
       cancelClone: (taskId) => core.cancelClone(taskId),
       playerPack: (id) => core.playerPackInfo(id),
+      pickWorldZip: async () => {
+        const p = await host.selectFile(t("Архив с миром (.zip): на Aternos — «Миры» → скачать"), undefined, [{ name: 'ZIP', extensions: ['zip'] }])
+        if (!p) return null
+        const info = await inspectWorldZip(p)
+        pickedWorlds.add(p)
+        return { path: p, name: info.name || info.folder, version: info.version, sizeMB: info.sizeMB }
+      },
       savePlayerPack: async (id) => {
         const s = core.server(id)
         const file = await core.playerPackFile(id)
