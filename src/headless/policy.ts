@@ -327,7 +327,9 @@ export const RULES: Rules = {
     rollback: SW('updates.manage', { lock: 'update', task: 2 }),
     setPinned: SW('updates.manage'),
     // lifting a safety block after a manual look at the files: owners only
-    clearRecovery: { perm: 'app.settings', server: 0, audit: true }
+    clearRecovery: { perm: 'app.settings', server: 0, audit: true },
+    migrationPlan: S('updates.manage'),
+    migrate: SW('updates.manage', { lock: 'update', task: 3 })
   },
   world: {
     localWorlds: R('host.files'),

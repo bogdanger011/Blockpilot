@@ -1,5 +1,7 @@
 // Wires all core modules together. Has no Electron dependency — Electron specifics
 // (dialogs, shell, window) live in ipc.ts / index.ts, which lets tests drive the core directly.
+import { downloadFile } from './core/http'
+import { planMigration, restoreProgram, snapshotProgram } from './core/VersionMigration'
 import { serverTemplate } from '@shared/templates'
 import { installFromCatalog } from './core/Catalog'
 import { DriveBackups, DRIVE_DEFAULTS, googleApp } from './core/DriveBackups'
@@ -11,6 +13,8 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { installPackToMinecraft, minecraftDir, type PlayerInstallResult } from './core/PlayerPack'
 import { buildClientPack, detectLoaderVersion } from './core/ClientPack'
 import type {
+  MigrationPlan,
+  MigrationResult,
   PlayerPackInfo,
   ServerPack,
   AdminLists,
@@ -1472,6 +1476,114 @@ export class CraftCore {
   private updateRef(id: string): UpdateServer {
     const s = this.server(id)
     return { ...this.modRef(id), id, name: s.config.name, jarFile: s.config.jarFile, pins: s.config.updatePins ?? [] }
+  }
+
+  // ------------------------------------------------------------ Version migration (VersionMigration.ts)
+
+  /** What moving to `to` would do to every mod and plugin (nothing is changed). */
+  migrationPlan(id: string, to: string): Promise<MigrationPlan> {
+    const s = this.server(id)
+    return planMigration(s.dir, s.config.type, s.config.version, to)
+  }
+
+  /**
+   * One-click version change: world backup → program snapshot → new core (and Java, when the version needs a
+   * newer one) → mods/plugins for the new version (the missing ones switched off when asked) → test start.
+   * A failed start puts everything back: the program files, the mods, the config and the world from the backup.
+   */
+  async migrateVersion(id: string, to: string, disableMissing: boolean, taskId: string): Promise<MigrationResult> {
+    const s = this.server(id)
+    const steps = [tr("Бэкап"), tr("Новое ядро"), tr("Моды и плагины"), tr("Тестовый запуск")]
+    const host = this.updateHost(id, taskId, steps)
+    const before = { version: s.config.version, jarFile: s.config.jarFile, javaPath: s.config.javaPath }
+    const wasRunning = s.isRunning()
+    let snap: string | undefined
+    let backupId: string | undefined
+    let newJar: string | undefined
+    try {
+      host.progress(tr("Проверка модов и плагинов…"), 0)
+      const plan = await planMigration(s.dir, s.config.type, before.version, to)
+      if (plan.blockers.length) throw new Error(plan.blockers.join(' '))
+      if (wasRunning) await host.stop()
+      else this.updateLocked.add(id)
+
+      // 1. world backup and a copy of the program files
+      host.progress(tr("Бэкап мира…"), 0)
+      backupId = await host.backup(tr("Перед переходом на {0}", to))
+      snap = await snapshotProgram(s.dir, s.config.type, before.jarFile)
+
+      // 2. the new core, and the Java the new version needs
+      host.progress(tr("Ядро {0}…", to), 1)
+      let java = before.javaPath
+      const needOld = await javaRequirement(before.version).catch(() => 0)
+      const needNew = await javaRequirement(to)
+      if (needNew > needOld) java = (await ensureJava(needNew, this.runtimesDir(), (phase, p) => host.progress(phase, 1, p))).path
+      const res = await installServerSoftware(s.config.type as CatalogType, to, s.dir, java, (phase, p) => host.progress(phase, 1, p))
+      newJar = res.jarFile
+      await this.updateServer(id, { version: res.version, jarFile: res.jarFile, javaPath: java })
+
+      // 3. mods and plugins for the new version
+      const root = join(s.dir, plan.folder)
+      let updated = 0
+      let disabled = 0
+      const todo = plan.items.filter((i) => i.status === 'update')
+      for (const [n, it] of todo.entries()) {
+        host.progress(tr("{0} ({1} из {2})", it.name ?? it.file, n + 1, todo.length), 2, n / Math.max(1, todo.length))
+        const name = it.newFile!.replace(/[^\w.+\-[\]() ]/g, '_')
+        await downloadFile(it.url!, join(root, `${name}.part`), { hash: { algorithm: 'sha1', expected: it.sha1! } })
+        await rm(join(root, it.file), { force: true })
+        await rename(join(root, `${name}.part`), join(root, name))
+        updated++
+      }
+      if (disableMissing)
+        for (const it of plan.items.filter((i) => i.status === 'missing')) {
+          await rename(join(root, it.file), join(root, `${it.file}.disabled`)).catch(() => undefined)
+          disabled++
+        }
+      const problem = await host.doctor()
+      if (problem) throw new Error(problem)
+
+      // 4. the test start: "Done" or everything goes back
+      host.progress(tr("Тестовый запуск {0}…", to), 3)
+      await host.start()
+      const ok = await host.waitOnline(10 * 60_000)
+      if (!ok) throw new Error(s.state.diagnosis?.issues[0]?.message ?? s.state.diagnosis?.title ?? tr("Сервер не запустился на {0}", to))
+      if (!wasRunning) {
+        await this.stopServer(id)
+        await s.waitForExit()
+      }
+      s.systemLine(tr("Сервер переведён на Minecraft {0}: обновлено {1}, выключено {2}", to, updated, disabled))
+      host.notify(tr("{0}: переход на Minecraft {1} прошёл успешно", s.config.name, to), true)
+      this.opts.emit('progress', { taskId, phase: tr("Готово"), progress: 1, done: true, step: steps.length, steps })
+      this.opts.emit('mods:changed', { serverId: id })
+      return { ok: true, to, updated, disabled }
+    } catch (err) {
+      const reason = (err as Error).message
+      // put everything back: program files, mods, config, and the world (the new version may have touched it)
+      if (snap) {
+        host.progress(tr("Не взлетело — возвращаю как было…"), 3)
+        if (s.isRunning()) {
+          await this.stopServer(id).catch(() => undefined)
+          await s.waitForExit()
+        }
+        await restoreProgram(s.dir, snap, s.config.type, [before.jarFile, ...(newJar && newJar !== before.jarFile ? [newJar] : [])]).catch((e) => this.opts.logger?.error('Migration restore failed', e))
+        await this.updateServer(id, before)
+        if (backupId) await this.backups.restore(id, backupId, false).catch((e) => this.opts.logger?.error('Migration world restore failed', e))
+        s.systemLine(tr("Переход на {0} не удался, всё возвращено как было. Причина: {1}", to, reason))
+        host.notify(tr("{0}: переход на Minecraft {1} не удался, всё возвращено. {2}", s.config.name, to, reason), false)
+        this.updateLocked.delete(id)
+        if (wasRunning) await this.startServer(id, { skipModCheck: true }).catch(() => undefined)
+        this.opts.emit('progress', { taskId, phase: tr("Возвращено как было"), done: true, error: reason, step: 3, steps })
+        this.opts.emit('mods:changed', { serverId: id })
+        return { ok: false, to, reason, updated: 0, disabled: 0 }
+      }
+      this.updateLocked.delete(id)
+      this.opts.emit('progress', { taskId, phase: tr("Ошибка"), done: true, error: reason, step: 0, steps })
+      throw err
+    } finally {
+      this.updateLocked.delete(id)
+      if (snap) await rm(snap, { recursive: true, force: true }).catch(() => undefined)
+    }
   }
 
   private updateHost(id: string, taskId: string, steps: string[]): UpdateHost {

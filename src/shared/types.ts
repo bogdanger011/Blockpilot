@@ -290,6 +290,38 @@ export interface LocalWorld {
   iconDataUrl?: string
 }
 
+/** One mod or plugin on the way to another Minecraft version. */
+export interface MigrationItem {
+  file: string
+  name?: string
+  /** update: a file for the new version; ok: the current file fits; missing: none for it; unknown: not on Modrinth */
+  status: 'update' | 'ok' | 'missing' | 'unknown'
+  newFile?: string
+  newVersion?: string
+  url?: string
+  sha1?: string
+}
+
+export interface MigrationPlan {
+  from: string
+  to: string
+  type: ServerType
+  folder: 'mods' | 'plugins'
+  items: MigrationItem[]
+  /** Nothing can happen while any of these stands. */
+  blockers: string[]
+  warnings: string[]
+}
+
+export interface MigrationResult {
+  ok: boolean
+  to: string
+  /** Why the test start failed (everything was put back). */
+  reason?: string
+  updated: number
+  disabled: number
+}
+
 /** A world .zip picked for a move (servers.pickWorldZip). */
 export interface WorldZipInfo {
   path: string

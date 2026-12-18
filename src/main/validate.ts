@@ -583,7 +583,9 @@ export const SCHEMAS: Schemas = {
     apply: [ID, arr(UPDATE_KEY, 500), TASK],
     rollback: [ID, str({ min: 1, max: 100, pattern: /^[\w-]+$/ }), TASK],
     setPinned: [ID, UPDATE_KEY, bool],
-    clearRecovery: [ID]
+    clearRecovery: [ID],
+    migrationPlan: [ID, VERSION],
+    migrate: [ID, VERSION, bool, TASK]
   },
   world: {
     localWorlds: [],

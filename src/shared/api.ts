@@ -1,6 +1,8 @@
 // The typed contract between renderer and main process.
 // Every method of `InvokeApi` becomes an IPC channel named `<namespace>.<method>`.
 import type {
+  MigrationPlan,
+  MigrationResult,
   WorldZipInfo,
   PlayerPackInfo,
   ModpackPage,
@@ -405,6 +407,10 @@ export interface InvokeApi {
     setPinned(id: string, key: string, pinned: boolean): Promise<string[]>
     /** The owner checked the files after a failed automatic recovery: allow starting again. */
     clearRecovery(id: string): Promise<void>
+    /** What moving to another Minecraft version would do to each mod and plugin (nothing changes). */
+    migrationPlan(id: string, to: string): Promise<MigrationPlan>
+    /** One-click version change with a test start; a failed start puts everything back (world too). */
+    migrate(id: string, to: string, disableMissing: boolean, taskId: string): Promise<MigrationResult>
   }
   world: {
     /** Singleplayer worlds found in the launchers on this computer (official, Prism, Modrinth App, CurseForge). */
@@ -536,7 +542,7 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
   backups: ['list', 'status', 'createManual', 'runAutoNow', 'restore', 'remove', 'reveal', 'updateSettings', 'areaPreview', 'areaRollback', 'areaUndoList', 'areaUndo'],
   watchdog: ['status', 'check', 'reset'],
   access: ['me', 'users', 'updateUser', 'removeUser', 'invite', 'invites', 'revokeInvite', 'sessions', 'endSession', 'endUserSessions', 'audit', 'changePassword', 'twoFactorStatus', 'twoFactorBegin', 'twoFactorEnable', 'twoFactorDisable', 'twoFactorReset'],
-  updates: ['status', 'check', 'apply', 'rollback', 'setPinned', 'clearRecovery'],
+  updates: ['status', 'check', 'apply', 'rollback', 'setPinned', 'clearRecovery', 'migrationPlan', 'migrate'],
   world: ['localWorlds', 'importLocal', 'importPick', 'exportZip', 'exportToGame'],
   vps: ['status', 'install', 'password', 'resetPassword', 'openPanel', 'check', 'forget'],
   drive: ['status', 'connect', 'disconnect', 'updateSettings', 'serverStatus', 'list', 'upload', 'download', 'remove'],

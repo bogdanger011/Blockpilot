@@ -1440,7 +1440,36 @@ export function createMockApi(): CraftApi {
           st.pins = pinned ? [...new Set([...st.pins, key])] : st.pins.filter((k) => k !== key)
           return st.pins
         },
-        clearRecovery: async () => undefined
+        clearRecovery: async () => undefined,
+        migrationPlan: async (id: string, to: string) => {
+          await wait(500)
+          const s = get(id)
+          return {
+            from: s.config.version,
+            to,
+            type: s.config.type,
+            folder: (['paper', 'purpur'].includes(s.config.type) ? 'plugins' : 'mods') as 'plugins' | 'mods',
+            blockers: [],
+            warnings: [L(`У 1 мод(ов) нет версии для ${to}: их можно выключить на время, иначе сервер скорее всего не запустится.`, `1 mod(s) have no version for ${to}.`)],
+            items: [
+              { file: 'old-addon.jar', name: 'Old Addon', status: 'missing' as const },
+              { file: 'custom.jar', status: 'unknown' as const },
+              { file: 'sodium.jar', name: 'Sodium', status: 'update' as const, newVersion: '0.6.13' },
+              { file: 'lithium.jar', name: 'Lithium', status: 'update' as const, newVersion: '0.15.3' },
+              { file: 'fabric-api.jar', name: 'Fabric API', status: 'update' as const, newVersion: '0.119.2' },
+              { file: 'spark.jar', name: 'spark', status: 'ok' as const }
+            ]
+          }
+        },
+        migrate: async (_id: string, to: string, disableMissing: boolean, taskId: string) => {
+          const steps = [L('Бэкап', 'Backup'), L('Новое ядро', 'New core'), L('Моды и плагины', 'Mods and plugins'), L('Тестовый запуск', 'Test start')]
+          for (let i = 0; i < 4; i++) {
+            emit('progress', { taskId, phase: steps[i], progress: 0.5, step: i, steps })
+            await wait(700)
+          }
+          emit('progress', { taskId, phase: L('Готово', 'Done'), progress: 1, done: true, step: 4, steps })
+          return { ok: true, to, updated: 3, disabled: disableMissing ? 1 : 0 }
+        }
       }
     })(),
     world: {
