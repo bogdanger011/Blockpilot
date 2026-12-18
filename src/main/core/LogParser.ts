@@ -23,6 +23,8 @@ export type LogEvent =
   | { kind: 'java-mismatch'; required: number }
   /** Someone was turned away at login: no licence (TLauncher…), not on the whitelist, or another game version. */
   | { kind: 'login-failed'; name?: string; reason: FailedLoginReason; need?: string }
+  /** A Paper/Spigot plugin failed to enable (the server keeps running without it). */
+  | { kind: 'plugin-failed'; name: string; version: string }
   /** A vanilla death message ("Steve was slain by Zombie"). Only a hint: hardcore checks the player's real state. */
   | { kind: 'death'; name: string; message: string }
 
@@ -111,6 +113,7 @@ function loginFailed(m: RegExpExecArray): LogEvent {
 const PATTERNS: [RegExp, (m: RegExpExecArray) => LogEvent | null][] = [
   // before "lost connection", which would otherwise read it as an ordinary leave
   [LOGIN_FAILED_RE, loginFailed],
+  [/^Error occurred while enabling (\S+) v(\S+)/, (m) => ({ kind: 'plugin-failed', name: m[1], version: m[2] })],
   [/^UUID of player (\S+) is ([0-9a-fA-F-]{32,36})/, (m) => ({ kind: 'uuid', name: m[1], uuid: m[2].toLowerCase() })],
   [
     /^(\S+?)\[(.+?)\] logged in with entity id -?\d+ at \((?:\[([^\]]+)\])?\s*(-?[\d.E-]+), (-?[\d.E-]+), (-?[\d.E-]+)\)/,

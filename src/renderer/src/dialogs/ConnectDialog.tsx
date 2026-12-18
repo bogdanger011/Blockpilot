@@ -118,7 +118,9 @@ function BedrockCard({ id, hosts, running }: { id: string; hosts: { label: strin
             {!st.supported
               ? st.reason
               : ready
-                ? running && st.configured
+                ? st.failed
+                  ? t("Geyser установлен, но не запустился — Bedrock-игроки не смогут зайти.")
+                  : running && st.configured
                   ? t("Geyser и Floodgate работают: Bedrock-игроки заходят без Java-аккаунта.")
                   : t("Geyser и Floodgate установлены — запустите (или перезапустите) сервер, чтобы они включились.")
                 : t("Geyser + Floodgate: друзья с Minecraft на телефоне, планшете и Windows 10/11 смогут играть вместе с вами, без Java-аккаунта.")}
@@ -149,6 +151,13 @@ function BedrockCard({ id, hosts, running }: { id: string; hosts: { label: strin
               <AddressCard key={h.label} icon={<Smartphone className="size-3.5" />} label={h.label} value={`${h.host}`} note={t("Порт: {0} (TCP и UDP)", st.port)} />
             ))}
           </div>
+          {st.failed && (
+            <div className="rounded-lg border border-danger/40 bg-danger/10 p-2 text-[11.5px] text-ink-2">
+              {st.failed.version
+                ? t("Geyser пока не поддерживает эту версию Minecraft — при запуске сервера он выключился с ошибкой. Это ждёт обновления от разработчиков Geyser: BlockPilot предложит его во вкладке «Обновления», как только оно выйдет. Если Bedrock нужен сейчас — сделайте сервер на версию постарше (например, 26.3).")
+                : t("Geyser выключился с ошибкой при запуске сервера — подробности в консоли. Попробуйте обновить Geyser во вкладке «Обновления» и перезапустить сервер.")}
+            </div>
+          )}
           {st.outdated && (
             <div className="rounded-lg border border-warn/35 bg-warn/8 p-2 text-[11.5px] text-ink-2">
               {t("Для этой версии Minecraft есть только старый Geyser ({0}, актуальный — {1}). Телефоны с обновлённым Minecraft могут не зайти. Надёжнее всего Bedrock работает на сервере последней версии или на Paper.", st.outdated.installed, st.outdated.latest)}

@@ -288,6 +288,10 @@ export class ManagedServer extends EventEmitter {
         this.setState({ failedLogin: { name: ev.name ?? (sameMoment ? prev.name : undefined), reason: ev.reason, need: ev.need ?? (sameMoment ? prev.need : undefined), at: Date.now() } })
       }
         break
+      case 'plugin-failed':
+        if (/^geyser/i.test(ev.name))
+          this.systemLine(t("Geyser не запустился — игроки с Bedrock (телефон, Windows 10/11) не смогут зайти. Причина: «Друзьям» → «Подробно» → «Друзья с телефона и Bedrock»."))
+        break
       case 'join':
         if (this.state.failedLogin?.name?.toLowerCase() === ev.name.toLowerCase()) this.setState({ failedLogin: undefined })
         break

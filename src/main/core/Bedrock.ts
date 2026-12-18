@@ -78,12 +78,34 @@ export async function bedrockStatus(ref: ModServerRef): Promise<BedrockStatus> {
   }
   return {
     outdated,
+    failed: geyser ? await geyserFailed(ref.dir) : undefined,
     supported: support.ok,
     reason: support.ok ? undefined : support.reason,
     geyser,
     floodgate,
     port: geyser ? ((await geyserPort(ref.dir)) ?? 19132) : 19132,
     configured: geyserConfigs(ref.dir).some((p) => existsSync(p))
+  }
+}
+
+/**
+ * Did Geyser fail to start in the last run? Paper/Spigot keep the server up and only log the plugin's
+ * failure, so Bedrock players just cannot connect while everything looks fine.
+ */
+export function parseGeyserFailure(log: string): { version: boolean } | undefined {
+  const at = log.search(/Error occurred while enabling Geyser-\w+|Geyser[^\n]{0,80}(?:failed to start|could not be loaded|Encountered an unexpected exception)/i)
+  if (at < 0) return undefined
+  // a missing Minecraft class or method = Geyser is older than this Minecraft version
+  const version = /(?:ClassNotFoundException|NoClassDefFoundError|NoSuchMethodError|NoSuchFieldError)[^\n]*net\.minecraft/.test(log.slice(at, at + 20_000))
+  return { version }
+}
+
+async function geyserFailed(serverDir: string): Promise<{ version: boolean } | undefined> {
+  try {
+    const log = await readFile(join(serverDir, 'logs', 'latest.log'), 'utf8')
+    return parseGeyserFailure(log.slice(-2_000_000))
+  } catch {
+    return undefined
   }
 }
 
