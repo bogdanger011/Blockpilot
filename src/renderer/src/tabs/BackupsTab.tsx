@@ -1,6 +1,6 @@
 // Hybrid backups UI: independent Auto (interval + FIFO rotation) and Manual (unlimited) backups.
 import { useEffect, useMemo, useState } from 'react'
-import { Archive, ArchiveRestore, Clock, FolderOpen, Hand, Info, Map as MapIcon, Pause, Play, Plus, RefreshCw, Timer, Trash2, ArrowLeftRight } from 'lucide-react'
+import { Archive, ArchiveRestore, HardDriveUpload, Clock, FolderOpen, Hand, Info, Map as MapIcon, Pause, Play, Plus, RefreshCw, Timer, Trash2, ArrowLeftRight } from 'lucide-react'
 import { AreaRollbackDialog } from '../dialogs/AreaRollbackDialog'
 import type { BackupInfo } from '@shared/types'
 import { api } from '../api'
@@ -9,6 +9,7 @@ import { useNow } from '../lib/hooks'
 import { formatBytes, formatDateTime, timeAgo } from '../lib/format'
 import { Badge, Button, Card, EmptyState, IconButton, Input, ProgressBar, Segmented, Select, Toggle } from '../components/ui'
 import { t } from '@shared/i18n'
+import { DriveCopies, useDriveConnected } from './DriveCopies'
 
 function countdown(ms: number): string {
   if (ms <= 0) return t("сейчас")
@@ -32,6 +33,7 @@ export function BackupsTab({ serverId }: { serverId: string }) {
   const [creating, setCreating] = useState(false)
   const [areaOf, setAreaOf] = useState<BackupInfo | null>(null)
   const settings = server?.config.backup
+  const drive = useDriveConnected()
   const running = server ? server.state.status !== 'offline' && server.state.status !== 'crashed' : false
 
   const load = async () => {
@@ -69,7 +71,7 @@ export function BackupsTab({ serverId }: { serverId: string }) {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4">
+    <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto">
       <div className="flex items-center gap-3 rounded-xl border border-line-soft bg-card px-4 py-2.5">
         <ArrowLeftRight className="size-4 text-brand" />
         <div className="flex-1 text-[12.5px]">
@@ -227,7 +229,7 @@ export function BackupsTab({ serverId }: { serverId: string }) {
       )}
 
       <Card
-        className="min-h-0 flex-1"
+        className="min-h-[260px] flex-1"
         icon={<Archive className="size-4" />}
         title={t("Архивы")}
         subtitle={status?.lastAutoAt ? t("Последний автобэкап: {0}", timeAgo(status.lastAutoAt, now)) : t("Автобэкапов ещё не было")}
@@ -294,6 +296,11 @@ export function BackupsTab({ serverId }: { serverId: string }) {
                         <IconButton title={t("Откатить только участок мира")} className="size-7" onClick={() => setAreaOf(b)}>
                           <MapIcon className="size-3.5" />
                         </IconButton>
+                        {drive && (
+                          <IconButton title={t("На Google Drive")} className="size-7" onClick={() => void run(() => api.drive.upload(serverId, b.id), t("Бэкап скопирован в Google Drive"))}>
+                            <HardDriveUpload className="size-3.5" />
+                          </IconButton>
+                        )}
                         <IconButton title={t("Открыть в проводнике")} className="size-7" onClick={() => void run(() => api.backups.reveal(serverId, b.id))}>
                           <FolderOpen className="size-3.5" />
                         </IconButton>
@@ -319,6 +326,7 @@ export function BackupsTab({ serverId }: { serverId: string }) {
           </div>
         )}
       </Card>
+      <DriveCopies serverId={serverId} now={now} version={version} />
       {areaOf && <AreaRollbackDialog serverId={serverId} backup={areaOf} onClose={() => setAreaOf(null)} />}
     </div>
   )

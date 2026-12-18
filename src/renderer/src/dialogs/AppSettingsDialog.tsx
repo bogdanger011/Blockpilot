@@ -10,6 +10,7 @@ import { getLanguage, t } from '@shared/i18n'
 import { TelegramSection } from './TelegramSection'
 import { AppearanceSection } from './AppearanceSection'
 import { CurseForgeSection } from './CurseForgeSection'
+import { DriveSection } from './DriveSection'
 import { AuditDialog } from './AuditDialog'
 import { restartTour } from '../components/Onboarding'
 import { checkForUpdates, downloadUpdateManually, installUpdate } from '../updates'
@@ -177,6 +178,7 @@ export function AppSettingsDialog() {
             </Button>
           </div>
         </Field>
+        <DriveSection />
         <div className="grid grid-cols-2 gap-3">
           <Field label={t("Таймаут STOP (сек)")} hint={t("Потом процесс завершается принудительно")}>
             <Input value={s.stopTimeoutSec} onChange={(e) => setS({ ...s, stopTimeoutSec: Number(e.target.value) || 90 })} />
