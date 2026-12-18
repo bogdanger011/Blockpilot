@@ -222,6 +222,24 @@ export function AppSettingsDialog() {
             </span>
             <Toggle checked={s.confirmOnQuit} onChange={(v) => setS({ ...s, confirmOnQuit: v })} />
           </label>
+          {!me?.multiUser && (
+            <>
+              <label className="flex items-center justify-between gap-3">
+                <span>
+                  {t("Сворачивать в трей при закрытии")}
+                  <span className="block text-[11px] text-ink-3">{t("Крестик прячет окно, серверы продолжают работать. Выйти — правой кнопкой по значку в трее")}</span>
+                </span>
+                <Toggle checked={s.trayOnClose !== false} onChange={(v) => setS({ ...s, trayOnClose: v })} />
+              </label>
+              <label className="flex items-center justify-between gap-3">
+                <span>
+                  {t("Запускать вместе с Windows")}
+                  <span className="block text-[11px] text-ink-3">{t("BlockPilot стартует свёрнутым в трей и запускает серверы с галочкой «Запускать вместе с BlockPilot»")}</span>
+                </span>
+                <Toggle checked={!!s.launchAtLogin} onChange={(v) => setS({ ...s, launchAtLogin: v })} />
+              </label>
+            </>
+          )}
         </div>
 
         {me?.multiUser && (

@@ -71,6 +71,8 @@ export interface ServerConfig {
   updatePins?: string[]
   /** The modpack the server was built from (its file is kept for the players). */
   pack?: ServerPack
+  /** Started automatically when BlockPilot starts (with «launch at login»: a 24/7 server on this PC). */
+  startOnLaunch?: boolean
   /** «Pack for players» was installed into this computer's Minecraft. */
   playerInstall?: { profileName: string; at: number }
   /** SHA-1 of mod/plugin files the owner trusts despite a security finding. */
@@ -1183,6 +1185,10 @@ export interface AppSettings {
   stopTimeoutSec: number
   /** Ask before quitting when servers are running. */
   confirmOnQuit: boolean
+  /** Closing the window keeps BlockPilot in the tray (servers go on running). Absent = on. */
+  trayOnClose?: boolean
+  /** Start BlockPilot with Windows/macOS, hidden in the tray. */
+  launchAtLogin?: boolean
   /** Minutes without movement to mark a player AFK. */
   afkMinutes: number
   /** Copy every backup to this folder too (e.g. a Яндекс Диск / Google Drive / OneDrive folder). Empty = off. */

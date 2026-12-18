@@ -42,6 +42,8 @@ export interface AppServices {
   botUsername: string
   /** Folder with the 24/7 package (blockpilot-server.cjs, renderer/, install-linux.sh…) for the VPS wizard. */
   server247Dir?: string
+  /** Desktop app: tray and launch-at-login follow the settings. */
+  applyDesktopSettings?: (s: import('@shared/types').AppSettings) => void
 }
 
 const webOnly = (): never => {
@@ -112,6 +114,7 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
         if (!['auto', 'ru', 'en'].includes(next.language)) next.language = 'auto'
         next.backupMirror = typeof next.backupMirror === 'string' && next.backupMirror.trim() ? next.backupMirror.trim() : undefined
         await core.settings.set(next)
+        services.applyDesktopSettings?.(next)
         core.geo.enabled = next.geoIpEnabled
         applyLanguage(next.language)
         void core.guard.tick() // new thresholds apply at once

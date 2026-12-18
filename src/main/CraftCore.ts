@@ -1091,6 +1091,23 @@ export class CraftCore {
     return this.opts.serversDir ?? join(this.opts.dataDir, 'servers')
   }
 
+  /** Starts the servers marked «start with BlockPilot», one after another (big modpacks start slowly). */
+  async autoStartServers(): Promise<number> {
+    let n = 0
+    for (const s of this.processes.all()) {
+      if (!s.config.startOnLaunch || s.isRunning()) continue
+      try {
+        await this.startServer(s.config.id)
+        n++
+        await new Promise((r) => setTimeout(r, 3000))
+      } catch (e) {
+        this.opts.logger?.error(`Auto start of ${s.config.name} failed`, e)
+        s.systemLine(tr("Не удалось запустить сервер вместе с BlockPilot: {0}", (e as Error).message))
+      }
+    }
+    return n
+  }
+
   // ------------------------------------------------------------ Pack for players (PlayerPack.ts)
 
   private async keepPack(id: string, from: string, pack: Omit<ServerPack, 'file'>): Promise<void> {
