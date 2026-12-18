@@ -222,7 +222,7 @@ export function parseDeviceDescription(xml: string, location: string): Omit<Upnp
  * `prefer` = the default gateway: other devices on the LAN also answer (mesh nodes, TV boxes, a second
  * router), and a port opened on them is useless, so the gateway wins whenever it answers in time.
  */
-export function discoverGateway(opts: { timeoutMs?: number; target?: { host: string; port: number }; prefer?: string } = {}): Promise<UpnpGateway | null> {
+export function discoverGateway(opts: { timeoutMs?: number; target?: { host: string; port: number }; prefer?: string; iface?: string } = {}): Promise<UpnpGateway | null> {
   const timeoutMs = opts.timeoutMs ?? 3000
   const target = opts.target ?? { host: '239.255.255.250', port: 1900 }
   return new Promise((resolve) => {
@@ -260,9 +260,19 @@ export function discoverGateway(opts: { timeoutMs?: number; target?: { host: str
       }
     })
     sock.bind(0, () => {
+      // with a VPN adapter (Radmin VPN, Hamachi, ZeroTier…) Windows sends multicast into the VPN, and the
+      // router never hears it: send it out of the adapter that faces the router, and ask the router directly too
+      if (opts.iface) {
+        try {
+          sock.setMulticastInterface(opts.iface)
+        } catch {
+          /* adapter gone: the default one */
+        }
+      }
       for (const st of SEARCH_TARGETS) {
         const m = `M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\nMX: 2\r\nST: ${st}\r\n\r\n`
         sock.send(m, target.port, target.host)
+        if (opts.prefer && !opts.target) sock.send(m, 1900, opts.prefer)
       }
     })
   })

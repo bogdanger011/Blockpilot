@@ -1016,7 +1016,9 @@ export class CraftCore {
       autoRestart: false,
       backup: { ...DEFAULT_BACKUP_SETTINGS },
       createdAt: Date.now(),
-      icon: input.icon ?? 'grass'
+      icon: input.icon ?? 'grass',
+      // the router's UPnP already works for another server: a new one opens its port on start too
+      openPortOnStart: this.processes.all().some((x) => x.config.openPortOnStart) || undefined
     })
     if (input.acceptEula) await writeEula(cfg.directory)
     await this.persistConfig(cfg)

@@ -434,6 +434,8 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       diagnose: (id) => core.network.diagnose(core.server(id), true),
       openPort: async (id) => {
         await core.network.openPort(core.server(id))
+        // it worked: keep it open on every start from now on, instead of asking again next time
+        if (!core.server(id).config.openPortOnStart) await core.updateServer(id, { openPortOnStart: true })
         return core.network.diagnose(core.server(id))
       },
       closePort: async (id) => {
