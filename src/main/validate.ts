@@ -356,14 +356,14 @@ export const SCHEMAS: Schemas = {
         jvmArgs: opt(ARGS_LINE),
         startAfter: opt(bool),
         offlineMode: opt(bool),
-        modpack: opt(obj({ path: opt(PATH), projectId: opt(PROJECT), versionId: opt(str({ min: 1, max: 64, pattern: /^[\w-]+$/ })) }))
+        modpack: opt(obj({ path: opt(PATH), projectId: opt(PROJECT), versionId: opt(str({ min: 1, max: 64, pattern: /^[\w-]+$/ })), source: opt(oneOf('modrinth', 'curseforge')) }))
       }),
       TASK
     ],
     inspectModpack: [PATH],
     exportClientPack: [ID, opt(str({ max: 300 }))],
-    searchModpacks: [SHORT],
-    modpackVersions: [PROJECT],
+    searchModpacks: [SHORT, opt(oneOf('modrinth', 'curseforge'))],
+    modpackVersions: [PROJECT, opt(oneOf('modrinth', 'curseforge'))],
     clonePlan: [ID, CLONE_INPUT],
     clone: [ID, CLONE_INPUT, TASK],
     cancelClone: [TASK]

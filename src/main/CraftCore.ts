@@ -85,6 +85,7 @@ import { FileManager } from './core/FileManager'
 import { GeoIpService } from './core/GeoIp'
 import { readPropertiesFile, writePropertiesFile } from './core/ConfigParser'
 import { readNbtTree, writeNbtTree } from './core/NbtTree'
+import { downloadCurseForgeModpack, inspectCfPack, installCurseForgePack, type CfPackDownload, type ManualMod } from './core/CurseForgeModpack'
 import { WIPE_COUNTDOWN_MS, everyoneDead, isDead, moveToGraveyard, newRun, offlineDead, participants, pruneGraveyard, runSummary } from './core/HardcoreRun'
 import { installServerSoftware, writeEula } from './core/ServerCatalog'
 import { downloadModpack, inspectMrpack, installMrpack } from './core/Modpack'
@@ -639,6 +640,11 @@ export class CraftCore {
     void this.summaries().then((l) => this.opts.emit('servers:changed', l))
   }
 
+  /** CurseForge API key: the user's own, else the one the official build carries. */
+  curseforgeKey(): string | undefined {
+    return this.secrets.get('curseforge') || import.meta.env.MAIN_VITE_CURSEFORGE_KEY || undefined
+  }
+
   /** Throws when the licence does not allow adding one more server (limit) or using the app (ban). */
   checkLicense(adding: boolean): void {
     const lic = this.opts.license?.()
@@ -1076,7 +1082,18 @@ export class CraftCore {
       let packPath: string | undefined
       let packFiles = 0
       let loaderVersion: string | undefined
-      if (pack) {
+      // a CurseForge pack: picked in its catalog, or a .zip with manifest.json opened from disk
+      const cfPack = pack && (pack.source === 'curseforge' || (!!pack.path && /\.zip$/i.test(pack.path))) ? pack : undefined
+      let cfDownload: CfPackDownload | undefined
+      if (cfPack) {
+        const key = this.curseforgeKey()
+        if (!key && !cfPack.path) throw new Error(tr("Сборки CurseForge недоступны: нет ключа CurseForge. Добавьте свой ключ в «Моды и плагины» → CurseForge"))
+        cfDownload = cfPack.path ? { path: cfPack.path } : await downloadCurseForgeModpack(key!, cfPack.projectId!, progress, cfPack.versionId)
+        const info = await inspectCfPack(cfDownload.path)
+        input = { ...input, type: info.type, version: info.mcVersion, name: input.name?.trim() || `${info.name} ${info.version}`.trim() }
+        loaderVersion = info.loaderVersion
+        packFiles = info.serverFiles
+      } else if (pack) {
         packPath = pack.path || (await downloadModpack(pack.projectId!, progress, pack.versionId))
         const info = await inspectMrpack(packPath)
         input = { ...input, type: info.type, version: info.mcVersion, name: input.name?.trim() || `${info.name} ${info.version}`.trim() }
@@ -1105,9 +1122,17 @@ export class CraftCore {
       // 2. Server software
       step = 1
       const res = await installServerSoftware(input.type, input.version, dir, java, progress, { loaderVersion })
+      let manualMods: ManualMod[] = []
       if (packPath) {
         step++
         await installMrpack(packPath, dir, progress)
+      } else if (cfDownload) {
+        step++
+        const key = this.curseforgeKey()
+        if (!key) throw new Error(tr("Сборки CurseForge недоступны: нет ключа CurseForge. Добавьте свой ключ в «Моды и плагины» → CurseForge"))
+        manualMods = (await installCurseForgePack(key, cfPack?.projectId ?? '', cfDownload, dir, progress)).manual
+        if (manualMods.length)
+          await writeFile(join(dir, 'mods-to-download.txt'), tr("Эти моды автор разрешил скачивать только с сайта CurseForge. Скачайте их и положите в папку mods:") + '\n\n' + manualMods.map((m) => `${m.name}\n  ${m.url}`).join('\n'), 'utf8')
       }
 
       // 3. Settings
@@ -1137,9 +1162,14 @@ export class CraftCore {
         acceptEula: input.acceptEula
       })
 
-      // 4. First start (world generation happens in the console)
+      if (manualMods.length)
+        this.server(summary.config.id).systemLine(
+          tr("Сборка установлена, но {0} мод(ов) автор разрешил скачивать только с сайта CurseForge. Список со ссылками — в файле mods-to-download.txt в папке сервера. Положите их в mods и запустите сервер.", manualMods.length)
+        )
+
+      // 4. First start (world generation happens in the console); not while mods are still missing
       step++
-      if (input.startAfter) {
+      if (input.startAfter && !manualMods.length) {
         progress(tr(tr("Запуск сервера…")))
         await this.startServer(summary.config.id, { skipModCheck: true })
       }

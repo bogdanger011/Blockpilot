@@ -1080,7 +1080,7 @@ export function createMockApi(): CraftApi {
         mods[id].push(mod(projectId === 'fALzjamp' ? 'Chunky' : 'Mod', '1.0.0', true, 'fabric', L('Установлено из Modrinth', 'Installed from Modrinth'), 400_000))
         return ['chunky-1.4.16.jar']
       },
-      curseforgeStatus: async () => ({ configured: mockCf }),
+      curseforgeStatus: async () => ({ configured: mockCf, builtin: true }),
       setCurseforgeKey: async (k) => {
         mockCf = !!k
         return { configured: mockCf }

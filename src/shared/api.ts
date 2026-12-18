@@ -29,7 +29,7 @@ import type {
   ClientPackResult,
   ModpackHit,
   ModpackInfo,
-  ModpackVersion,
+  ModpackSource, ModpackVersion,
   UpdateCenterStatus,
   WatchdogStatus,
   UpdateCheck,
@@ -132,10 +132,10 @@ export interface InvokeApi {
     inspectModpack(path: string): Promise<ModpackInfo>
     /** «Сборка для друга»: asks where to save and writes a client .mrpack from the server's mods (null = cancelled). */
     exportClientPack(id: string, address?: string): Promise<ClientPackResult | null>
-    /** Modrinth modpack catalog (Fabric/Forge/NeoForge). */
-    searchModpacks(query: string): Promise<ModpackHit[]>
+    /** Modpack catalog (Fabric/Forge/NeoForge) of Modrinth (default) or CurseForge. */
+    searchModpacks(query: string, source?: ModpackSource): Promise<ModpackHit[]>
     /** Versions of a catalog modpack that can run as a server, newest first. */
-    modpackVersions(projectId: string): Promise<ModpackVersion[]>
+    modpackVersions(projectId: string, source?: ModpackSource): Promise<ModpackVersion[]>
     /** «Создать копию»: what the copy would take and whether it can be made (nothing is written). */
     clonePlan(id: string, input: CloneInput): Promise<ClonePlan>
     /** Makes an independent copy; progress comes as `progress` events with this taskId. */
@@ -252,7 +252,8 @@ export interface InvokeApi {
     catalogInfo(id: string): Promise<{ sources: CatalogSource[]; categories: Record<CatalogSource, string[]> }>
     searchCatalog(id: string, query: CatalogQuery): Promise<CatalogPage>
     /** CurseForge needs the user's own API key (console.curseforge.com). */
-    curseforgeStatus(): Promise<{ configured: boolean }>
+    /** configured: the user's own key; builtin: the official build carries a key (CurseForge works without one). */
+    curseforgeStatus(): Promise<{ configured: boolean; builtin?: boolean }>
     /** Checks and saves the key ('' removes it). */
     setCurseforgeKey(key: string): Promise<{ configured: boolean }>
     /** Curated collections that fit this server. */

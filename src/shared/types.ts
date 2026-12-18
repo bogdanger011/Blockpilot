@@ -935,7 +935,7 @@ export interface CreateServerInput {
   offlineMode?: boolean
   /** Build the server from a Modrinth modpack: a local .mrpack file or a Modrinth project id. type/version come from the pack. */
   /** `versionId`: a Modrinth version of the pack; omitted = the newest release. */
-  modpack?: { path?: string; projectId?: string; versionId?: string }
+  modpack?: { path?: string; projectId?: string; versionId?: string; source?: ModpackSource }
 }
 
 export interface ModpackInfo {
@@ -975,7 +975,11 @@ export interface ModpackVersion {
   published: string
 }
 
+export type ModpackSource = 'modrinth' | 'curseforge'
+
 export interface ModpackHit {
+  /** Absent = Modrinth. */
+  source?: ModpackSource
   projectId: string
   slug: string
   title: string

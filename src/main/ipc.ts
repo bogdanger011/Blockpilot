@@ -17,6 +17,7 @@ import { isExecutableFile, safeResolve } from './core/FileManager'
 import { inspectMrpack, modpackVersions, searchModpacks } from './core/Modpack'
 import { buildClientPack } from './core/ClientPack'
 import { curseForgeCategories, validateCurseForgeKey } from './core/CurseForge'
+import { curseForgeModpackVersions, inspectCfPack, searchCurseForgeModpacks } from './core/CurseForgeModpack'
 import { CATEGORIES, catalogSources, featuredCollections, installFromCatalog, installedNames, isInstalled, searchCatalog } from './core/Catalog'
 import type { CatalogHit, CatalogQuery } from '@shared/types'
 import { lanIpFor, vpnAddresses } from './core/NetworkHelper'
@@ -195,9 +196,19 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       },
       catalogVersions: (type, unstable) => catalogVersions(type, unstable),
       create: (input, taskId) => core.createServer(input, taskId).finally(syncCloud),
-      inspectModpack: (path) => inspectMrpack(String(path)),
-      searchModpacks: (query) => searchModpacks(String(query ?? '')),
-      modpackVersions: (projectId) => modpackVersions(String(projectId)),
+      inspectModpack: (path) => (/\.zip$/i.test(String(path)) ? inspectCfPack(String(path)) : inspectMrpack(String(path))),
+      searchModpacks: (query, source) => {
+        if (source !== 'curseforge') return searchModpacks(String(query ?? ''))
+        const key = core.curseforgeKey()
+        if (!key) throw new Error(t("Сборки CurseForge недоступны: нет ключа CurseForge. Добавьте свой ключ в «Моды и плагины» → CurseForge"))
+        return searchCurseForgeModpacks(key, String(query ?? ''))
+      },
+      modpackVersions: (projectId, source) => {
+        if (source !== 'curseforge') return modpackVersions(String(projectId))
+        const key = core.curseforgeKey()
+        if (!key) throw new Error(t("Сборки CurseForge недоступны: нет ключа CurseForge. Добавьте свой ключ в «Моды и плагины» → CurseForge"))
+        return curseForgeModpackVersions(key, String(projectId))
+      },
       clonePlan: (id, input) => core.clonePlan(id, input),
       clone: (id, input, taskId) => core.cloneServer(id, input, taskId).finally(syncCloud),
       cancelClone: (taskId) => core.cancelClone(taskId),
@@ -511,11 +522,11 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       searchModrinth: (id, q) => core.mods.searchModrinth(core.modRef(id), q),
       catalogInfo: async (id) => {
         const type = core.server(id).config.type
-        const key = core.secrets.get('curseforge')
+        const key = core.curseforgeKey()
         const cf = key ? await curseForgeCategories(key, type).then((c) => c.map((x) => x.slug), () => [] as string[]) : []
         return { sources: catalogSources(type, !!key), categories: { ...CATEGORIES, curseforge: cf } }
       },
-      curseforgeStatus: async () => ({ configured: core.secrets.has('curseforge') }),
+      curseforgeStatus: async () => ({ configured: core.secrets.has('curseforge'), builtin: !!import.meta.env.MAIN_VITE_CURSEFORGE_KEY }),
       setCurseforgeKey: async (key) => {
         const k = String(key ?? '').trim()
         if (k) await validateCurseForgeKey(k)
@@ -531,7 +542,7 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
           sort: (['relevance', 'downloads', 'newest', 'updated'] as const).find((s) => s === query?.sort) ?? 'relevance',
           offset: Number(query?.offset) || 0
         }
-        const page = await searchCatalog(ref, q, core.secrets.get('curseforge'))
+        const page = await searchCatalog(ref, q, core.curseforgeKey())
         return { ...page, hits: await markInstalled(id, page.hits) }
       },
       featured: async (id) => {
@@ -542,7 +553,7 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       },
       installCatalog: async (id, source, projectId) => {
         if (!['modrinth', 'curseforge', 'hangar', 'spigot'].includes(source)) throw new Error('bad source')
-        return installFromCatalog(core.mods, core.modRef(id), source, String(projectId), core.secrets.get('curseforge'))
+        return installFromCatalog(core.mods, core.modRef(id), source, String(projectId), core.curseforgeKey())
       },
       doctor: (id) => core.doctor.report(core.modRef(id)),
       fixIssues: async (id, modIds) => {

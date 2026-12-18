@@ -1,11 +1,11 @@
-// «Сборка»: a server from a Modrinth modpack — pick one from the catalog or open a .mrpack file.
+// «Сборка»: a server from a Modrinth or CurseForge modpack — pick one from a catalog or open a .mrpack / .zip file.
 import { useEffect, useState } from 'react'
 import { Download, FileArchive, Package, Search, TriangleAlert } from 'lucide-react'
-import type { ModpackHit, ModpackInfo, ModpackVersion } from '@shared/types'
+import type { ModpackHit, ModpackInfo, ModpackSource, ModpackVersion } from '@shared/types'
 import { api, errorMessage } from '../api'
 import { useApp } from '../store'
 import { compact, formatBytes } from '../lib/format'
-import { Badge, Button, Select, Spinner, Toggle, cx } from '../components/ui'
+import { Badge, Button, Segmented, Select, Spinner, Toggle, cx } from '../components/ui'
 import { CrackedFriendsField, EulaCheckbox, StepRow } from './AddServerDialog'
 import { t } from '@shared/i18n'
 
@@ -17,7 +17,7 @@ const versionLabel = (v: ModpackVersion) =>
   [v.versionNumber, `Minecraft ${v.gameVersions.join(', ')}`, v.loaders.map((l) => LOADER_LABEL[l] ?? l).join('/'), v.type === 'release' ? '' : v.type === 'beta' ? t("бета") : t("альфа")].filter(Boolean).join(' · ')
 
 /** Versions of the picked catalog pack; the newest release is preselected. */
-function useModpackVersions(projectId: string | undefined) {
+function useModpackVersions(projectId: string | undefined, source: ModpackSource) {
   const [versions, setVersions] = useState<ModpackVersion[] | null>(null)
   const [versionId, setVersionId] = useState('')
   const [error, setError] = useState('')
@@ -28,7 +28,7 @@ function useModpackVersions(projectId: string | undefined) {
     if (!projectId) return
     let live = true
     api.servers
-      .modpackVersions(projectId)
+      .modpackVersions(projectId, source)
       .then((list) => {
         if (!live) return
         setVersions(list)
@@ -38,13 +38,14 @@ function useModpackVersions(projectId: string | undefined) {
     return () => {
       live = false
     }
-  }, [projectId])
+  }, [projectId, source])
   return { versions, versionId, setVersionId, error }
 }
 
 export function ModpackForm({ onClose }: { onClose: () => void }) {
   const progressMap = useApp((s) => s.progress)
   const [query, setQuery] = useState('')
+  const [source, setSource] = useState<ModpackSource>('modrinth')
   const [hits, setHits] = useState<ModpackHit[] | null>(null)
   const [searchError, setSearchError] = useState('')
   const [choice, setChoice] = useState<Choice | null>(null)
@@ -55,18 +56,19 @@ export function ModpackForm({ onClose }: { onClose: () => void }) {
   const [state, setState] = useState<'form' | 'installing' | 'error'>('form')
   const [error, setError] = useState('')
   const progress = taskId ? progressMap[taskId] : undefined
-  const packVersions = useModpackVersions(choice?.kind === 'catalog' ? choice.hit.projectId : undefined)
+  const packVersions = useModpackVersions(choice?.kind === 'catalog' ? choice.hit.projectId : undefined, source)
 
   useEffect(() => {
     const h = setTimeout(() => {
       setSearchError('')
+      setHits(null)
       api.servers
-        .searchModpacks(query)
+        .searchModpacks(query, source)
         .then(setHits)
         .catch((e) => setSearchError(errorMessage(e)))
     }, 300)
     return () => clearTimeout(h)
-  }, [query])
+  }, [query, source])
 
   useEffect(() => {
     if (progress?.done && progress.error && state === 'installing') {
@@ -76,7 +78,7 @@ export function ModpackForm({ onClose }: { onClose: () => void }) {
   }, [progress, state])
 
   const pickFile = async () => {
-    const path = await api.app.selectFile(t("Выберите сборку .mrpack"), undefined, ['mrpack', 'zip'])
+    const path = await api.app.selectFile(t("Выберите сборку: .mrpack (Modrinth) или .zip (CurseForge)"), undefined, ['mrpack', 'zip'])
     if (!path) return
     try {
       setChoice({ kind: 'file', path, info: await api.servers.inspectModpack(path) })
@@ -101,7 +103,7 @@ export function ModpackForm({ onClose }: { onClose: () => void }) {
           autoRcon: true,
           startAfter: startAfter && eula,
           offlineMode: cracked || undefined,
-          modpack: choice.kind === 'file' ? { path: choice.path } : { projectId: choice.hit.projectId, versionId: packVersions.versionId || undefined }
+          modpack: choice.kind === 'file' ? { path: choice.path } : { projectId: choice.hit.projectId, versionId: packVersions.versionId || undefined, source: choice.hit.source ?? 'modrinth' }
         },
         id
       )
@@ -153,18 +155,29 @@ export function ModpackForm({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="space-y-3">
+      <Segmented<ModpackSource>
+        value={source}
+        onChange={(s) => {
+          setSource(s)
+          setChoice(null)
+        }}
+        options={[
+          { value: 'modrinth', label: 'Modrinth' },
+          { value: 'curseforge', label: 'CurseForge' }
+        ]}
+      />
       <div className="flex gap-2">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-3" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={t("Поиск сборок на Modrinth: Cobblemon, Better MC, Fabulously Optimized…")}
+            placeholder={source === 'curseforge' ? t("Поиск сборок на CurseForge: All the Mods, RLCraft, Better MC…") : t("Поиск сборок на Modrinth: Cobblemon, Better MC, Fabulously Optimized…")}
             className="h-9 w-full rounded-lg border border-line bg-input pr-2 pl-8 text-[12.5px] focus:border-brand/60 focus:outline-none"
           />
         </div>
         <Button icon={<FileArchive className="size-4" />} onClick={() => void pickFile()}>
-          {t("Файл .mrpack")}
+          {t("Файл сборки")}
         </Button>
       </div>
 

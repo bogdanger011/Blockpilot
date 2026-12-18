@@ -8,11 +8,16 @@ import { t } from '@shared/i18n'
 
 export function CurseForgeSection() {
   const [configured, setConfigured] = useState<boolean | null>(null)
+  const [builtin, setBuiltin] = useState(false)
+  const [own, setOwn] = useState(false)
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
   const toast = useApp((s) => s.toast)
   useEffect(() => {
-    void api.mods.curseforgeStatus().then((s) => setConfigured(s.configured))
+    void api.mods.curseforgeStatus().then((s) => {
+      setConfigured(s.configured)
+      setBuiltin(!!s.builtin)
+    })
   }, [])
   if (configured === null) return null
   return (
@@ -35,6 +40,13 @@ export function CurseForgeSection() {
             }}
           >
             {t("Удалить ключ")}
+          </Button>
+        </div>
+      ) : builtin && !own ? (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-ink-2">{t("CurseForge работает: ключ уже встроен в программу. Моды и сборки CurseForge доступны в каталогах.")}</span>
+          <Button size="sm" variant="ghost" onClick={() => setOwn(true)}>
+            {t("Свой ключ")}
           </Button>
         </div>
       ) : (
