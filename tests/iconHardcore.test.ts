@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { pngSize, setLevelHardcore } from '../src/main/CraftCore'
+import { pngSize, setLevelHardcore, worldHardcoreFiles } from '../src/main/CraftCore'
 import { readNbtTree, writeNbtTree, type CompoundTag, type Tag } from '../src/main/core/NbtTree'
 
 const tmp = mkdtempSync(join(tmpdir(), 'bp-hc-'))
@@ -51,5 +51,26 @@ describe('hardcore in level.dat', () => {
     expect(ds.get('locked')).toEqual({ type: 1, value: 0 })
     expect(data.has('hardcore')).toBe(false)
     expect(data.has('Difficulty')).toBe(false)
+  })
+
+  it("Paper/Purpur 26.x: also every dimension's level_overrides.dat, which wins over level.dat", async () => {
+    const server = join(tmp, 'paper')
+    const settings = () => compound([['difficulty', { type: 8, value: 'easy' }], ['hardcore', { type: 1, value: 0 }]])
+    mkdirSync(join(server, 'world'), { recursive: true })
+    writeFileSync(join(server, 'world', 'level.dat'), writeNbtTree(compound([['Data', compound([['difficulty_settings', settings()]])]])))
+    for (const dim of ['overworld', 'the_nether', 'the_end']) {
+      const dir = join(server, 'world', 'dimensions', 'minecraft', dim, 'data', 'paper')
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'level_overrides.dat'), writeNbtTree(compound([['DataVersion', { type: 3, value: 5136 }], ['data', compound([['difficulty_settings', settings()]])]])))
+    }
+    const files = await worldHardcoreFiles(server, 'world')
+    expect(files).toHaveLength(4)
+    for (const f of files) await setLevelHardcore(f, true)
+    for (const f of files) {
+      const root = readNbtTree(readFileSync(f)).root.value
+      const ds = ((root.get('Data') ?? root.get('data')) as CompoundTag).value.get('difficulty_settings') as CompoundTag
+      expect(ds.value.get('hardcore')).toEqual({ type: 1, value: 1 })
+      expect(ds.value.get('difficulty')).toEqual({ type: 8, value: 'hard' })
+    }
   })
 })
