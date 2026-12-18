@@ -1067,7 +1067,6 @@ export const EN: Record<string, string> = {
   "Инструменты: лаги, прогрузка мира, карта": "Tools: lag, world pre-generation, map",
   "Туннель playit.gg": "playit.gg tunnel",
   "Для друзей из интернета, порты не нужны": "For friends from the internet, no ports needed",
-  "Готовая сборка модов с Modrinth — сервер соберётся сам, без клиентских модов": "A ready-made Modrinth modpack — the server builds itself, without client-only mods",
   "Сборка модов": "Modpack",
   "Копия бэкапов в облачную папку": "Copy backups to a cloud folder",
   "Каждый бэкап дополнительно копируется сюда — выберите папку Яндекс Диска, Google Drive или OneDrive, и миры будут в облаке.": "Every backup is also copied here — choose a Yandex Disk, Google Drive or OneDrive folder and your worlds are in the cloud.",
@@ -2665,4 +2664,5 @@ export const EN: Record<string, string> = {
   "Копий пока нет — появятся после следующего бэкапа": "No copies yet: they appear after the next backup",
   "Копия скачана в ручные бэкапы": "The copy was downloaded into manual backups",
   "Теперь её можно восстановить из списка выше": "Now you can restore it from the list above",
+  "Готовая сборка модов с Modrinth или CurseForge — сервер соберётся сам, без клиентских модов": "A ready modpack from Modrinth or CurseForge: the server sets itself up, without client-only mods",
 }
