@@ -231,13 +231,33 @@ export function pngSize(png: Buffer): { width: number; height: number } | null {
 }
 
 /**
+ * Every file that says whether a world is hardcore: level.dat of the world (and of Bukkit's _nether/_the_end
+ * folders), and on Paper/Purpur 26.x each dimension's data/paper/level_overrides.dat, which wins over level.dat.
+ */
+export async function worldHardcoreFiles(serverDir: string, levelName: string): Promise<string[]> {
+  const out: string[] = []
+  for (const w of [levelName, `${levelName}_nether`, `${levelName}_the_end`]) {
+    const f = join(serverDir, w, 'level.dat')
+    if (existsSync(f)) out.push(f)
+  }
+  const dims = join(serverDir, levelName, 'dimensions')
+  for (const ns of await readdir(dims).catch(() => [] as string[]))
+    for (const dim of await readdir(join(dims, ns)).catch(() => [] as string[])) {
+      const f = join(dims, ns, dim, 'data', 'paper', 'level_overrides.dat')
+      if (existsSync(f)) out.push(f)
+    }
+  return out
+}
+
+/**
  * Sets hardcore in level.dat (and hard difficulty when on), written next to it and swapped in.
  * 26.x keeps both in Data.difficulty_settings (difficulty as a word); older versions in Data.hardcore
  * and Data.Difficulty (a number). A field in the wrong place is dropped by the server on its next save.
  */
 export async function setLevelHardcore(levelDat: string, on: boolean): Promise<void> {
   const { name, root } = readNbtTree(await readFile(levelDat))
-  const data = root.value.get('Data')
+  // level.dat has "Data"; Paper's per-dimension level_overrides.dat has "data"
+  const data = root.value.get('Data') ?? root.value.get('data')
   if (!data || data.type !== 10) throw new Error(tr(tr("Не удалось прочитать level.dat мира")))
   const settings = data.value.get('difficulty_settings')
   if (settings?.type === 10) {
@@ -1911,8 +1931,7 @@ export class CraftCore {
       const propsFile = join(s.dir, 'server.properties')
       const props = await readPropertiesFile(propsFile)
       await writePropertiesFile(propsFile, { hardcore: String(on), ...(on ? { difficulty: 'hard' } : {}) })
-      const levelDat = join(s.dir, props['level-name'] || 'world', 'level.dat')
-      if (existsSync(levelDat)) await setLevelHardcore(levelDat, on)
+      for (const file of await worldHardcoreFiles(s.dir, props['level-name'] || 'world')) await setLevelHardcore(file, on)
       if (!on && s.config.hardcoreRun?.wipe) await this.updateServer(id, { hardcoreRun: { ...s.config.hardcoreRun, wipe: false } })
     } finally {
       if (was) await this.startServer(id, { skipModCheck: true })
