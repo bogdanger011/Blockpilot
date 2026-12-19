@@ -290,6 +290,23 @@ export interface LocalWorld {
   iconDataUrl?: string
 }
 
+/** Players tab → statistics, from the session log. */
+export interface PlayerAnalytics {
+  days: number
+  /** Average players online in each hour of the day (0–23). */
+  byHour: { hour: number; avg: number }[]
+  byDay: { day: string; players: number; hours: number }[]
+  peak?: { players: number; at: number }
+  uniquePlayers: number
+  /** First visit ever in this period… */
+  newPlayers: number
+  /** …and came back on a later day. */
+  returned: number
+  top: { name: string; hours: number; visits: number }[]
+  /** Oldest visit in the log: the stats start here (older visits were not recorded). */
+  since?: number
+}
+
 /** One mod or plugin on the way to another Minecraft version. */
 export interface MigrationItem {
   file: string

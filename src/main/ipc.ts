@@ -460,6 +460,7 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       exportToGame: async (id) => ({ path: await core.exportWorldToGame(id) })
     },
     players: {
+      analytics: (id, days) => core.playerAnalytics(id, Number(days) || 7),
       itemIcons: (id, ids) => {
         const s = core.server(id)
         return core.itemIcons.icons(s.dir, s.config.version, Array.isArray(ids) ? ids.map(String) : [])

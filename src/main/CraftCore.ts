@@ -1,5 +1,6 @@
 // Wires all core modules together. Has no Electron dependency — Electron specifics
 // (dialogs, shell, window) live in ipc.ts / index.ts, which lets tests drive the core directly.
+import { analyze, readSessions, sessionsFile } from './core/PlayerAnalytics'
 import { downloadFile } from './core/http'
 import { planMigration, restoreProgram, snapshotProgram } from './core/VersionMigration'
 import { serverTemplate } from '@shared/templates'
@@ -13,6 +14,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { installPackToMinecraft, minecraftDir, type PlayerInstallResult } from './core/PlayerPack'
 import { buildClientPack, detectLoaderVersion } from './core/ClientPack'
 import type {
+  PlayerAnalytics as PlayerAnalyticsData,
   MigrationPlan,
   MigrationResult,
   PlayerPackInfo,
@@ -1476,6 +1478,12 @@ export class CraftCore {
   private updateRef(id: string): UpdateServer {
     const s = this.server(id)
     return { ...this.modRef(id), id, name: s.config.name, jarFile: s.config.jarFile, pins: s.config.updatePins ?? [] }
+  }
+
+  /** Players tab → statistics over the last `days` days. */
+  async playerAnalytics(id: string, days: number): Promise<PlayerAnalyticsData> {
+    const file = sessionsFile(join(this.opts.dataDir, 'players', `${id}.json`))
+    return analyze(await readSessions(file), days, Date.now(), this.trackers.get(id)?.currentSessions() ?? [])
   }
 
   // ------------------------------------------------------------ Version migration (VersionMigration.ts)

@@ -1,6 +1,7 @@
 // The typed contract between renderer and main process.
 // Every method of `InvokeApi` becomes an IPC channel named `<namespace>.<method>`.
 import type {
+  PlayerAnalytics,
   MigrationPlan,
   MigrationResult,
   WorldZipInfo,
@@ -163,6 +164,8 @@ export interface InvokeApi {
   }
   players: {
     list(id: string): Promise<PlayerInfo[]>
+    /** Online by hour and day, the peak, who came back, the top by play time (last `days` days). */
+    analytics(id: string, days: number): Promise<PlayerAnalytics>
     inventory(id: string, player: string): Promise<PlayerInventory>
     action(id: string, action: PlayerAction): Promise<CommandResult>
     /** Item textures as data: URLs (vanilla from the official client jar, modded from mod jars); null = none. */
@@ -508,7 +511,7 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
     'savePlayerPack',
     'installPlayerPack'
   ],
-  players: ['list', 'inventory', 'action', 'itemIcons', 'rollbackPreview', 'rollback', 'rollbackUndoList', 'rollbackUndo', 'rollbackTimeline'],
+  players: ['analytics', 'list', 'inventory', 'action', 'itemIcons', 'rollbackPreview', 'rollback', 'rollbackUndoList', 'rollbackUndo', 'rollbackTimeline'],
   cloud: ['status', 'acceptConsent', 'decline', 'refresh', 'linkTelegram', 'openBot', 'openRollback'],
   tools: ['status', 'install', 'sparkProfile', 'chunky', 'acceptBluemap', 'resetDimension'],
   telegram: ['status', 'setToken', 'clear', 'link', 'setEvents', 'setBridge', 'test'],

@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { existsSync } from 'node:fs'
 import { readdir, readFile, stat, writeFile, mkdir } from 'node:fs/promises'
+import { appendSession, sessionsFile } from './PlayerAnalytics'
 import { dirname, join } from 'node:path'
 import type {
   Gamemode,
@@ -251,7 +252,10 @@ export class PlayerTracker extends EventEmitter {
     server.on('state', () => {
       if (!server.isRunning() && this.online.size) {
         const now = Date.now()
-        for (const s of this.online.values()) this.touchHistory(s, now)
+        for (const s of this.online.values()) {
+          this.touchHistory(s, now)
+          this.endSession(s, now)
+        }
         this.online.clear()
         this.server.setState({ playersOnline: 0 })
         this.changed()
@@ -315,6 +319,18 @@ export class PlayerTracker extends EventEmitter {
     this.saveHistorySoon()
   }
 
+  /** Visits going on right now (player analytics counts them too). */
+  currentSessions(): { n: string; a: number }[] {
+    return [...this.online.values()].map((s) => ({ n: s.name, a: s.loginAt }))
+  }
+
+  /** One finished visit goes to the session log (player analytics). */
+  private endSession(s: Session, end: number): void {
+    if (end - s.loginAt < 5000) return
+    const line = JSON.stringify({ n: s.name, a: s.loginAt, b: end }) + '\n'
+    void appendSession(sessionsFile(this.opts.historyFile), line)
+  }
+
   private session(name: string): Session {
     const key = name.toLowerCase()
     let s = this.online.get(key)
@@ -373,6 +389,7 @@ export class PlayerTracker extends EventEmitter {
         const s = this.online.get(key)
         if (s) {
           this.touchHistory(s, Date.now())
+          this.endSession(s, Date.now())
           this.online.delete(key)
           this.server.setState({ playersOnline: this.online.size })
           this.changed()
@@ -422,6 +439,7 @@ export class PlayerTracker extends EventEmitter {
     for (const key of [...this.online.keys()]) {
       if (!present.has(key)) {
         this.touchHistory(this.online.get(key)!, Date.now())
+        this.endSession(this.online.get(key)!, Date.now())
         this.online.delete(key)
       }
     }

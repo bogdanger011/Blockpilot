@@ -172,6 +172,7 @@ export const RULES: Rules = {
     cancelClone: W('server.create')
   },
   players: {
+    analytics: S('players.view'),
     list: S('players.view'),
     inventory: S('players.view'),
     action: SW('players.manage'),

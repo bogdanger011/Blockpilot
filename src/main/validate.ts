@@ -392,6 +392,7 @@ export const SCHEMAS: Schemas = {
     cancelClone: [TASK]
   },
   players: {
+    analytics: [ID, int(1, 180)],
     list: [ID],
     inventory: [ID, PLAYER],
     action: [ID, PLAYER_ACTION],

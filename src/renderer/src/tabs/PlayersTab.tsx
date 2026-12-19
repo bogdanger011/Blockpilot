@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Gavel, MapPin, RefreshCw, Search, UserX, Users } from 'lucide-react'
+import { BarChart3, Gavel, MapPin, RefreshCw, Search, UserX, Users } from 'lucide-react'
+import { PlayerStatsDialog } from '../players/PlayerStatsDialog'
 import type { PlayerInfo } from '@shared/types'
 import { useApp } from '../store'
 import { useNow } from '../lib/hooks'
@@ -13,6 +14,7 @@ import { t } from '@shared/i18n'
 type Filter = 'online' | 'all' | 'op' | 'whitelist' | 'banned'
 
 export function PlayersTab({ serverId }: { serverId: string }) {
+  const [stats, setStats] = useState(false)
   const players = useApp((s) => s.players[serverId])
   const refresh = useApp((s) => s.refreshPlayers)
   const now = useNow(1000)
@@ -53,6 +55,10 @@ export function PlayersTab({ serverId }: { serverId: string }) {
       subtitle={t("Консоль, RCON, usercache / ops / whitelist / bans, world/stats и playerdata")}
       actions={
         <>
+          <Button size="sm" icon={<BarChart3 className="size-3.5" />} onClick={() => setStats(true)}>
+            {t("Статистика")}
+          </Button>
+          {stats && <PlayerStatsDialog serverId={serverId} onClose={() => setStats(false)} />}
           <div className="relative w-56">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-3" />
             <input

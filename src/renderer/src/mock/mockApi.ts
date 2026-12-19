@@ -859,6 +859,28 @@ export function createMockApi(): CraftApi {
       }
     },
     players: {
+      analytics: async (_id, days) => {
+        await wait(300)
+        const curve = [0.4, 0.2, 0.1, 0.1, 0, 0, 0, 0.1, 0.3, 0.5, 0.8, 1.1, 1.6, 2.1, 2.8, 3.6, 4.9, 6.2, 7.4, 8.1, 7.2, 5.4, 3.1, 1.4]
+        const byDay = Array.from({ length: days }, (_, i) => {
+          const d = new Date(Date.now() - (days - 1 - i) * 86_400_000)
+          const weekend = d.getDay() === 0 || d.getDay() === 6
+          const players = Math.round((weekend ? 17 : 11) + Math.sin(i) * 3)
+          return { day: d.toISOString().slice(0, 10), players, hours: Math.round(players * (weekend ? 3.4 : 2.2) * 10) / 10 }
+        })
+        const names = ['StevePro', 'Alex_Craft', 'NetherKing', 'DiamondMiner', 'Jerry_Ruiter', 'DongyTeemo', 'CraqbCainer', 'Lil_Bebra', 'Kostya228', 'MineGirl']
+        return {
+          days,
+          byHour: curve.map((avg, hour) => ({ hour, avg })),
+          byDay,
+          peak: { players: 14, at: Date.now() - 2 * 86_400_000 + 3 * 3_600_000 },
+          uniquePlayers: days > 7 ? 41 : 23,
+          newPlayers: days > 7 ? 19 : 8,
+          returned: days > 7 ? 12 : 5,
+          top: names.map((name, i) => ({ name, hours: Math.round((days > 7 ? 64 : 18) * Math.pow(0.78, i) * 10) / 10, visits: Math.round((days > 7 ? 28 : 9) * Math.pow(0.85, i)) })),
+          since: Date.now() - 34 * 86_400_000
+        }
+      },
       // the demo has no Minecraft textures (they come from the user's own client jar in the app)
       itemIcons: async () => ({}),
       list: async (id) => players[id] ?? [],
