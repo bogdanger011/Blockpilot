@@ -79,6 +79,8 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
   /** World zips picked with servers.pickWorldZip: the only ones servers.create may move in. */
   const pickedWorlds = new Set<string>()
   let panelTunnel: import('./core/VpsInstaller').PanelTunnel | null = null
+  /** One install at a time: closing the wizard does not stop the one already running. */
+  let vpsInstalling = false
   const tunnelToPanel = async (sshPassword?: unknown) => {
     const saved = vpsStore().get().saved
     if (!saved?.panelUrl) throw new Error(t("Сначала установите BlockPilot на сервер"))
@@ -329,6 +331,9 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       }),
       install: async (input) => {
         if (host.kind !== 'desktop' || !services.server247Dir) throw new Error(t("Установка на VPS доступна только в программе на компьютере"))
+        if (vpsInstalling) throw new Error(t("Установка уже идёт — дождитесь её окончания"))
+        vpsInstalling = true
+        try {
         const { installOnVps } = await import('./core/VpsInstaller')
         const target = {
           host: String(input?.host ?? '').trim(),
@@ -341,12 +346,25 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
         const prev = vpsStore().get().saved
         const pinned = prev && prev.host === target.host && prev.port === target.port ? prev.fingerprint : undefined
         let fp: string | undefined
-        const r = await installOnVps(target, {
+        const opts = {
           packageDir: services.server247Dir,
           pinned,
-          onFingerprint: (f) => (fp = f),
-          log: (line, step) => host.send('vps:log', { line, step })
-        })
+          // the app has no panel password for this server (a first install that failed halfway): make one
+          resetPassword: !core.secrets.has('vps-panel') || prev?.host !== target.host,
+          onFingerprint: (f: string) => (fp = f),
+          log: (line: string, step?: import('./core/VpsInstaller').VpsStep) => host.send('vps:log', { line, step })
+        }
+        let r
+        try {
+          r = await installOnVps(target, opts)
+        } catch (e) {
+          // Oracle Linux images log in as opc: try it when the default ubuntu was refused
+          if (target.user === 'ubuntu' && target.keyPath && /ubuntu, с Oracle Linux — opc|Сервер не принял ключ/.test((e as Error).message)) {
+            host.send('vps:log', { line: t("Пользователь ubuntu не подошёл — пробую opc (образ Oracle Linux)…") })
+            target.user = 'opc'
+            r = await installOnVps(target, opts)
+          } else throw e
+        }
         if (r.password) await core.secrets.set('vps-panel', r.password)
         panelTunnel?.close()
         panelTunnel = null
@@ -367,6 +385,9 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
           }
         })
         return r
+        } finally {
+          vpsInstalling = false
+        }
       },
       password: () => core.secrets.get('vps-panel') ?? null,
       resetPassword: async (sshPassword) => {

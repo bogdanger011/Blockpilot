@@ -105,3 +105,15 @@ describe.skipIf(!RUN)('VPS installer over real SSH', () => {
     await expect(resetPanelPassword({ ...target, keyPath: join(d, 'wrong.key') }, undefined)).rejects.toThrow(/не принял ключ/)
   }, 60_000)
 })
+
+describe('install failures in plain words', () => {
+  it('explains the package lock, no internet, no disk and a dropped connection', async () => {
+    const { explainInstallFailure, readPrivateKey } = await import('../src/main/core/VpsInstaller')
+    expect(explainInstallFailure(100, 'E: Could not get lock /var/lib/dpkg/lock-frontend')).toMatch(/обновления/)
+    expect(explainInstallFailure(6, 'curl: (6) Could not resolve host: nodejs.org')).toMatch(/Node\.js/)
+    expect(explainInstallFailure(1, 'tar: No space left on device')).toMatch(/место/)
+    expect(explainInstallFailure(-1, 'BP_STEP files')).toMatch(/оборвалась/)
+    expect(explainInstallFailure(2, 'a\nb\nc\nboom')).toMatch(/код 2.*boom/)
+    await expect(readPrivateKey('C:/definitely/not/here/key.key')).rejects.toThrow(/не найден/)
+  })
+})
