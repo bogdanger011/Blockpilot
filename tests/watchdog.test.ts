@@ -344,8 +344,13 @@ describe('Watchdog: staying out of the way', () => {
     await online(r)
     r.s.exit(true, 'crash')
     expect(await until(() => r.s.state.health === 'healthy' && r.starts.length === 1)).toBe(true)
-    await sleep(50)
-    expect(await kinds(r)).toEqual(['problem', 'recovering', 'recovered'])
+    // the history is written after the failed notification: wait for it instead of a fixed pause
+    let got: string[] = []
+    for (let i = 0; i < 80 && got.length < 3; i++) {
+      got = await kinds(r)
+      if (got.length < 3) await sleep(50)
+    }
+    expect(got).toEqual(['problem', 'recovering', 'recovered'])
   })
 })
 
