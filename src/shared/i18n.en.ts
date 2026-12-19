@@ -2856,4 +2856,10 @@ export const EN: Record<string, string> = {
   "Галочку": "Do not tick",
   "не ставь. Если поле не принимает порты через запятую — добавь два правила: 25565 и 19132. Потом нажми": "(leave it off). If the field does not take ports separated by commas, add two rules: 25565 and 19132. Then press",
   "Пароль SSH (нужен, чтобы открыть панель; не сохраняется)": "SSH password (needed to open the panel; never saved)",
+  "Проверка порта 25565 снаружи…": "Checking port 25565 from outside…",
+  "⚠ Порт 25565 закрыт снаружи: друзья не зайдут. Открой его в Oracle — шаг 4 «Открыть порты» (Security List → Ingress Rules).": "⚠ Port 25565 is closed from outside: friends cannot join. Open it in Oracle: step 4 «Open ports» (Security List → Ingress Rules).",
+  "Порт 25565 открыт снаружи ✓ Друзья смогут зайти.": "Port 25565 is open from outside ✓ Friends can join.",
+  "Порт 25565 закрыт снаружи — друзья пока не зайдут. Открой его в Oracle: шаг 4 «Открыть порты» (Security List → Ingress Rules), галочку Stateless не ставь.": "Port 25565 is closed from outside: friends cannot join yet. Open it in Oracle: step 4 «Open ports» (Security List → Ingress Rules), leave Stateless off.",
+  "В TLauncher выбери версию «{0}».": "In TLauncher, pick the version «{0}».",
+  "В TLauncher моды Forge/NeoForge из сборки не подхватятся — играй через официальный лаунчер.": "TLauncher will not load the pack's Forge/NeoForge mods: play through the official launcher.",
 }
