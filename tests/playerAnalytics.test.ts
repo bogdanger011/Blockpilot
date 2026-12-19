@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { analyze, appendSession, readSessions, sessionsFile } from '../src/main/core/PlayerAnalytics'
+import { analyze, appendSession, readSessions, sessionsFile, setSessionLogLimit } from '../src/main/core/PlayerAnalytics'
 
 const H = 3_600_000
 // local times, so "hour of the day" and "a day" are what the user sees
@@ -67,5 +67,19 @@ describe('player analytics', () => {
     await appendSession(file, JSON.stringify({ n: 'A', a: 1, b: 2 }) + '\n')
     writeFileSync(file, `${JSON.stringify({ n: 'A', a: 1, b: 2 })}\n{"n":"B","a":5\nnot json\n${JSON.stringify({ n: 'C', a: 9, b: 3 })}\n`)
     expect(await readSessions(file)).toEqual([{ n: 'A', a: 1, b: 2 }])
+  })
+
+  it('trims visits older than half a year once the log grows', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sess-'))
+    const file = join(dir, 'x.sessions.jsonl')
+    const old = { n: 'Old', a: Date.now() - 400 * 86_400_000, b: Date.now() - 399 * 86_400_000 }
+    writeFileSync(file, `${JSON.stringify(old)}\n`.repeat(50))
+    setSessionLogLimit(1000)
+    try {
+      await appendSession(file, JSON.stringify({ n: 'New', a: Date.now() - 1000, b: Date.now() }) + '\n')
+    } finally {
+      setSessionLogLimit(8 * 1024 * 1024)
+    }
+    expect((await readSessions(file)).map((s) => s.n)).toEqual(['New'])
   })
 })

@@ -1,6 +1,6 @@
 // Player analytics from the session log (<players>/<server>.sessions.jsonl, one line per finished visit):
 // online by hour of day and by day, the peak, who came back on another day, the top by play time.
-import { mkdir, open, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, open, readFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { PlayerAnalytics } from '@shared/types'
 
@@ -14,7 +14,11 @@ export interface SessionLine {
 }
 
 const KEEP_DAYS = 180
-const MAX_BYTES = 8 * 1024 * 1024
+/** Tests make it small. */
+export let MAX_BYTES = 8 * 1024 * 1024
+export function setSessionLogLimit(bytes: number): void {
+  MAX_BYTES = bytes
+}
 const DAY = 86_400_000
 const HOUR = 3_600_000
 
@@ -23,19 +27,32 @@ export const sessionsFile = (historyFile: string) => historyFile.replace(/\.json
 export async function appendSession(file: string, line: string): Promise<void> {
   try {
     await mkdir(dirname(file), { recursive: true })
-    // the size of the file we appended to, from the same open handle
-    const fh = await open(file, 'a')
-    let size = 0
+    // one read-write handle for the append, the size and the trim (Windows cannot trim an append handle)
+    const fh = await open(file, 'a+').then(async (h) => {
+      await h.close()
+      return open(file, 'r+')
+    })
     try {
-      await fh.appendFile(line, 'utf8')
-      size = (await fh.stat()).size
+      const end = (await fh.stat()).size
+      const data = Buffer.from(line, 'utf8')
+      await fh.write(data, 0, data.length, end)
+      const size = end + data.length
+      // a long-lived server: drop what is older than half a year once the file grows
+      if (size > MAX_BYTES) {
+        const buf = Buffer.alloc(size)
+        await fh.read(buf, 0, size, 0)
+        const keep = Buffer.from(
+          parseSessions(buf.toString('utf8'))
+            .filter((s) => s.b > Date.now() - KEEP_DAYS * DAY)
+            .map((s) => JSON.stringify(s) + '\n')
+            .join(''),
+          'utf8'
+        )
+        await fh.truncate(0)
+        await fh.write(keep, 0, keep.length, 0)
+      }
     } finally {
       await fh.close()
-    }
-    // a long-lived server: drop what is older than half a year once the file grows
-    if (size > MAX_BYTES) {
-      const keep = (await readSessions(file)).filter((s) => s.b > Date.now() - KEEP_DAYS * DAY)
-      await writeFile(file, keep.map((s) => JSON.stringify(s)).join('\n') + '\n', 'utf8')
     }
   } catch {
     /* analytics must never break the server */
@@ -47,6 +64,10 @@ export async function readSessions(file: string): Promise<SessionLine[]> {
     if (e.code === 'ENOENT') return ''
     throw e
   })
+  return parseSessions(text)
+}
+
+function parseSessions(text: string): SessionLine[] {
   const out: SessionLine[] = []
   for (const raw of text.split('\n')) {
     if (!raw.trim()) continue
