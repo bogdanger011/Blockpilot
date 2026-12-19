@@ -26,7 +26,7 @@ export const DEFAULT_WATCHDOG: WatchdogSettings = {
 export interface WatchedServer {
   id: string
   config: { name: string; watchdog?: WatchdogSettings }
-  state: { status: string; sleeping?: boolean; startedAt?: number; port: number; rconConnected: boolean; health?: WatchdogHealth; lastError?: string }
+  state: { status: string; sleeping?: boolean; startedAt?: number; port: number; rconConnected: boolean; health?: WatchdogHealth; lastError?: string; diagnosis?: { title: string; issues: { message: string }[]; crashReport?: string } }
   isRunning(): boolean
   stop(): Promise<void>
   forceStop(): void
@@ -477,8 +477,11 @@ export class Watchdog {
     if (kind !== 'recovered' && last && this.now() - last < NOTIFY_COOLDOWN) return
     this.lastSent.set(key, this.now())
     if (kind === 'recovered') for (const k of [...this.lastSent.keys()]) if (k.startsWith(`${s.id}:problem:`)) this.lastSent.delete(k)
+    // a crash: what the Mod Doctor read in the log and crash-report, in plain words
+    const d = kind === 'failed' || kind === 'exhausted' || kind === 'problem' ? s.state.diagnosis : undefined
+    const cause = d ? [d.issues[0]?.message ?? d.title, d.crashReport ? t("crash-report: {0}", d.crashReport) : ''].filter(Boolean).join('\n') : ''
     try {
-      await this.deps.notify(this.text(ev), kind === 'recovered' || kind === 'recovering' ? 'startStop' : 'crash')
+      await this.deps.notify(this.text(ev) + (cause ? `\n${t("Причина: {0}", cause)}` : ''), kind === 'recovered' || kind === 'recovering' ? 'startStop' : 'crash')
     } catch (e) {
       this.deps.log?.(s.id, t("Watchdog: не удалось отправить уведомление в Telegram: {0}", (e as Error).message))
     }
