@@ -10,3 +10,5 @@ test-servers
 !.env.example
 server/data
 server/dist
+
+tests/.tmp/

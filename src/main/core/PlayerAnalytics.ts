@@ -1,6 +1,5 @@
 // Player analytics from the session log (<players>/<server>.sessions.jsonl, one line per finished visit):
 // online by hour of day and by day, the peak, who came back on another day, the top by play time.
-import { existsSync } from 'node:fs'
 import { mkdir, open, readFile, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { PlayerAnalytics } from '@shared/types'
@@ -44,9 +43,12 @@ export async function appendSession(file: string, line: string): Promise<void> {
 }
 
 export async function readSessions(file: string): Promise<SessionLine[]> {
-  if (!existsSync(file)) return []
+  const text = await readFile(file, 'utf8').catch((e: NodeJS.ErrnoException) => {
+    if (e.code === 'ENOENT') return ''
+    throw e
+  })
   const out: SessionLine[] = []
-  for (const raw of (await readFile(file, 'utf8')).split('\n')) {
+  for (const raw of text.split('\n')) {
     if (!raw.trim()) continue
     try {
       const s = JSON.parse(raw) as SessionLine

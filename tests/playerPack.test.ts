@@ -3,20 +3,22 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
 import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import yazl from 'yazl'
 import { configureEnv, env } from '../src/main/core/env'
 import { addLauncherProfile, addToServerList, installPackToMinecraft, packSlug } from '../src/main/core/PlayerPack'
 import { readNbtTree } from '../src/main/core/NbtTree'
 
+// a folder of the repo, not the OS temp folder: these tests stand in for .minecraft
+const TEST_TMP = join(__dirname, '.tmp')
+mkdirSync(TEST_TMP, { recursive: true })
 const JAR = Buffer.from('PK fake mod')
 const SHA1 = createHash('sha1').update(JAR).digest('hex')
 const realFetch = env.fetch
 const fetched: string[] = []
 
 function makePack(): Promise<string> {
-  const dir = mkdtempSync(join(tmpdir(), 'ppack-'))
+  const dir = mkdtempSync(join(TEST_TMP, 'ppack-'))
   const out = join(dir, 'pack.mrpack')
   const z = new yazl.ZipFile()
   const f = (path: string, client: string, server: string) => ({
@@ -85,7 +87,7 @@ describe('pack for players', () => {
   })
 
   it("keeps the player's own profiles and updates ours in place", async () => {
-    const mc = mkdtempSync(join(tmpdir(), 'mc-'))
+    const mc = mkdtempSync(join(TEST_TMP, 'mc-'))
     writeFileSync(
       join(mc, 'launcher_profiles.json'),
       JSON.stringify({
@@ -118,7 +120,7 @@ describe('pack for players', () => {
   })
 
   it('adds the server to the multiplayer list once', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'srvdat-'))
+    const dir = mkdtempSync(join(TEST_TMP, 'srvdat-'))
     await addToServerList(dir, 'Old', 'localhost:25570')
     await addToServerList(dir, 'Friends', 'localhost:25570')
     await addToServerList(dir, 'Other', 'play.example.com')
@@ -133,7 +135,7 @@ describe('pack for players', () => {
   })
 
   it('installs a Fabric pack: own version, client mods, client settings, profile, server', async () => {
-    const mc = mkdtempSync(join(tmpdir(), 'mc-'))
+    const mc = mkdtempSync(join(TEST_TMP, 'mc-'))
     mkdirSync(join(mc, 'versions'))
     const r = await installPackToMinecraft(
       {
@@ -182,7 +184,7 @@ describe('pack for players', () => {
     await expect(
       installPackToMinecraft(
         {
-          mcDir: join(tmpdir(), 'no-such-minecraft-dir'),
+          mcDir: join(TEST_TMP, 'no-such-minecraft-dir'),
           packPath: 'x',
           name: 'X',
           loader: 'fabric',
