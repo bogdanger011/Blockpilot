@@ -1,14 +1,28 @@
 // Wires all core modules together. Has no Electron dependency — Electron specifics
 // (dialogs, shell, window) live in ipc.ts / index.ts, which lets tests drive the core directly.
+import { analyze, readSessions, sessionsFile } from './core/PlayerAnalytics'
+import { downloadFile } from './core/http'
+import { planMigration, restoreProgram, snapshotProgram } from './core/VersionMigration'
+import { serverTemplate } from '@shared/templates'
+import { installFromCatalog } from './core/Catalog'
+import { DriveBackups, DRIVE_DEFAULTS, googleApp } from './core/DriveBackups'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { homedir, totalmem } from 'node:os'
-import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir, totalmem } from 'node:os'
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import { installPackToMinecraft, minecraftDir, type PlayerInstallResult } from './core/PlayerPack'
+import { buildClientPack, detectLoaderVersion } from './core/ClientPack'
 import type {
+  PlayerAnalytics as PlayerAnalyticsData,
+  MigrationPlan,
+  MigrationResult,
+  PlayerPackInfo,
+  ServerPack,
   AdminLists,
   AppSettings,
   BackupSettings,
+  BackupInfo,
   BackupStatus,
   ServerRuntimeState,
   ToolId,
@@ -32,7 +46,7 @@ import type {
 } from '@shared/types'
 import { plusActive, type ProtectionAlert } from '@shared/types'
 import type { LogEvent } from './core/LogParser'
-import { DEFAULT_BACKUP_SETTINGS, isPluginServer, recommendedJavaFor } from '@shared/minecraft'
+import { DEFAULT_BACKUP_SETTINGS, isModdedServer, isPluginServer, recommendedJavaFor } from '@shared/minecraft'
 import { JsonStore } from './core/Store'
 import { ManagedServer, ServerProcessManager } from './core/ServerProcessManager'
 import { offlineUuid, PlayerTracker } from './core/PlayerTracker'
@@ -85,6 +99,7 @@ import { FileManager } from './core/FileManager'
 import { GeoIpService } from './core/GeoIp'
 import { readPropertiesFile, writePropertiesFile } from './core/ConfigParser'
 import { readNbtTree, writeNbtTree } from './core/NbtTree'
+import { downloadCurseForgeModpack, inspectCfPack, installCurseForgePack, type CfPackDownload, type ManualMod } from './core/CurseForgeModpack'
 import { WIPE_COUNTDOWN_MS, everyoneDead, isDead, moveToGraveyard, newRun, offlineDead, participants, pruneGraveyard, runSummary } from './core/HardcoreRun'
 import { installServerSoftware, writeEula } from './core/ServerCatalog'
 import { downloadModpack, inspectMrpack, installMrpack } from './core/Modpack'
@@ -300,6 +315,8 @@ export class CraftCore {
   readonly tunnel: TunnelService
   readonly itemIcons: ItemIcons
   readonly secrets: Secrets
+  /** Copies of backups in the user's Google Drive. */
+  readonly drive: DriveBackups
   readonly telegram: TelegramService
   /** Every event the core emits, for in-process listeners (Telegram notifications). */
   readonly bus = new EventEmitter()
@@ -459,6 +476,20 @@ export class CraftCore {
     this.guard.start()
     this.backups.on('status', (st) => opts.emit('backup:status', st))
     this.backups.on('changed', (id: string) => opts.emit('backups:changed', { serverId: id }))
+    this.drive = new DriveBackups({
+      app: googleApp(),
+      refreshToken: () => this.secrets.get('gdrive'),
+      server: (id) => {
+        const s = this.processes.all().find((x) => x.id === id)
+        return s ? { name: s.config.name } : undefined
+      },
+      settings: () => ({ ...DRIVE_DEFAULTS, ...this.settings.get().drive }),
+      manualDir: (id) => this.backups.manualDir(id),
+      log: (id, text) => this.processes.all().find((s) => s.id === id)?.systemLine(text),
+      onAuthLost: () => void this.secrets.set('gdrive', undefined)
+    })
+    this.drive.on('status', (st) => opts.emit('drive:status', st))
+    this.backups.on('created', (id: string, b: BackupInfo) => this.drive.onBackupCreated(id, b))
     // world saving could not be turned back on after a hot backup: the owner must know right away
     this.backups.on('critical', ({ serverId, message }: { serverId: string; message: string }) => this.audit.add({ action: 'backup.save-on', source: 'system', serverId, ok: false, error: message }))
     this.backups.on('critical', ({ serverId, message }: { serverId: string; message: string }) => void this.telegram.notify(`🚨 <b>${escapeHtml(this.processes.all().find((s) => s.id === serverId)?.config.name ?? serverId)}</b>: ${escapeHtml(message)}`, 'crash'))
@@ -637,6 +668,11 @@ export class CraftCore {
 
   emitServers(): void {
     void this.summaries().then((l) => this.opts.emit('servers:changed', l))
+  }
+
+  /** CurseForge API key: the user's own, else the one the official build carries. */
+  curseforgeKey(): string | undefined {
+    return this.secrets.get('curseforge') || import.meta.env.MAIN_VITE_CURSEFORGE_KEY || undefined
   }
 
   /** Throws when the licence does not allow adding one more server (limit) or using the app (ban). */
@@ -1061,6 +1097,97 @@ export class CraftCore {
     return this.opts.serversDir ?? join(this.opts.dataDir, 'servers')
   }
 
+  /** Starts the servers marked «start with BlockPilot», one after another (big modpacks start slowly). */
+  async autoStartServers(): Promise<number> {
+    let n = 0
+    for (const s of this.processes.all()) {
+      if (!s.config.startOnLaunch || s.isRunning()) continue
+      try {
+        await this.startServer(s.config.id)
+        n++
+        await new Promise((r) => setTimeout(r, 3000))
+      } catch (e) {
+        this.opts.logger?.error(`Auto start of ${s.config.name} failed`, e)
+        s.systemLine(tr("Не удалось запустить сервер вместе с BlockPilot: {0}", (e as Error).message))
+      }
+    }
+    return n
+  }
+
+  // ------------------------------------------------------------ Pack for players (PlayerPack.ts)
+
+  private async keepPack(id: string, from: string, pack: Omit<ServerPack, 'file'>): Promise<void> {
+    const dir = join(this.server(id).dir, '.blockpilot', 'pack')
+    await mkdir(dir, { recursive: true })
+    const file = basename(from).replace(/[^\w.+-]/g, '_')
+    await copyFile(from, join(dir, file))
+    await this.updateServer(id, { pack: { ...pack, file } })
+  }
+
+  playerPackInfo(id: string): PlayerPackInfo {
+    const s = this.server(id)
+    const p = s.config.pack
+    const url = !p ? undefined : p.source === 'modrinth' ? `https://modrinth.com/modpack/${p.slug || p.projectId}` : p.slug ? `https://www.curseforge.com/minecraft/modpacks/${p.slug}` : undefined
+    return {
+      available: isModdedServer(s.config.type),
+      pack: p ? { source: p.source, projectId: p.projectId, slug: p.slug, name: p.name, version: p.version, loader: p.loader, mcVersion: p.mcVersion, loaderVersion: p.loaderVersion, url } : undefined,
+      loader: s.config.type,
+      mcVersion: s.config.version,
+      minecraftFound: existsSync(minecraftDir()),
+      installed: s.config.playerInstall
+    }
+  }
+
+  /** The players' pack as a file: the kept original, or one made from the server's mods (temp file). */
+  async playerPackFile(id: string): Promise<{ path: string; temp: boolean; loaderVersion?: string }> {
+    const s = this.server(id)
+    const p = s.config.pack
+    if (p) {
+      const kept = join(s.dir, '.blockpilot', 'pack', p.file)
+      if (existsSync(kept)) return { path: kept, temp: false, loaderVersion: p.loaderVersion }
+    }
+    if (!isModdedServer(s.config.type)) throw new Error(tr("На этом сервере нет модов — игрокам ничего ставить не нужно"))
+    const out = join(await mkdtemp(join(tmpdir(), 'blockpilot-players-')), `${s.config.name.replace(/[<>:"/\\|?*]+/g, '').trim() || 'server'}.mrpack`)
+    await buildClientPack({ dir: s.dir, type: s.config.type, version: s.config.version, jarFile: s.config.jarFile, name: s.config.name }, out, this.doctor.scanner)
+    return { path: out, temp: true, loaderVersion: await detectLoaderVersion(s.dir, s.config.type, s.config.jarFile) }
+  }
+
+  /** Puts the pack into this computer's Minecraft: own version + folder, launcher profile, server in the list. */
+  async installPlayerPack(id: string, taskId: string): Promise<PlayerInstallResult> {
+    const s = this.server(id)
+    const progress = (phase: string, p?: number) => this.opts.emit('progress', { taskId, phase, progress: p })
+    try {
+      progress(tr("Подготовка сборки…"))
+      const file = await this.playerPackFile(id)
+      const p = s.config.pack
+      const props = await readPropertiesFile(join(s.dir, 'server.properties')).catch(() => ({}) as Record<string, string>)
+      const port = props['server-port'] || '25565'
+      const key = this.curseforgeKey()
+      const r = await installPackToMinecraft(
+        {
+          mcDir: minecraftDir(),
+          packPath: file.path,
+          name: p?.name ?? s.config.name,
+          loader: (p?.loader ?? s.config.type) as CatalogType,
+          mcVersion: p?.mcVersion ?? s.config.version,
+          loaderVersion: file.loaderVersion,
+          server: { name: s.config.name, address: port === '25565' ? 'localhost' : `localhost:${port}` },
+          memoryGB: Math.max(4, Math.min(8, Math.floor(totalmem() / 1024 ** 3 / 3))),
+          javaPath: s.config.javaPath,
+          curseforge: p?.source === 'curseforge' && key && p.projectId ? { key, modId: p.projectId } : undefined
+        },
+        progress
+      )
+      if (file.temp) await rm(dirname(file.path), { recursive: true, force: true }).catch(() => undefined)
+      await this.updateServer(id, { playerInstall: { profileName: r.profileName, at: Date.now() } })
+      this.opts.emit('progress', { taskId, phase: tr("Готово"), progress: 1, done: true })
+      return r
+    } catch (err) {
+      this.opts.emit('progress', { taskId, phase: tr("Ошибка"), done: true, error: (err as Error).message })
+      throw err
+    }
+  }
+
   /**
    * One-click server creation: Java → server software → settings → (first start).
    * Everything not given is chosen automatically.
@@ -1076,14 +1203,30 @@ export class CraftCore {
       let packPath: string | undefined
       let packFiles = 0
       let loaderVersion: string | undefined
-      if (pack) {
+      let packInfo: { name: string; version: string } | undefined
+      // a CurseForge pack: picked in its catalog, or a .zip with manifest.json opened from disk
+      const cfPack = pack && (pack.source === 'curseforge' || (!!pack.path && /\.zip$/i.test(pack.path))) ? pack : undefined
+      let cfDownload: CfPackDownload | undefined
+      if (cfPack) {
+        const key = this.curseforgeKey()
+        if (!key && !cfPack.path) throw new Error(tr("Сборки CurseForge недоступны: нет ключа CurseForge. Добавьте свой ключ в «Моды и плагины» → CurseForge"))
+        cfDownload = cfPack.path ? { path: cfPack.path } : await downloadCurseForgeModpack(key!, cfPack.projectId!, progress, cfPack.versionId)
+        const info = await inspectCfPack(cfDownload.path)
+        input = { ...input, type: info.type, version: info.mcVersion, name: input.name?.trim() || `${info.name} ${info.version}`.trim() }
+        loaderVersion = info.loaderVersion
+        packFiles = info.serverFiles
+        packInfo = info
+      } else if (pack) {
         packPath = pack.path || (await downloadModpack(pack.projectId!, progress, pack.versionId))
         const info = await inspectMrpack(packPath)
         input = { ...input, type: info.type, version: info.mcVersion, name: input.name?.trim() || `${info.name} ${info.version}`.trim() }
         loaderVersion = info.loaderVersion
         packFiles = info.serverFiles
+        packInfo = info
       }
       if (!input.acceptEula && input.startAfter) throw new Error(tr(tr("Чтобы запустить сервер, нужно принять Minecraft EULA")))
+      const template = serverTemplate(input.template)
+      if (template && !isPluginServer(input.type)) throw new Error(tr("Шаблоны с плагинами работают на Paper или Purpur"))
       const label = CATALOG_LABELS[input.type]
       const name = input.name?.trim() || `${label} ${input.version}`
       const parent = input.parentDirectory || this.defaultServersDir()
@@ -1105,9 +1248,17 @@ export class CraftCore {
       // 2. Server software
       step = 1
       const res = await installServerSoftware(input.type, input.version, dir, java, progress, { loaderVersion })
+      let manualMods: ManualMod[] = []
       if (packPath) {
         step++
         await installMrpack(packPath, dir, progress)
+      } else if (cfDownload) {
+        step++
+        const key = this.curseforgeKey()
+        if (!key) throw new Error(tr("Сборки CurseForge недоступны: нет ключа CurseForge. Добавьте свой ключ в «Моды и плагины» → CurseForge"))
+        manualMods = (await installCurseForgePack(key, cfPack?.projectId ?? '', cfDownload, dir, progress)).manual
+        if (manualMods.length)
+          await writeFile(join(dir, 'mods-to-download.txt'), tr("Эти моды автор разрешил скачивать только с сайта CurseForge. Скачайте их и положите в папку mods:") + '\n\n' + manualMods.map((m) => `${m.name}\n  ${m.url}`).join('\n'), 'utf8')
       }
 
       // 3. Settings
@@ -1121,7 +1272,8 @@ export class CraftCore {
         'white-list': 'false',
         'enforce-whitelist': 'false',
         // friends on TLauncher and other launchers without a licence
-        ...(input.offlineMode ? { 'online-mode': 'false' } : {})
+        ...(input.offlineMode ? { 'online-mode': 'false' } : {}),
+        ...(template?.properties ?? {})
       })
       const summary = await this.addServer({
         name,
@@ -1137,9 +1289,55 @@ export class CraftCore {
         acceptEula: input.acceptEula
       })
 
-      // 4. First start (world generation happens in the console)
+      // the pack file stays with the server: «Pack for players» gives it (client-only mods too) to the players
+      const keptFrom = cfDownload?.path ?? packPath
+      if (pack && packInfo && keptFrom)
+        await this.keepPack(summary.config.id, keptFrom, {
+          source: cfDownload ? 'curseforge' : 'modrinth',
+          projectId: pack.projectId,
+          slug: pack.slug,
+          name: packInfo.name,
+          version: packInfo.version,
+          loader: input.type,
+          mcVersion: input.version,
+          loaderVersion
+        }).catch((e) => this.opts.logger?.error('Keeping the modpack file failed', e))
+
+      if (manualMods.length)
+        this.server(summary.config.id).systemLine(
+          tr("Сборка установлена, но {0} мод(ов) автор разрешил скачивать только с сайта CurseForge. Список со ссылками — в файле mods-to-download.txt в папке сервера. Положите их в mods и запустите сервер.", manualMods.length)
+        )
+
+      // a ready-made server: its plugins, each one for this Minecraft version
+      if (template?.plugins.length) {
+        const missing: string[] = []
+        const ref = this.modRef(summary.config.id)
+        for (const [i, p] of template.plugins.entries()) {
+          progress(tr("Плагин {0} ({1} из {2})…", p.name, i + 1, template.plugins.length), i / template.plugins.length)
+          try {
+            const files = await installFromCatalog(this.mods, ref, 'modrinth', p.id, this.curseforgeKey())
+            if (p.addonOf) {
+              const addons = join(dir, 'plugins', p.addonOf, 'addons')
+              await mkdir(addons, { recursive: true })
+              for (const f of files) await rename(join(dir, 'plugins', f), join(addons, f)).catch(() => undefined)
+            }
+          } catch (e) {
+            missing.push(`${p.name}: ${(e as Error).message}`)
+          }
+        }
+        if (missing.length) this.server(summary.config.id).systemLine(tr("Не удалось поставить плагины шаблона — добавьте их во вкладке «Моды и плагины»: {0}", missing.join('; ')))
+      }
+
+      // moving in: the world from the zip goes in before the first start (nothing to back up yet)
+      if (input.worldZip) {
+        progress(tr("Перенос мира…"))
+        const r = await this.importWorld(summary.config.id, input.worldZip, true)
+        this.server(summary.config.id).systemLine(tr("Мир перенесён: «{0}»{1}. Сервер обновит его при первом запуске, если версия новее мира.", r.name, r.version ? ` (Minecraft ${r.version})` : ''))
+      }
+
+      // 4. First start (world generation happens in the console); not while mods are still missing
       step++
-      if (input.startAfter) {
+      if (input.startAfter && !manualMods.length) {
         progress(tr(tr("Запуск сервера…")))
         await this.startServer(summary.config.id, { skipModCheck: true })
       }
@@ -1280,6 +1478,123 @@ export class CraftCore {
   private updateRef(id: string): UpdateServer {
     const s = this.server(id)
     return { ...this.modRef(id), id, name: s.config.name, jarFile: s.config.jarFile, pins: s.config.updatePins ?? [] }
+  }
+
+  /** Players tab → statistics over the last `days` days. */
+  async playerAnalytics(id: string, days: number): Promise<PlayerAnalyticsData> {
+    const file = sessionsFile(join(this.opts.dataDir, 'players', `${id}.json`))
+    return analyze(await readSessions(file), days, Date.now(), this.trackers.get(id)?.currentSessions() ?? [])
+  }
+
+  // ------------------------------------------------------------ Version migration (VersionMigration.ts)
+
+  /** What moving to `to` would do to every mod and plugin (nothing is changed). */
+  migrationPlan(id: string, to: string): Promise<MigrationPlan> {
+    const s = this.server(id)
+    return planMigration(s.dir, s.config.type, s.config.version, to)
+  }
+
+  /**
+   * One-click version change: world backup → program snapshot → new core (and Java, when the version needs a
+   * newer one) → mods/plugins for the new version (the missing ones switched off when asked) → test start.
+   * A failed start puts everything back: the program files, the mods, the config and the world from the backup.
+   */
+  async migrateVersion(id: string, to: string, disableMissing: boolean, taskId: string): Promise<MigrationResult> {
+    const s = this.server(id)
+    const steps = [tr("Бэкап"), tr("Новое ядро"), tr("Моды и плагины"), tr("Тестовый запуск")]
+    const host = this.updateHost(id, taskId, steps)
+    const before = { version: s.config.version, jarFile: s.config.jarFile, javaPath: s.config.javaPath }
+    const wasRunning = s.isRunning()
+    let snap: string | undefined
+    let backupId: string | undefined
+    let newJar: string | undefined
+    try {
+      host.progress(tr("Проверка модов и плагинов…"), 0)
+      const plan = await planMigration(s.dir, s.config.type, before.version, to)
+      if (plan.blockers.length) throw new Error(plan.blockers.join(' '))
+      if (wasRunning) await host.stop()
+      else this.updateLocked.add(id)
+
+      // 1. world backup and a copy of the program files
+      // a server that never ran has no world yet: nothing to back up (and nothing to put back)
+      if ((await findWorlds(s.dir)).length) {
+        host.progress(tr("Бэкап мира…"), 0)
+        backupId = await host.backup(tr("Перед переходом на {0}", to))
+      }
+      snap = await snapshotProgram(s.dir, s.config.type, before.jarFile)
+
+      // 2. the new core, and the Java the new version needs
+      host.progress(tr("Ядро {0}…", to), 1)
+      let java = before.javaPath
+      const needOld = await javaRequirement(before.version).catch(() => 0)
+      const needNew = await javaRequirement(to)
+      if (needNew > needOld) java = (await ensureJava(needNew, this.runtimesDir(), (phase, p) => host.progress(phase, 1, p))).path
+      const res = await installServerSoftware(s.config.type as CatalogType, to, s.dir, java, (phase, p) => host.progress(phase, 1, p))
+      newJar = res.jarFile
+      await this.updateServer(id, { version: res.version, jarFile: res.jarFile, javaPath: java })
+
+      // 3. mods and plugins for the new version
+      const root = join(s.dir, plan.folder)
+      let updated = 0
+      let disabled = 0
+      const todo = plan.items.filter((i) => i.status === 'update')
+      for (const [n, it] of todo.entries()) {
+        host.progress(tr("{0} ({1} из {2})", it.name ?? it.file, n + 1, todo.length), 2, n / Math.max(1, todo.length))
+        const name = it.newFile!.replace(/[^\w.+\-[\]() ]/g, '_')
+        await downloadFile(it.url!, join(root, `${name}.part`), { hash: { algorithm: 'sha1', expected: it.sha1! } })
+        await rm(join(root, it.file), { force: true })
+        await rename(join(root, `${name}.part`), join(root, name))
+        updated++
+      }
+      if (disableMissing)
+        for (const it of plan.items.filter((i) => i.status === 'missing')) {
+          await rename(join(root, it.file), join(root, `${it.file}.disabled`)).catch(() => undefined)
+          disabled++
+        }
+      const problem = await host.doctor()
+      if (problem) throw new Error(problem)
+
+      // 4. the test start: "Done" or everything goes back
+      host.progress(tr("Тестовый запуск {0}…", to), 3)
+      await host.start()
+      const ok = await host.waitOnline(10 * 60_000)
+      if (!ok) throw new Error(s.state.diagnosis?.issues[0]?.message ?? s.state.diagnosis?.title ?? tr("Сервер не запустился на {0}", to))
+      if (!wasRunning) {
+        await this.stopServer(id)
+        await s.waitForExit()
+      }
+      s.systemLine(tr("Сервер переведён на Minecraft {0}: обновлено {1}, выключено {2}", to, updated, disabled))
+      host.notify(tr("{0}: переход на Minecraft {1} прошёл успешно", s.config.name, to), true)
+      this.opts.emit('progress', { taskId, phase: tr("Готово"), progress: 1, done: true, step: steps.length, steps })
+      this.opts.emit('mods:changed', { serverId: id })
+      return { ok: true, to, updated, disabled }
+    } catch (err) {
+      const reason = (err as Error).message
+      // put everything back: program files, mods, config, and the world (the new version may have touched it)
+      if (snap) {
+        host.progress(tr("Не взлетело — возвращаю как было…"), 3)
+        if (s.isRunning()) {
+          await this.stopServer(id).catch(() => undefined)
+          await s.waitForExit()
+        }
+        await restoreProgram(s.dir, snap, s.config.type, [before.jarFile, ...(newJar && newJar !== before.jarFile ? [newJar] : [])]).catch((e) => this.opts.logger?.error('Migration restore failed', e))
+        await this.updateServer(id, before)
+        if (backupId) await this.backups.restore(id, backupId, false).catch((e) => this.opts.logger?.error('Migration world restore failed', e))
+        s.systemLine(tr("Переход на {0} не удался, всё возвращено как было. Причина: {1}", to, reason))
+        host.notify(tr("{0}: переход на Minecraft {1} не удался, всё возвращено. {2}", s.config.name, to, reason), false)
+        this.updateLocked.delete(id)
+        if (wasRunning) await this.startServer(id, { skipModCheck: true }).catch(() => undefined)
+        this.opts.emit('progress', { taskId, phase: tr("Возвращено как было"), done: true, error: reason, step: 3, steps })
+        this.opts.emit('mods:changed', { serverId: id })
+        return { ok: false, to, reason, updated: 0, disabled: 0 }
+      }
+      this.updateLocked.delete(id)
+      this.opts.emit('progress', { taskId, phase: tr("Ошибка"), done: true, error: reason, step: 0, steps })
+      throw err
+    } finally {
+      this.updateLocked.delete(id)
+      if (snap) await rm(snap, { recursive: true, force: true }).catch(() => undefined)
+    }
   }
 
   private updateHost(id: string, taskId: string, steps: string[]): UpdateHost {

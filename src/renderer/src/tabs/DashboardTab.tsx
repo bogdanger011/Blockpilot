@@ -15,6 +15,7 @@ import { ModrinthDialog } from './ModrinthDialog'
 import { api } from '../api'
 import { run } from '../store'
 import { t } from '@shared/i18n'
+import { PlayerPackStrip } from './PlayerPackStrip'
 
 function PlayersPanel({ serverId, className }: { serverId: string; className?: string }) {
   const players = useApp((s) => s.players[serverId])
@@ -331,7 +332,9 @@ export function DashboardTab({ serverId }: { serverId: string }) {
   const type = useApp((s) => s.servers.find((x) => x.config.id === serverId)?.config.type)
   const addons = !type || supportsAddons(type)
   return (
-    <div className="grid h-full min-h-0 grid-cols-2 grid-rows-[minmax(0,1.25fr)_minmax(0,1fr)] gap-4">
+    <div className="flex h-full min-h-0 flex-col gap-4">
+      <PlayerPackStrip serverId={serverId} />
+      <div className="grid min-h-0 flex-1 grid-cols-2 grid-rows-[minmax(0,1.25fr)_minmax(0,1fr)] gap-4">
       <PlayersPanel serverId={serverId} className={addons ? undefined : 'col-span-2'} />
       {addons && <ModsPanel serverId={serverId} />}
       <Card
@@ -348,6 +351,7 @@ export function DashboardTab({ serverId }: { serverId: string }) {
         <ConsoleView serverId={serverId} compact maxLines={200} />
       </Card>
       <PerformancePanel serverId={serverId} />
+      </div>
     </div>
   )
 }

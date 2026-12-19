@@ -105,3 +105,39 @@ describe.skipIf(!RUN)('VPS installer over real SSH', () => {
     await expect(resetPanelPassword({ ...target, keyPath: join(d, 'wrong.key') }, undefined)).rejects.toThrow(/не принял ключ/)
   }, 60_000)
 })
+
+describe('install failures in plain words', () => {
+  it('explains the package lock, no internet, no disk and a dropped connection', async () => {
+    const { explainInstallFailure, readPrivateKey } = await import('../src/main/core/VpsInstaller')
+    expect(explainInstallFailure(100, 'E: Could not get lock /var/lib/dpkg/lock-frontend')).toMatch(/обновления/)
+    expect(explainInstallFailure(6, 'curl: (6) Could not resolve host: nodejs.org')).toMatch(/Node\.js/)
+    expect(explainInstallFailure(1, 'tar: No space left on device')).toMatch(/место/)
+    expect(explainInstallFailure(-1, 'BP_STEP files')).toMatch(/оборвалась/)
+    expect(explainInstallFailure(2, 'a\nb\nc\nboom')).toMatch(/код 2.*boom/)
+    await expect(readPrivateKey('C:/definitely/not/here/key.key')).rejects.toThrow(/не найден/)
+  })
+})
+
+describe('game port check after the install', () => {
+  it('says open when the listener on the server answers, closed when nothing does', async () => {
+    const { checkGamePort } = await import('../src/main/core/VpsInstaller')
+    const { createServer } = await import('node:net')
+    // "the server": a local listener that answers BP, started by the fake exec like the Python one
+    let port = 0
+    const fakeOpen = {
+      exec: async () => {
+        const srv = createServer((c) => c.end('BP'))
+        await new Promise<void>((r) => srv.listen(port, '127.0.0.1', () => r()))
+        await new Promise((r) => setTimeout(r, 4000))
+        srv.close()
+        return { code: 0, out: 'BP_PORT_LISTEN\nBP_PORT_HIT\n' }
+      }
+    }
+    port = 40000 + Math.floor(Math.random() * 20000)
+    expect(await checkGamePort(fakeOpen, '127.0.0.1', '', port)).toBe(true)
+    const fakeClosed = { exec: async () => ({ code: 0, out: 'BP_PORT_LISTEN\nBP_PORT_NOHIT\n' }) }
+    expect(await checkGamePort(fakeClosed, '127.0.0.1', '', 40000 + Math.floor(Math.random() * 20000))).toBe(false)
+    const noPython = { exec: async () => ({ code: 0, out: 'BP_NO_PYTHON\n' }) }
+    expect(await checkGamePort(noPython, '127.0.0.1', '', 40000 + Math.floor(Math.random() * 20000))).toBeUndefined()
+  }, 30_000)
+})

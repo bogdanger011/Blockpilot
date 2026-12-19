@@ -40,8 +40,15 @@ else
     aarch64|arm64) NARCH=arm64 ;;
     *) echo "Unsupported CPU: $(uname -m)"; exit 1 ;;
   esac
-  command -v curl >/dev/null 2>&1 || apt-get install -y -qq curl >/dev/null
-  command -v xz >/dev/null 2>&1 || apt-get install -y -qq xz-utils >/dev/null
+  # a fresh VM runs its own updates for the first minutes: wait for the package lock instead of failing
+  if ! command -v curl >/dev/null 2>&1 || ! command -v xz >/dev/null 2>&1; then
+    if command -v apt-get >/dev/null 2>&1; then
+      apt-get -o DPkg::Lock::Timeout=300 update -qq >/dev/null
+      apt-get -o DPkg::Lock::Timeout=300 install -y -qq curl xz-utils >/dev/null
+    elif command -v dnf >/dev/null 2>&1; then
+      dnf install -y -q curl xz >/dev/null
+    fi
+  fi
   BASE="https://nodejs.org/dist/latest-v${NODE_LINE}.x"
   TMP="$(mktemp -d)"
   curl -fsSL "$BASE/SHASUMS256.txt" -o "$TMP/SHASUMS256.txt"
@@ -75,8 +82,11 @@ exec sudo -u blockpilot env BLOCKPILOT_DATA=$DATA BLOCKPILOT_SERVERS=$DATA/serve
 WRAP
 chmod 755 /usr/local/bin/blockpilot-server
 
+# A new password on a first install, or when the app asks (it has none saved: a first install that failed
+# halfway left accounts on the server but no password in the app).
 FIRST=0
 [ -f "$DATA/web-auth.json" ] || FIRST=1
+[ "${BLOCKPILOT_RESET_PASSWORD:-0}" = 1 ] && FIRST=1
 if [ "$FIRST" = 1 ]; then
   PASS="$(/usr/local/bin/blockpilot-server --reset-password | sed -n 's/^New password: //p')"
 fi
@@ -101,6 +111,13 @@ if command -v iptables >/dev/null 2>&1 && iptables -S INPUT 2>/dev/null | grep -
   done
   command -v netfilter-persistent >/dev/null 2>&1 && netfilter-persistent save >/dev/null 2>&1 || true
   echo "iptables: opened 25565 (Java), 19132 (Bedrock); the panel port $PORT stays closed"
+fi
+# Oracle Linux and other RHEL-like images: firewalld
+if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+  firewall-cmd --permanent --remove-port="$PORT"/tcp >/dev/null 2>&1 || true
+  firewall-cmd --permanent --add-port=25565/tcp --add-port=19132/tcp --add-port=19132/udp >/dev/null
+  firewall-cmd --reload >/dev/null
+  echo "firewalld: opened 25565 (Java), 19132 (Bedrock); the panel port $PORT stays closed"
 fi
 if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then
   ufw delete allow "$PORT"/tcp >/dev/null 2>&1 || true

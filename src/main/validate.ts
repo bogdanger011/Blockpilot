@@ -190,6 +190,7 @@ const SERVER_PATCH = obj(
     rconPort: opt(PORT),
     rconPassword: opt(str({ max: 128 })),
     autoRestart: bool,
+    startOnLaunch: opt(bool),
     backup: obj(BACKUP, { partial: true }),
     icon: ICON,
     openPortOnStart: opt(bool),
@@ -264,6 +265,9 @@ const CLONE_INPUT = obj({
 
 type Schemas = { [NS in Namespace]: { [M in keyof InvokeApi[NS]]: V[] } }
 
+/** A Google Drive file id. */
+const DRIVE_ID = str({ min: 1, max: 200, pattern: /^[\w-]+$/ })
+
 export const SCHEMAS: Schemas = {
   app: {
     getInfo: [],
@@ -277,6 +281,8 @@ export const SCHEMAS: Schemas = {
           backupRoot: str({ max: 4096 }),
           stopTimeoutSec: num(1, 3600),
           confirmOnQuit: bool,
+          trayOnClose: opt(bool),
+          launchAtLogin: opt(bool),
           afkMinutes: num(0, 1440),
           backupMirror: opt(str({ max: 4096 })),
           language: oneOf('auto', 'ru', 'en'),
@@ -356,19 +362,37 @@ export const SCHEMAS: Schemas = {
         jvmArgs: opt(ARGS_LINE),
         startAfter: opt(bool),
         offlineMode: opt(bool),
-        modpack: opt(obj({ path: opt(PATH), projectId: opt(PROJECT), versionId: opt(str({ min: 1, max: 64, pattern: /^[\w-]+$/ })) }))
+        modpack: opt(obj({ path: opt(PATH), projectId: opt(PROJECT), versionId: opt(str({ min: 1, max: 64, pattern: /^[\w-]+$/ })), source: opt(oneOf('modrinth', 'curseforge')), slug: opt(str({ max: 128, pattern: /^[\w.-]+$/ })) })),
+        worldZip: opt(PATH),
+        template: opt(oneOf('smp', 'anarchy', 'skyblock', 'hardcore'))
       }),
       TASK
     ],
     inspectModpack: [PATH],
     exportClientPack: [ID, opt(str({ max: 300 }))],
-    searchModpacks: [SHORT],
-    modpackVersions: [PROJECT],
+    playerPack: [ID],
+    pickWorldZip: [],
+    templateVersions: [oneOf('smp', 'anarchy', 'skyblock', 'hardcore')],
+    savePlayerPack: [ID],
+    installPlayerPack: [ID, TASK],
+    searchModpacks: [
+      obj({
+        query: opt(SHORT),
+        category: opt(oneOf('horror', 'adventure', 'tech', 'magic', 'hardcore', 'skyblock', 'light', 'vanilla')),
+        sort: opt(oneOf('popular', 'newest', 'updated')),
+        gameVersion: opt(str({ max: 20, pattern: /^[\w.-]+$/ })),
+        loader: opt(oneOf('fabric', 'forge', 'neoforge')),
+        offset: opt(int(0, 100_000))
+      }),
+      opt(oneOf('modrinth', 'curseforge'))
+    ],
+    modpackVersions: [PROJECT, opt(oneOf('modrinth', 'curseforge'))],
     clonePlan: [ID, CLONE_INPUT],
     clone: [ID, CLONE_INPUT, TASK],
     cancelClone: [TASK]
   },
   players: {
+    analytics: [ID, int(1, 180)],
     list: [ID],
     inventory: [ID, PLAYER],
     action: [ID, PLAYER_ACTION],
@@ -481,6 +505,17 @@ export const SCHEMAS: Schemas = {
     areaUndoList: [ID],
     areaUndo: [ID, str({ min: 1, max: 64, pattern: /^[\w-]+$/ }), bool]
   },
+  drive: {
+    status: [],
+    connect: [],
+    disconnect: [],
+    updateSettings: [obj({ enabled: opt(bool), keep: opt(int(1, 50)), everyHours: opt(int(1, 168)) })],
+    serverStatus: [ID],
+    list: [ID],
+    upload: [ID, str({ min: 1, max: 300 })],
+    download: [ID, DRIVE_ID],
+    remove: [ID, DRIVE_ID]
+  },
   vps: {
     status: [],
     install: [
@@ -531,7 +566,12 @@ export const SCHEMAS: Schemas = {
     endSession: [ID],
     endUserSessions: [ID],
     audit: [opt(int(1, 1000)), opt(ID), opt(ID)],
-    changePassword: [PASSWORD, PASSWORD]
+    changePassword: [PASSWORD, PASSWORD],
+    twoFactorStatus: [],
+    twoFactorBegin: [],
+    twoFactorEnable: [str({ min: 6, max: 12, pattern: /^[\d\s]+$/ })],
+    twoFactorDisable: [PASSWORD, str({ min: 6, max: 40 })],
+    twoFactorReset: [ID]
   },
   watchdog: {
     status: [ID],
@@ -544,7 +584,9 @@ export const SCHEMAS: Schemas = {
     apply: [ID, arr(UPDATE_KEY, 500), TASK],
     rollback: [ID, str({ min: 1, max: 100, pattern: /^[\w-]+$/ }), TASK],
     setPinned: [ID, UPDATE_KEY, bool],
-    clearRecovery: [ID]
+    clearRecovery: [ID],
+    migrationPlan: [ID, VERSION],
+    migrate: [ID, VERSION, bool, TASK]
   },
   world: {
     localWorlds: [],

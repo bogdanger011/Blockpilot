@@ -59,6 +59,11 @@ export function accessApi(auth: Auth, audit: AuditLog): ApiImpl['access'] {
     changePassword: (oldPassword, newPassword) => {
       const { u, c } = caller()
       auth.changePassword(u, oldPassword, newPassword, c.sessionId)
-    }
+    },
+    twoFactorStatus: () => auth.twoFactorStatus(caller().u),
+    twoFactorBegin: () => auth.twoFactorBegin(caller().u),
+    twoFactorEnable: (code) => auth.twoFactorEnable(caller().u, code),
+    twoFactorDisable: (password, code) => auth.twoFactorDisable(caller().u, password, code),
+    twoFactorReset: (userId) => auth.twoFactorReset(caller().u, userId)
   }
 }

@@ -10,6 +10,7 @@ import { getLanguage, t } from '@shared/i18n'
 import { TelegramSection } from './TelegramSection'
 import { AppearanceSection } from './AppearanceSection'
 import { CurseForgeSection } from './CurseForgeSection'
+import { DriveSection } from './DriveSection'
 import { AuditDialog } from './AuditDialog'
 import { restartTour } from '../components/Onboarding'
 import { checkForUpdates, downloadUpdateManually, installUpdate } from '../updates'
@@ -177,6 +178,7 @@ export function AppSettingsDialog() {
             </Button>
           </div>
         </Field>
+        <DriveSection />
         <div className="grid grid-cols-2 gap-3">
           <Field label={t("Таймаут STOP (сек)")} hint={t("Потом процесс завершается принудительно")}>
             <Input value={s.stopTimeoutSec} onChange={(e) => setS({ ...s, stopTimeoutSec: Number(e.target.value) || 90 })} />
@@ -220,6 +222,24 @@ export function AppSettingsDialog() {
             </span>
             <Toggle checked={s.confirmOnQuit} onChange={(v) => setS({ ...s, confirmOnQuit: v })} />
           </label>
+          {!me?.multiUser && (
+            <>
+              <label className="flex items-center justify-between gap-3">
+                <span>
+                  {t("Сворачивать в трей при закрытии")}
+                  <span className="block text-[11px] text-ink-3">{t("Крестик прячет окно, серверы продолжают работать. Выйти — правой кнопкой по значку в трее")}</span>
+                </span>
+                <Toggle checked={s.trayOnClose !== false} onChange={(v) => setS({ ...s, trayOnClose: v })} />
+              </label>
+              <label className="flex items-center justify-between gap-3">
+                <span>
+                  {t("Запускать вместе с Windows")}
+                  <span className="block text-[11px] text-ink-3">{t("BlockPilot стартует свёрнутым в трей и запускает серверы с галочкой «Запускать вместе с BlockPilot»")}</span>
+                </span>
+                <Toggle checked={!!s.launchAtLogin} onChange={(v) => setS({ ...s, launchAtLogin: v })} />
+              </label>
+            </>
+          )}
         </div>
 
         {me?.multiUser && (

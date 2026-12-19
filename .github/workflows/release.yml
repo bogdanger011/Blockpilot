@@ -31,11 +31,17 @@ jobs:
           # Repository → Settings → Secrets and variables → Actions → Variables. Empty = cloud disabled.
           MAIN_VITE_CLOUD_URL: ${{ vars.BLOCKPILOT_CLOUD_URL }}
           MAIN_VITE_CLOUD_PUBLIC_KEY: ${{ vars.BLOCKPILOT_CLOUD_PUBLIC_KEY }}
+          MAIN_VITE_CURSEFORGE_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+          MAIN_VITE_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          MAIN_VITE_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           MAIN_VITE_TELEGRAM_BOT: ${{ vars.BLOCKPILOT_TELEGRAM_BOT }}
       - run: npm run server:build
         env:
           MAIN_VITE_CLOUD_URL: ${{ vars.BLOCKPILOT_CLOUD_URL }}
           MAIN_VITE_CLOUD_PUBLIC_KEY: ${{ vars.BLOCKPILOT_CLOUD_PUBLIC_KEY }}
+          MAIN_VITE_CURSEFORGE_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+          MAIN_VITE_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          MAIN_VITE_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           MAIN_VITE_TELEGRAM_BOT: ${{ vars.BLOCKPILOT_TELEGRAM_BOT }}
       - name: Build installers and publish to the GitHub Release
         run: npx electron-builder --publish always
@@ -60,6 +66,9 @@ jobs:
         env:
           MAIN_VITE_CLOUD_URL: ${{ vars.BLOCKPILOT_CLOUD_URL }}
           MAIN_VITE_CLOUD_PUBLIC_KEY: ${{ vars.BLOCKPILOT_CLOUD_PUBLIC_KEY }}
+          MAIN_VITE_CURSEFORGE_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+          MAIN_VITE_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          MAIN_VITE_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           MAIN_VITE_TELEGRAM_BOT: ${{ vars.BLOCKPILOT_TELEGRAM_BOT }}
       - name: Attach to the GitHub Release
         run: gh release upload "${{ github.ref_name }}" release/BlockPilot-Server-*.zip --clobber

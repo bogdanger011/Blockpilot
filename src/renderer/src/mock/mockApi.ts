@@ -395,6 +395,52 @@ function mockBedrock(id: string): BedrockStatus {
   return { supported, reason: supported ? undefined : t("На чистом Vanilla плагины не ставятся. Создайте сервер Paper той же версии — мир можно перенести, и Bedrock включится одной кнопкой."), geyser: on, floodgate: on, port: 19132, configured: on }
 }
 
+const mockPlayerInstalled: Record<string, { profileName: string; at: number }> = {}
+
+/** Demo modpack catalog (themes, loaders and versions like the real sites). */
+function mockPacks() {
+  const P = (projectId: string, title: string, ru: string, en: string, downloads: number, loaders: string[], gameVersions: string[], tags: string[]) => ({ projectId, slug: projectId, title, description: L(ru, en), downloads, loaders, gameVersions, tags })
+  return [
+    P('fo', 'Fabulously Optimized', 'Простая и быстрая сборка для красивой картинки и высокого FPS', 'Simple and fast pack for great graphics and high FPS', 9_800_000, ['fabric'], ['1.21.4'], ['light', 'vanilla']),
+    P('atm10', 'All the Mods 10', 'Техника и магия, 400+ модов', 'Tech and magic, 400+ mods', 9_100_000, ['neoforge'], ['1.21.1'], ['tech', 'magic']),
+    P('bmc', 'Better MC [FABRIC]', 'Ванилла+, сотни улучшений', 'Vanilla+, hundreds of improvements', 4_400_000, ['fabric'], ['1.21.1'], ['vanilla', 'adventure']),
+    P('cb', 'Cobblemon Official Modpack', 'Покемоны в Minecraft', 'Pokémon in Minecraft', 3_100_000, ['fabric'], ['1.21.1'], ['adventure']),
+    P('rl', 'RLCraft', 'Очень сложное выживание', 'Extremely hard survival', 18_000_000, ['forge'], ['1.12.2'], ['hardcore', 'adventure']),
+    P('fn', 'Fear Nightfall', 'Ночь, туман и то, что в нём', 'The night, the fog and what is in it', 2_100_000, ['forge'], ['1.19.2'], ['horror']),
+    P('dw', 'The Dweller Pack', 'Тебя кто-то преследует в пещерах', 'Something follows you in the caves', 860_000, ['fabric'], ['1.20.1'], ['horror']),
+    P('ch', 'Cave Horror Project', 'Шорохи, тени, пустые шахты', 'Rustling, shadows, empty mines', 540_000, ['forge'], ['1.20.1'], ['horror']),
+    P('ftf', 'From the Fog', 'Herobrine возвращается', 'Herobrine returns', 1_300_000, ['fabric'], ['1.21.1'], ['horror']),
+    P('ins', 'Insomnia SMP', 'Хоррор для игры с друзьями', 'Horror to play with friends', 310_000, ['neoforge'], ['1.21.1'], ['horror']),
+    P('br', 'Backrooms Escape', 'Бесконечные жёлтые комнаты', 'Endless yellow rooms', 720_000, ['fabric'], ['1.20.1'], ['horror']),
+    P('za', 'Zombie Apocalypse', 'Выживание среди орд', 'Survival among hordes', 1_800_000, ['forge'], ['1.20.1'], ['horror', 'hardcore']),
+    P('ah', 'Analog Horror', 'Кассеты, помехи, сигналы', 'Tapes, static, signals', 190_000, ['fabric'], ['1.21.1'], ['horror']),
+    P('ntl', 'Night Terrors Lite', 'Хоррор для слабых ПК', 'Horror for weak PCs', 240_000, ['fabric'], ['1.21.1'], ['horror', 'light']),
+    P('sb', 'SkyFactory 5', 'Скайблок с техникой', 'Skyblock with tech', 6_200_000, ['forge'], ['1.20.1'], ['skyblock', 'tech']),
+    P('sbo', 'Skyblock One Block', 'Один блок — целый мир', 'One block, a whole world', 2_900_000, ['fabric'], ['1.21.1'], ['skyblock']),
+    P('cr', 'Create: Above and Beyond', 'Механизмы и фабрики', 'Machines and factories', 5_100_000, ['forge'], ['1.16.5'], ['tech']),
+    P('enig', 'Enigmatica 9', 'Квесты, техника, магия', 'Quests, tech, magic', 3_400_000, ['forge'], ['1.19.2'], ['tech', 'magic']),
+    P('pm', 'Prominence II', 'RPG-приключение с боссами', 'RPG adventure with bosses', 4_100_000, ['fabric'], ['1.20.1'], ['adventure', 'magic']),
+    P('vh', 'Vault Hunters', 'Хардкорные подземелья', 'Hardcore dungeons', 7_700_000, ['forge'], ['1.18.2'], ['hardcore', 'adventure']),
+    P('ad', 'Additive', 'Лёгкая ванилла+ сборка', 'Light vanilla+ pack', 1_100_000, ['fabric'], ['1.21.1'], ['vanilla', 'light']),
+    P('mm', 'Medieval MC', 'Средневековье и замки', 'Middle ages and castles', 3_900_000, ['forge'], ['1.20.1'], ['adventure']),
+    P('ars', 'Ars Magica Pack', 'Заклинания и ритуалы', 'Spells and rituals', 640_000, ['neoforge'], ['1.21.1'], ['magic']),
+    P('duo', 'DuoSoul: Боёвка + Чилл', 'Кооперативная RPG-сборка для двоих', 'Co-op RPG pack for two', 1200, ['fabric'], ['1.21.1'], ['adventure']),
+    P('tnp', 'TerraFirmaGreg', 'Реалистичное выживание', 'Realistic survival', 980_000, ['forge'], ['1.20.1'], ['hardcore', 'tech']),
+    P('opt', 'Simply Optimized', 'Только оптимизация, +FPS', 'Optimization only, more FPS', 2_600_000, ['fabric'], ['1.21.1'], ['light'])
+  ]
+}
+
+const mockDrive = {
+  connected: false,
+  settings: { enabled: true, keep: 3, everyHours: 6 },
+  files: [
+    { id: 'g1', name: 'auto-2026-12-18_14-00-00.zip', size: 184_000_000, createdAt: Date.now() - 42 * 60_000 },
+    { id: 'g2', name: 'manual-2026-12-18_08-12-40.zip', size: 179_500_000, createdAt: Date.now() - 7 * 3600_000 },
+    { id: 'g3', name: 'auto-2026-12-17_20-00-00.zip', size: 176_200_000, createdAt: Date.now() - 19 * 3600_000 }
+  ]
+}
+const mockDriveStatus = () => ({ available: true, connected: mockDrive.connected, email: mockDrive.connected ? 'player@gmail.com' : undefined, settings: mockDrive.settings, canConnect: true })
+
 export function createMockApi(): CraftApi {
   const listeners = new Map<string, Set<Listener>>()
   /** Demo clone jobs: taskId → cancel requested. */
@@ -669,6 +715,43 @@ export function createMockApi(): CraftApi {
         const list = ids.map((id) => ({ id, stable: true }))
         return unstable && type === 'vanilla' ? [{ id: '26.5-snapshot-2', stable: false }, { id: '26.5-snapshot-1', stable: false }, ...list] : list
       },
+      templateVersions: async (tpl) => {
+        await wait(250)
+        const ids = tpl === 'anarchy' ? ['26.4', '26.3', '1.21.11', '1.21.4', '1.21.1', '1.20.6'] : ['1.21.11', '1.21.4', '1.21.1', '1.20.6']
+        return ids.map((id) => ({ id, stable: true }))
+      },
+      pickWorldZip: async () => {
+        await wait(400)
+        return { path: 'C:\\Users\\you\\Downloads\\world-aternos.zip', name: L('Наш мир с Aternos', 'Our Aternos world'), version: '1.21.1', sizeMB: 186 }
+      },
+      playerPack: async (id) => {
+        const s = get(id)
+        return {
+          available: ['fabric', 'forge', 'neoforge', 'quilt'].includes(s.config.type),
+          pack:
+            s.config.name === 'Create Modded'
+              ? undefined
+              : { source: 'modrinth' as const, projectId: 'atm10', slug: 'all-the-mods-10', name: 'All the Mods 10', version: '2.41', loader: s.config.type as 'fabric', mcVersion: s.config.version, url: 'https://modrinth.com/modpack/all-the-mods-10' },
+          loader: s.config.type,
+          mcVersion: s.config.version,
+          minecraftFound: true,
+          installed: mockPlayerInstalled[id]
+        }
+      },
+      savePlayerPack: async () => {
+        await wait(500)
+        return 'C:\\Users\\you\\Desktop\\All the Mods 10.mrpack'
+      },
+      installPlayerPack: async (id, taskId) => {
+        const steps = ['Fabric…', ...Array.from({ length: 12 }, (_, i) => L(`Моды сборки: ${(i + 1) * 35} из 418`, `Pack mods: ${(i + 1) * 35} of 418`))]
+        for (let i = 0; i < steps.length; i++) {
+          emit('progress', { taskId, phase: steps[i], progress: i / steps.length })
+          await wait(220)
+        }
+        emit('progress', { taskId, phase: L('Готово', 'Done'), progress: 1, done: true })
+        mockPlayerInstalled[id] = { profileName: 'All the Mods 10 (BlockPilot)', at: Date.now() }
+        return { profileName: 'All the Mods 10 (BlockPilot)', manual: 0, versionId: 'BlockPilot-All-the-Mods-10', tlauncher: true, tlauncherMods: true }
+      },
       exportClientPack: async () => {
         await wait(900)
         return { path: 'C:\\Users\\you\\Desktop\\Survival SMP.mrpack', fromModrinth: 6, bundled: [], skippedServerOnly: [], loader: 'fabric 0.16.14', minecraft: '1.21.1' }
@@ -684,13 +767,15 @@ export function createMockApi(): CraftApi {
       },
       searchModpacks: async (q) => {
         await wait(300)
-        const all = [
-          { projectId: 'fo', slug: 'fabulously-optimized', title: 'Fabulously Optimized', description: L('Простая и быстрая сборка для красивой картинки и высокого FPS', 'Simple and fast pack for great graphics and high FPS'), downloads: 9_800_000, gameVersions: ['1.21.4'], loaders: ['fabric'] },
-          { projectId: 'cb', slug: 'cobblemon', title: 'Cobblemon Official Modpack', description: L('Покемоны в Minecraft', 'Pokémon in Minecraft'), downloads: 3_100_000, gameVersions: ['1.21.1'], loaders: ['fabric'] },
-          { projectId: 'bmc', slug: 'better-mc', title: 'Better MC [FABRIC]', description: L('Ванилла+, сотни улучшений', 'Vanilla+, hundreds of improvements'), downloads: 4_400_000, gameVersions: ['1.21.1'], loaders: ['fabric'] },
-          { projectId: 'duo', slug: 'duosoul', title: 'DuoSoul: Боёвка + Чилл', description: L('Кооперативная RPG-сборка для двоих', 'Co-op RPG pack for two'), downloads: 1200, gameVersions: ['1.21.1'], loaders: ['fabric'] }
-        ]
-        return all.filter((h) => !q || h.title.toLowerCase().includes(q.toLowerCase()))
+        const words = (q.query ?? '').toLowerCase()
+        const found = mockPacks().filter(
+          (h) => (!words || h.title.toLowerCase().includes(words)) && (!q.category || h.tags.includes(q.category)) && (!q.loader || h.loaders.includes(q.loader)) && (!q.gameVersion || h.gameVersions.includes(q.gameVersion))
+        )
+        const sorted = q.sort === 'newest' ? [...found].reverse() : found
+        const offset = q.offset ?? 0
+        // the demo catalog pretends to be as big as the real one
+        const total = q.category === 'horror' ? 1230 : q.category ? 2400 + found.length * 13 : 4812
+        return { total: words || q.loader || q.gameVersion ? found.length : total, hits: sorted.slice(offset, offset + 24).map(({ tags: _t, ...h }) => h) }
       },
       clonePlan: async (id, input) => {
         await wait(300)
@@ -774,6 +859,28 @@ export function createMockApi(): CraftApi {
       }
     },
     players: {
+      analytics: async (_id, days) => {
+        await wait(300)
+        const curve = [0.4, 0.2, 0.1, 0.1, 0, 0, 0, 0.1, 0.3, 0.5, 0.8, 1.1, 1.6, 2.1, 2.8, 3.6, 4.9, 6.2, 7.4, 8.1, 7.2, 5.4, 3.1, 1.4]
+        const byDay = Array.from({ length: days }, (_, i) => {
+          const d = new Date(Date.now() - (days - 1 - i) * 86_400_000)
+          const weekend = d.getDay() === 0 || d.getDay() === 6
+          const players = Math.round((weekend ? 17 : 11) + Math.sin(i) * 3)
+          return { day: d.toISOString().slice(0, 10), players, hours: Math.round(players * (weekend ? 3.4 : 2.2) * 10) / 10 }
+        })
+        const names = ['StevePro', 'Alex_Craft', 'NetherKing', 'DiamondMiner', 'Jerry_Ruiter', 'DongyTeemo', 'CraqbCainer', 'Lil_Bebra', 'Kostya228', 'MineGirl']
+        return {
+          days,
+          byHour: curve.map((avg, hour) => ({ hour, avg })),
+          byDay,
+          peak: { players: 14, at: Date.now() - 2 * 86_400_000 + 3 * 3_600_000 },
+          uniquePlayers: days > 7 ? 41 : 23,
+          newPlayers: days > 7 ? 19 : 8,
+          returned: days > 7 ? 12 : 5,
+          top: names.map((name, i) => ({ name, hours: Math.round((days > 7 ? 64 : 18) * Math.pow(0.78, i) * 10) / 10, visits: Math.round((days > 7 ? 28 : 9) * Math.pow(0.85, i)) })),
+          since: Date.now() - 34 * 86_400_000
+        }
+      },
       // the demo has no Minecraft textures (they come from the user's own client jar in the app)
       itemIcons: async () => ({}),
       list: async (id) => players[id] ?? [],
@@ -1080,7 +1187,7 @@ export function createMockApi(): CraftApi {
         mods[id].push(mod(projectId === 'fALzjamp' ? 'Chunky' : 'Mod', '1.0.0', true, 'fabric', L('Установлено из Modrinth', 'Installed from Modrinth'), 400_000))
         return ['chunky-1.4.16.jar']
       },
-      curseforgeStatus: async () => ({ configured: mockCf }),
+      curseforgeStatus: async () => ({ configured: mockCf, builtin: true }),
       setCurseforgeKey: async (k) => {
         mockCf = !!k
         return { configured: mockCf }
@@ -1186,6 +1293,33 @@ export function createMockApi(): CraftApi {
       clear: async () => 0,
       export: async (format) => (format === 'json' ? '[]' : 'at,action')
     },
+    drive: {
+      status: async () => mockDriveStatus(),
+      connect: async () => {
+        await wait(900)
+        mockDrive.connected = true
+        return mockDriveStatus()
+      },
+      disconnect: async () => {
+        mockDrive.connected = false
+        return mockDriveStatus()
+      },
+      updateSettings: async (patch) => (mockDrive.settings = { ...mockDrive.settings, ...patch }),
+      serverStatus: async (id) => ({ serverId: id, state: mockDrive.connected ? 'ok' : 'idle', at: Date.now() - 42 * 60_000 }),
+      list: async () => (mockDrive.connected ? mockDrive.files : []),
+      upload: async (id) => {
+        for (let i = 0; i <= 10; i++) {
+          emit('drive:status', { serverId: id, state: 'uploading', progress: i / 10, fileName: 'manual-now.zip' })
+          await wait(150)
+        }
+        emit('drive:status', { serverId: id, state: 'ok', progress: 1, at: Date.now() })
+      },
+      download: async () => {
+        await wait(800)
+        return 'manual/drive-auto.zip'
+      },
+      remove: async (_id, fileId) => void (mockDrive.files = mockDrive.files.filter((f) => f.id !== fileId))
+    },
     vps: {
       status: async () => ({ available: true, saved: mockVps.saved, hasPassword: !!mockVps.password }),
       install: async (input) => {
@@ -1220,7 +1354,8 @@ export function createMockApi(): CraftApi {
       }
     },
     access: {
-      me: async () => ({ multiUser: false, id: 'local', username: 'local', displayName: '', role: 'owner' as const, servers: '*' as const, extra: [], revoked: [], permissions: [...PERMISSIONS] }),
+      // #web = the 24/7 panel with users (multi-user mode)
+      me: async () => ({ multiUser: demoFlag('web'), id: 'local', username: demoFlag('web') ? 'owner' : 'local', displayName: demoFlag('web') ? 'Owner' : '', role: 'owner' as const, servers: '*' as const, extra: [], revoked: [], permissions: [...PERMISSIONS] }),
       users: async () => [],
       updateUser: async () => {
         throw new Error(L('Только в режиме 24/7', 'Only in the 24/7 mode'))
@@ -1237,7 +1372,12 @@ export function createMockApi(): CraftApi {
       endSession: async () => undefined,
       endUserSessions: async () => 0,
       audit: async () => [],
-      changePassword: async () => undefined
+      changePassword: async () => undefined,
+      twoFactorStatus: async () => ({ enabled: false, recoveryLeft: 0 }),
+      twoFactorBegin: async () => ({ secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', uri: 'otpauth://totp/BlockPilot:owner?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=BlockPilot' }),
+      twoFactorEnable: async () => ['abcde-fghjk', 'mnpqr-stuvw', 'xyz23-45678', '9abcd-efghj', 'kmnpq-rstuv', 'wxyz2-34567', '89abc-defgh', 'jkmnp-qrstu', 'vwxyz-23456', '789ab-cdefg'],
+      twoFactorDisable: async () => undefined,
+      twoFactorReset: async () => undefined
     },
     watchdog: (() => {
       const hist = (id: string): WatchdogEvent[] => {
@@ -1322,7 +1462,36 @@ export function createMockApi(): CraftApi {
           st.pins = pinned ? [...new Set([...st.pins, key])] : st.pins.filter((k) => k !== key)
           return st.pins
         },
-        clearRecovery: async () => undefined
+        clearRecovery: async () => undefined,
+        migrationPlan: async (id: string, to: string) => {
+          await wait(500)
+          const s = get(id)
+          return {
+            from: s.config.version,
+            to,
+            type: s.config.type,
+            folder: (['paper', 'purpur'].includes(s.config.type) ? 'plugins' : 'mods') as 'plugins' | 'mods',
+            blockers: [],
+            warnings: [L(`У 1 мод(ов) нет версии для ${to}: их можно выключить на время, иначе сервер скорее всего не запустится.`, `1 mod(s) have no version for ${to}.`)],
+            items: [
+              { file: 'old-addon.jar', name: 'Old Addon', status: 'missing' as const },
+              { file: 'custom.jar', status: 'unknown' as const },
+              { file: 'sodium.jar', name: 'Sodium', status: 'update' as const, newVersion: '0.6.13' },
+              { file: 'lithium.jar', name: 'Lithium', status: 'update' as const, newVersion: '0.15.3' },
+              { file: 'fabric-api.jar', name: 'Fabric API', status: 'update' as const, newVersion: '0.119.2' },
+              { file: 'spark.jar', name: 'spark', status: 'ok' as const }
+            ]
+          }
+        },
+        migrate: async (_id: string, to: string, disableMissing: boolean, taskId: string) => {
+          const steps = [L('Бэкап', 'Backup'), L('Новое ядро', 'New core'), L('Моды и плагины', 'Mods and plugins'), L('Тестовый запуск', 'Test start')]
+          for (let i = 0; i < 4; i++) {
+            emit('progress', { taskId, phase: steps[i], progress: 0.5, step: i, steps })
+            await wait(700)
+          }
+          emit('progress', { taskId, phase: L('Готово', 'Done'), progress: 1, done: true, step: 4, steps })
+          return { ok: true, to, updated: 3, disabled: disableMissing ? 1 : 0 }
+        }
       }
     })(),
     world: {

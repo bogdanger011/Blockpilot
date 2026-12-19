@@ -69,6 +69,12 @@ export interface ServerConfig {
   clonedFrom?: { id: string; name: string; at: number; mode: CloneMode }
   /** Update Center: components kept at their current version (UpdateItem.key). */
   updatePins?: string[]
+  /** The modpack the server was built from (its file is kept for the players). */
+  pack?: ServerPack
+  /** Started automatically when BlockPilot starts (with «launch at login»: a 24/7 server on this PC). */
+  startOnLaunch?: boolean
+  /** «Pack for players» was installed into this computer's Minecraft. */
+  playerInstall?: { profileName: string; at: number }
   /** SHA-1 of mod/plugin files the owner trusts despite a security finding. */
   trustedJars?: string[]
   /** Health monitoring and recovery; absent = off (the classic autoRestart still applies). */
@@ -244,6 +250,8 @@ export interface VpsResult {
   password?: string
   /** The panel answered from this computer (Security List / provider firewall is open). */
   reachable: boolean
+  /** The game port 25565 answered from this computer: friends can join (undefined = could not test). */
+  gamePortOpen?: boolean
   os?: string
   arch?: string
   memMB?: number
@@ -282,6 +290,63 @@ export interface LocalWorld {
   /** "Minecraft", "Prism · Fabric 1.21", ... */
   launcher: string
   iconDataUrl?: string
+}
+
+/** Players tab → statistics, from the session log. */
+export interface PlayerAnalytics {
+  days: number
+  /** Average players online in each hour of the day (0–23). */
+  byHour: { hour: number; avg: number }[]
+  byDay: { day: string; players: number; hours: number }[]
+  peak?: { players: number; at: number }
+  uniquePlayers: number
+  /** First visit ever in this period… */
+  newPlayers: number
+  /** …and came back on a later day. */
+  returned: number
+  top: { name: string; hours: number; visits: number }[]
+  /** Oldest visit in the log: the stats start here (older visits were not recorded). */
+  since?: number
+}
+
+/** One mod or plugin on the way to another Minecraft version. */
+export interface MigrationItem {
+  file: string
+  name?: string
+  /** update: a file for the new version; ok: the current file fits; missing: none for it; unknown: not on Modrinth */
+  status: 'update' | 'ok' | 'missing' | 'unknown'
+  newFile?: string
+  newVersion?: string
+  url?: string
+  sha1?: string
+}
+
+export interface MigrationPlan {
+  from: string
+  to: string
+  type: ServerType
+  folder: 'mods' | 'plugins'
+  items: MigrationItem[]
+  /** Nothing can happen while any of these stands. */
+  blockers: string[]
+  warnings: string[]
+}
+
+export interface MigrationResult {
+  ok: boolean
+  to: string
+  /** Why the test start failed (everything was put back). */
+  reason?: string
+  updated: number
+  disabled: number
+}
+
+/** A world .zip picked for a move (servers.pickWorldZip). */
+export interface WorldZipInfo {
+  path: string
+  name?: string
+  version?: string
+  sizeMB: number
 }
 
 export interface WorldImportResult {
@@ -849,6 +914,44 @@ export interface BackupInfo {
   warning?: string
 }
 
+/** Copies of backups in the user's Google Drive (app-wide). */
+export interface DriveSettings {
+  /** Copy new backups to the connected Drive. */
+  enabled: boolean
+  /** Copies kept per server on the Drive (the newest). */
+  keep: number
+  /** Auto backups go up at most this often, hours; manual ones always. */
+  everyHours: number
+}
+
+export interface DriveServerStatus {
+  serverId: string
+  state: 'idle' | 'uploading' | 'ok' | 'error'
+  /** 0..1 while uploading */
+  progress?: number
+  fileName?: string
+  error?: string
+  at?: number
+}
+
+export interface DriveStatus {
+  /** This build can sign in to Google (the official builds carry the app's Google client). */
+  available: boolean
+  connected: boolean
+  email?: string
+  settings: DriveSettings
+  /** Connecting is only possible in the desktop app (Google's sign-in comes back to this computer). */
+  canConnect: boolean
+}
+
+/** A backup copy on the Drive. */
+export interface DriveBackup {
+  id: string
+  name: string
+  size: number
+  createdAt: number
+}
+
 export interface BackupStatus {
   serverId: string
   running: boolean
@@ -935,7 +1038,11 @@ export interface CreateServerInput {
   offlineMode?: boolean
   /** Build the server from a Modrinth modpack: a local .mrpack file or a Modrinth project id. type/version come from the pack. */
   /** `versionId`: a Modrinth version of the pack; omitted = the newest release. */
-  modpack?: { path?: string; projectId?: string; versionId?: string }
+  modpack?: { path?: string; projectId?: string; versionId?: string; source?: ModpackSource; slug?: string }
+  /** Moving in (Aternos…): a world .zip picked with servers.pickWorldZip, put in before the first start. */
+  worldZip?: string
+  /** A ready-made plugin server (shared/templates.ts): its plugins and settings. */
+  template?: 'smp' | 'anarchy' | 'skyblock' | 'hardcore'
 }
 
 export interface ModpackInfo {
@@ -975,7 +1082,62 @@ export interface ModpackVersion {
   published: string
 }
 
+export type ModpackSource = 'modrinth' | 'curseforge'
+
+/** A server's modpack: what the players need on their side. */
+export interface ServerPack {
+  source: ModpackSource
+  projectId?: string
+  slug?: string
+  name: string
+  version: string
+  loader: CatalogType
+  mcVersion: string
+  loaderVersion?: string
+  /** File name of the kept pack in <server>/.blockpilot/pack/. */
+  file: string
+}
+
+/** "Pack for players" on the Overview tab. */
+export interface PlayerPackInfo {
+  /** A modded server: there is something to give the players. */
+  available: boolean
+  /** Built from a modpack (complete, client-only mods too); otherwise made from the server's mods. */
+  pack?: Omit<ServerPack, 'file'> & { url?: string }
+  loader: string
+  mcVersion: string
+  /** The Minecraft folder was found on this computer. */
+  minecraftFound: boolean
+  /** Installed into this computer's Minecraft before. */
+  installed?: { profileName: string; at: number }
+}
+
+/** Themes of the modpack catalog (mapped to each site's own categories). */
+export type PackCategory = 'horror' | 'adventure' | 'tech' | 'magic' | 'hardcore' | 'skyblock' | 'light' | 'vanilla'
+export const PACK_CATEGORIES: PackCategory[] = ['horror', 'adventure', 'tech', 'magic', 'hardcore', 'skyblock', 'light', 'vanilla']
+
+export interface ModpackQuery {
+  query?: string
+  category?: PackCategory
+  sort?: 'popular' | 'newest' | 'updated'
+  /** Minecraft version, e.g. 1.20.1 */
+  gameVersion?: string
+  loader?: 'fabric' | 'forge' | 'neoforge'
+  offset?: number
+}
+
+export interface ModpackPage {
+  hits: ModpackHit[]
+  /** How many packs match in all. */
+  total: number
+}
+
+/** Page size of the modpack catalog. */
+export const PACK_PAGE = 24
+
 export interface ModpackHit {
+  /** Absent = Modrinth. */
+  source?: ModpackSource
   projectId: string
   slug: string
   title: string
@@ -1074,10 +1236,16 @@ export interface AppSettings {
   stopTimeoutSec: number
   /** Ask before quitting when servers are running. */
   confirmOnQuit: boolean
+  /** Closing the window keeps BlockPilot in the tray (servers go on running). Absent = on. */
+  trayOnClose?: boolean
+  /** Start BlockPilot with Windows/macOS, hidden in the tray. */
+  launchAtLogin?: boolean
   /** Minutes without movement to mark a player AFK. */
   afkMinutes: number
   /** Copy every backup to this folder too (e.g. a Яндекс Диск / Google Drive / OneDrive folder). Empty = off. */
   backupMirror?: string
+  /** Google Drive copies of backups (when a Drive is connected). */
+  drive?: DriveSettings
   /** Interface language; 'auto' follows the system locale. */
   language: 'auto' | 'ru' | 'en'
   /** Resource protection thresholds (absent = defaults). */
@@ -1190,6 +1358,7 @@ export interface CraftEvents {
   'cloud': CloudStatus
   'tunnel': TunnelStatus
   'vps:log': { line: string; step?: string }
+  'drive:status': DriveServerStatus
   protection: ProtectionStatus
 }
 

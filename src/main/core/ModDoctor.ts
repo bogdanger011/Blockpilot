@@ -467,6 +467,44 @@ export function diagnoseLog(log: string, crashReport?: { name: string; text: str
         : t("Моды несовместимы между собой. Подробности — в консоли, ищите строки «Incompatible» и «requires».")
     }
   }
+  // a mod for the game client on the server: Fabric names it, Forge/NeoForge name the class it tried to load
+  const clientOnly =
+    /Environment type SERVER is invalid for mod ([A-Za-z0-9_.-]+)/i.exec(text)?.[1] ??
+    /Mod ([A-Za-z0-9_.-]+) requires [^\n]*environment[^\n]*client/i.exec(text)?.[1] ??
+    (/Attempted to load class net\/minecraft\/client\/[^\s]+ for invalid dist DEDICATED_SERVER/i.test(text) ? suspects[0] ?? '' : undefined)
+  if (clientOnly !== undefined) {
+    return {
+      ...base,
+      hint: 'mods',
+      title: clientOnly ? t("На сервере мод только для игрока: {0}", clientOnly) : t("На сервере мод только для игрока"),
+      explanation: t("Такие моды (миникарты, шейдеры, интерфейс) работают только в игре у игрока. Выключите его во вкладке «Моды» — на сервере он не нужен.")
+    }
+  }
+  const dup = /Found duplicate mods?[^\n]*?(?:Mod ID '|mod id )([A-Za-z0-9_.-]+)/i.exec(text)?.[1] ?? /Duplicate mod(?:s)?(?: ID)?:? ?'?([A-Za-z0-9_.-]+)/i.exec(text)?.[1]
+  if (dup) {
+    return { ...base, hint: 'mods', title: t("Мод установлен дважды: {0}", dup), explanation: t("В папке mods две версии одного мода. Оставьте одну — новую — а старую удалите.") }
+  }
+  const pluginDep = /Could not load '[^']*?([^/\\']+\.jar)' in folder[^\n]*\n[^\n]*Unknown\/missing dependency plugins: \[([^\]]+)\]/i.exec(text)
+  if (pluginDep) {
+    return { ...base, hint: 'unknown', title: t("Плагину {0} не хватает: {1}", pluginDep[1], pluginDep[2]), explanation: t("Установите недостающий плагин во вкладке «Моды и плагины» — без него этот плагин не включится.") }
+  }
+  const pluginNewer = /Could not load '[^']*?([^/\\']+\.jar)'[^\n]*\n[^\n]*Unsupported API version ([0-9.]+)/i.exec(text)
+  if (pluginNewer) {
+    return { ...base, hint: 'unknown', title: t("Плагин {0} для более новой версии Minecraft ({1})", pluginNewer[1], pluginNewer[2]), explanation: t("Скачайте версию плагина для вашей версии сервера или обновите сервер: «Обновления» → «Сменить версию Minecraft».") }
+  }
+  if (/A single server tick took [0-9.]+ seconds|Considering it to be crashed, server will forcibly shutdown/i.test(text)) {
+    return { ...base, hint: 'unknown', title: t("Сервер завис и был остановлен"), explanation: t("Один тик длился больше минуты — сервер так не может. Частые причины: огромные фермы, подгрузка новых чанков, тяжёлый мод. Прогрузите мир заранее («Инструменты» → прогрузка) и посмотрите лаги в «Инструментах».") }
+  }
+  if (/session\.lock|The directory is already locked|Failed to check session lock/i.test(text)) {
+    return { ...base, hint: 'unknown', title: t("Мир занят другой программой"), explanation: t("Мир открыт где-то ещё: второй запущенный сервер или одиночная игра с этой папкой. Закройте лишнее и запустите снова.") }
+  }
+  if (/No space left on device|There is not enough space on the disk/i.test(text)) {
+    return { ...base, hint: 'unknown', title: t("Закончилось место на диске"), explanation: t("Освободите место на диске (старые бэкапы во вкладке «Бэкапы» занимают много) и запустите сервер снова.") }
+  }
+  const brokenJar = /(?:zip END header not found|Error opening zip file|invalid LOC header)[^\n]*?([^/\\\s]+\.jar)?/i.exec(text)
+  if (brokenJar) {
+    return { ...base, hint: 'mods', title: brokenJar[1] ? t("Повреждён файл {0}", brokenJar[1]) : t("Повреждён файл мода или ядра"), explanation: t("Файл скачался не до конца. Удалите его и поставьте заново из каталога.") }
+  }
   if (/java\.lang\.OutOfMemoryError|There is insufficient memory for the Java Runtime/.test(text)) {
     return { ...base, hint: 'memory', title: t("Серверу не хватило памяти"), explanation: t("Увеличьте ОЗУ в настройках запуска (для модовых сборок — 6–8 ГБ) или уберите тяжёлые моды.") }
   }

@@ -3,9 +3,9 @@
 import { execFile } from 'node:child_process'
 import { createSocket } from 'node:dgram'
 import { existsSync } from 'node:fs'
-import { readdir, readFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
-import { networkInterfaces } from 'node:os'
+import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ExternalCheck, LocalAddress, NatType } from '@shared/types'
 import { env } from './env'
@@ -479,14 +479,23 @@ export async function firewallRuleExists(port: number, protocol: 'TCP' | 'UDP' =
 export async function addFirewallRule(port: number, protocols: ('TCP' | 'UDP')[]): Promise<boolean> {
   if (process.platform !== 'win32') return true
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(t("Неверный порт"))
-  const inner = protocols
-    .map((p) => {
-      const name = firewallRuleName(port, p)
-      return `netsh advfirewall firewall delete rule name="${name}" | Out-Null; netsh advfirewall firewall add rule name="${name}" dir=in action=allow protocol=${p} localport=${port} | Out-Null`
-    })
-    .join('; ')
-  const cmd = `Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand','${encodePs(inner)}' -Verb RunAs -Wait -WindowStyle Hidden`
+  // a plain netsh script run elevated (netsh -f): no encoded PowerShell, which antiviruses flag as suspicious
+  const dir = await mkdtemp(join(tmpdir(), 'blockpilot-fw-'))
+  const script = join(dir, 'rules.txt')
+  await writeFile(
+    script,
+    protocols
+      .map((p) => {
+        const name = firewallRuleName(port, p)
+        return `advfirewall firewall delete rule name="${name}"\r\nadvfirewall firewall add rule name="${name}" dir=in action=allow protocol=${p} localport=${port}`
+      })
+      .join('\r\n') + '\r\n',
+    'utf8'
+  )
+  const arg = script.replace(/'/g, "''")
+  const cmd = `Start-Process -FilePath netsh.exe -ArgumentList '-f','"${arg}"' -Verb RunAs -Wait -WindowStyle Minimized`
   const { code, out } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], 120_000)
+  await rm(dir, { recursive: true, force: true }).catch(() => undefined)
   if (code !== 0) {
     if (/cancel|отмен/i.test(out)) throw new Error(t("Windows не дала прав администратора: в запросе нажали «Нет». Нажмите «Исправить» ещё раз и выберите «Да»."))
     throw new Error(t("Не удалось добавить правило брандмауэра (запрос прав администратора отклонён?)"))

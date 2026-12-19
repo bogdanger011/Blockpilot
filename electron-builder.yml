@@ -13,6 +13,9 @@ files:
 extraResources:
   - from: out/server
     to: server247
+  # the tray icon (build/ itself is not packaged)
+  - from: build/icon.png
+    to: icon.png
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 # Electron fuses: no "run as node", no NODE_OPTIONS / --inspect injection, app code only from the
 # integrity-checked app.asar (Windows/macOS verify its hash at startup — patched builds refuse to start).

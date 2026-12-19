@@ -10,6 +10,7 @@ import { formatDateTime, timeAgo } from '../lib/format'
 import { useNow } from '../lib/hooks'
 import { Badge, Button, Card, EmptyState, Spinner, cx } from '../components/ui'
 import { StepRow } from '../dialogs/AddServerDialog'
+import { MigrationDialog } from '../dialogs/MigrationDialog'
 import { t } from '@shared/i18n'
 import { useCan } from '../access'
 
@@ -159,6 +160,8 @@ function RecoveryBlock({ serverId, reason, onCleared }: { serverId: string; reas
 }
 
 export function UpdatesTab({ serverId }: { serverId: string }) {
+  const [migrating, setMigrating] = useState(false)
+  const migratable = useApp((s) => ['vanilla', 'paper', 'purpur', 'fabric', 'forge', 'neoforge'].includes(s.servers.find((x) => x.config.id === serverId)?.config.type ?? ''))
   const server = useApp((s) => s.servers.find((x) => x.config.id === serverId))
   const progressMap = useApp((s) => s.progress)
   const confirm = useApp((s) => s.confirm)
@@ -256,6 +259,19 @@ export function UpdatesTab({ serverId }: { serverId: string }) {
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto pr-1">
       {status?.recoveryRequired && <RecoveryBlock serverId={serverId} reason={status.recoveryRequired} onCleared={load} />}
+      {migrating && <MigrationDialog serverId={serverId} onClose={() => setMigrating(false)} />}
+      {migratable && (
+        <div className="flex shrink-0 items-center gap-3 rounded-xl border border-line-soft bg-card px-4 py-2.5">
+          <ArrowRight className="size-4 text-brand" />
+          <div className="flex-1 text-[12.5px]">
+            <span className="font-semibold">{t("Сменить версию Minecraft")}</span>
+            <span className="text-ink-3"> — {t("на новую версию в один клик: бэкап, моды под версию, тестовый запуск и откат, если не взлетит")}</span>
+          </div>
+          <Button size="sm" disabled={working} onClick={() => setMigrating(true)}>
+            {t("Выбрать версию")}
+          </Button>
+        </div>
+      )}
       <Card className="shrink-0 p-4">
         <div className="flex flex-wrap items-center gap-3">
           <div className="min-w-0 flex-1">

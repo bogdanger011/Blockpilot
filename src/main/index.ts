@@ -1,7 +1,7 @@
 // Electron entry point: window, IPC, lifecycle (graceful stop of running servers on quit).
-import { app, BrowserWindow, dialog, ipcMain, net, safeStorage, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, safeStorage, session, shell, Tray } from 'electron'
 import { join } from 'node:path'
-import type { CraftEvents } from '@shared/types'
+import type { AppSettings, CraftEvents } from '@shared/types'
 import { CraftCore } from './CraftCore'
 import { buildApi } from './ipc'
 import { electronHost, registerIpc } from './electronHost'
@@ -19,6 +19,10 @@ const logger = new Logger(join(app.getPath('userData'), 'logs'))
 let mainWindow: BrowserWindow | null = null
 let core: CraftCore | null = null
 let quitting = false
+let tray: Tray | null = null
+/** Started by the OS at login: stay in the tray until the user opens the window. */
+const startedHidden = process.argv.includes('--hidden')
+let trayHintShown = false
 
 // An uncaught exception stops the servers (worlds saved) and exits with code 1 instead of running on in an
 // unknown state; a stray rejected promise is logged and shown. See fatal.ts.
@@ -38,6 +42,56 @@ function send<E extends keyof CraftEvents>(event: E, payload: CraftEvents[E]): v
 function send(event: 'toast', payload: { kind: string; title: string; message?: string }): void;
 function send(event: string, payload: unknown): void {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(event, payload)
+}
+
+function iconPath(): string {
+  return app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(__dirname, '../../build/icon.png')
+}
+
+function showWindow(): void {
+  if (!mainWindow) createWindow()
+  if (mainWindow?.isMinimized()) mainWindow.restore()
+  mainWindow?.show()
+  mainWindow?.focus()
+}
+
+/** The tray icon: open the window, how many servers run, stop them all, quit. */
+function updateTray(): void {
+  if (!tray || !core) return
+  const running = core.processes.running()
+  tray.setToolTip(running.length ? t("BlockPilot — запущено серверов: {0}", running.length) : 'BlockPilot')
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: t("Открыть BlockPilot"), click: showWindow },
+      { type: 'separator' },
+      { label: running.length ? t("Запущено серверов: {0}", running.length) : t("Серверы не запущены"), enabled: false },
+      // one by one through the normal stop (worlds saved); the app keeps running
+      { label: t("Остановить все серверы"), enabled: running.length > 0, click: () => void Promise.allSettled(running.map((r) => core!.stopServer(r.id))).then(updateTray) },
+      { type: 'separator' },
+      { label: t("Выйти"), click: () => app.quit() }
+    ])
+  )
+}
+
+function ensureTray(): void {
+  if (tray) return
+  const img = nativeImage.createFromPath(iconPath()).resize({ width: 16, height: 16 })
+  tray = new Tray(img)
+  tray.on('click', showWindow)
+  tray.on('double-click', showWindow)
+  updateTray()
+}
+
+/** Tray and launch at login follow the settings (called on start and after every settings change). */
+function applyDesktopSettings(s: AppSettings): void {
+  if (process.platform === 'win32' || process.platform === 'darwin') {
+    app.setLoginItemSettings({ openAtLogin: !!s.launchAtLogin, args: ['--hidden'] })
+  }
+  if (s.trayOnClose !== false || s.launchAtLogin) ensureTray()
+  else if (tray) {
+    tray.destroy()
+    tray = null
+  }
 }
 
 function createWindow(): void {
@@ -65,7 +119,19 @@ function createWindow(): void {
     }
   })
 
-  mainWindow.once('ready-to-show', () => mainWindow?.show())
+  mainWindow.once('ready-to-show', () => {
+    if (!startedHidden || mainWindow?.isVisible()) mainWindow?.show()
+  })
+  // the cross hides the window into the tray: servers go on running
+  mainWindow.on('close', (e) => {
+    if (quitting || !core || core.settings.get().trayOnClose === false || !tray) return
+    e.preventDefault()
+    mainWindow?.hide()
+    if (!trayHintShown && tray && process.platform === 'win32') {
+      trayHintShown = true
+      tray.displayBalloon({ title: 'BlockPilot', content: t("BlockPilot работает в трее, серверы не остановлены. Выйти — правой кнопкой по значку."), iconType: 'info' })
+    }
+  })
   // External links open in the default browser, never inside the app.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//.test(url)) void shell.openExternal(url)
@@ -87,12 +153,7 @@ function createWindow(): void {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.focus()
-    }
-  })
+  app.on('second-instance', () => showWindow())
 
   app.whenReady().then(() => {
     app.setAppUserModelId('app.blockpilot.desktop')
@@ -155,11 +216,17 @@ if (!app.requestSingleInstanceLock()) {
         cloud,
         botUsername: import.meta.env.MAIN_VITE_TELEGRAM_BOT ?? '',
         // the 24/7 package uploaded by the VPS wizard: bundled into the installer, out/server in development
-        server247Dir: app.isPackaged ? join(process.resourcesPath, 'server247') : join(app.getAppPath(), 'out', 'server')
+        server247Dir: app.isPackaged ? join(process.resourcesPath, 'server247') : join(app.getAppPath(), 'out', 'server'),
+        applyDesktopSettings
       }), core.audit),
       () => guard.stopping || quitting
     )
     createWindow()
+    applyDesktopSettings(core.settings.get())
+    // the tray shows how many servers run
+    for (const ev of ['server:state', 'servers:changed'] as const) core.bus.on(ev, () => updateTray())
+    // servers marked «start with BlockPilot»
+    void core.autoStartServers().then(updateTray)
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })
@@ -169,7 +236,11 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', (e) => {
     if (quitting || !core) return
     const running = core.processes.running()
-    if (running.length === 0) return
+    // nothing to stop: let the window close for real (the tray handler keeps it otherwise)
+    if (running.length === 0) {
+      quitting = true
+      return
+    }
     e.preventDefault()
     void (async () => {
       if (core.settings.get().confirmOnQuit && mainWindow) {
@@ -192,6 +263,7 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit()
+    // with a tray the app lives on; without one closing the last window quits
+    if (process.platform !== 'darwin' && !tray) app.quit()
   })
 }

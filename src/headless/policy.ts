@@ -160,6 +160,11 @@ export const RULES: Rules = {
     create: W('server.create', { task: 1, check: checkCreate }),
     inspectModpack: R('server.create', { paths: [0] }),
     exportClientPack: SW('files.view'),
+    playerPack: S('server.view'),
+    pickWorldZip: R('server.create'),
+    templateVersions: R('server.create'),
+    savePlayerPack: SW('files.view'),
+    installPlayerPack: SW('files.view'),
     searchModpacks: R('server.create'),
     modpackVersions: R('server.create'),
     clonePlan: S('server.create', { check: checkClone }),
@@ -167,6 +172,7 @@ export const RULES: Rules = {
     cancelClone: W('server.create')
   },
   players: {
+    analytics: S('players.view'),
     list: S('players.view'),
     inventory: S('players.view'),
     action: SW('players.manage'),
@@ -285,6 +291,17 @@ export const RULES: Rules = {
     areaUndoList: S('backups.view'),
     areaUndo: SW('backups.restore', { lock: 'restore' })
   },
+  drive: {
+    status: R('integrations'),
+    connect: W('integrations'),
+    disconnect: W('integrations'),
+    updateSettings: W('integrations'),
+    serverStatus: S('backups.view'),
+    list: S('backups.view'),
+    upload: SW('backups.manage'),
+    download: SW('backups.manage'),
+    remove: SW('backups.manage')
+  },
   vps: {
     status: R('integrations'),
     install: W('integrations'),
@@ -311,7 +328,9 @@ export const RULES: Rules = {
     rollback: SW('updates.manage', { lock: 'update', task: 2 }),
     setPinned: SW('updates.manage'),
     // lifting a safety block after a manual look at the files: owners only
-    clearRecovery: { perm: 'app.settings', server: 0, audit: true }
+    clearRecovery: { perm: 'app.settings', server: 0, audit: true },
+    migrationPlan: S('updates.manage'),
+    migrate: SW('updates.manage', { lock: 'update', task: 3 })
   },
   world: {
     localWorlds: R('host.files'),
@@ -332,7 +351,12 @@ export const RULES: Rules = {
     endSession: W('any'),
     endUserSessions: W('users.manage'),
     audit: R('audit.view'),
-    changePassword: W('any')
+    changePassword: W('any'),
+    twoFactorStatus: R('any'),
+    twoFactorBegin: W('any'),
+    twoFactorEnable: W('any'),
+    twoFactorDisable: W('any'),
+    twoFactorReset: W('users.manage')
   }
 }
 
@@ -391,6 +415,7 @@ export function filterEvent(u: PolicyUser, event: string, payload: unknown, task
       return server(p?.serverId, 'mods.view')
     case 'backup:status':
     case 'backups:changed':
+    case 'drive:status':
       return server(p?.serverId, 'backups.view')
     case 'progress':
       // a task started by this user, or (no known starter) owners only

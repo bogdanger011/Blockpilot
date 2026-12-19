@@ -304,7 +304,7 @@ export class BackupManager extends EventEmitter {
         t.log(tr(tr("Бэкап ({0}) создан с предупреждением: {1}"), type === 'auto' ? tr("авто") : tr("ручной"), side.warning))
       } else t.log(tr(tr("Бэкап ({0}) создан: {1}"), type === 'auto' ? tr("авто") : tr("ручной"), fileName))
       this.emit('changed', id)
-      return {
+      const info: BackupInfo = {
         id: `${type}/${fileName}`,
         type,
         fileName,
@@ -314,8 +314,11 @@ export class BackupManager extends EventEmitter {
         comment: side.comment,
         scope,
         worlds: side.worlds,
+        serverVersion: side.serverVersion,
         warning: side.warning
       }
+      this.emit('created', id, info)
+      return info
     } catch (err) {
       this.lastError.set(id, (err as Error).message)
       if (type === 'auto') this.scheduleNext(id)
@@ -362,6 +365,11 @@ export class BackupManager extends EventEmitter {
   private async deleteFiles(zipPath: string): Promise<void> {
     await rm(zipPath, { force: true })
     await rm(zipPath.replace(/\.zip$/, '.json'), { force: true })
+  }
+
+  /** Where a server's manual backups live. */
+  manualDir(id: string): string {
+    return this.typeDir(id, 'manual')
   }
 
   resolve(id: string, backupId: string): string {

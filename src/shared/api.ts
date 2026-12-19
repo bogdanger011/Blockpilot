@@ -1,6 +1,17 @@
 // The typed contract between renderer and main process.
 // Every method of `InvokeApi` becomes an IPC channel named `<namespace>.<method>`.
 import type {
+  PlayerAnalytics,
+  MigrationPlan,
+  MigrationResult,
+  WorldZipInfo,
+  PlayerPackInfo,
+  ModpackPage,
+  ModpackQuery,
+  DriveBackup,
+  DriveServerStatus,
+  DriveSettings,
+  DriveStatus,
   ProtectionStatus,
   AreaPreview,
   AreaSpec,
@@ -27,9 +38,8 @@ import type {
   TelegramStatus,
   TunnelStatus,
   ClientPackResult,
-  ModpackHit,
   ModpackInfo,
-  ModpackVersion,
+  ModpackSource, ModpackVersion,
   UpdateCenterStatus,
   WatchdogStatus,
   UpdateCheck,
@@ -132,10 +142,20 @@ export interface InvokeApi {
     inspectModpack(path: string): Promise<ModpackInfo>
     /** «Сборка для друга»: asks where to save and writes a client .mrpack from the server's mods (null = cancelled). */
     exportClientPack(id: string, address?: string): Promise<ClientPackResult | null>
-    /** Modrinth modpack catalog (Fabric/Forge/NeoForge). */
-    searchModpacks(query: string): Promise<ModpackHit[]>
+    /** «Pack for players»: what the server's players need and whether it is in this computer's Minecraft. */
+    playerPack(id: string): Promise<PlayerPackInfo>
+    /** Paper versions every plugin of the template has a file for, newest first. */
+    templateVersions(template: string): Promise<CatalogVersion[]>
+    /** Picks a world .zip for a move (Aternos «Download»…) and reads its name and version; null = cancelled. */
+    pickWorldZip(): Promise<WorldZipInfo | null>
+    /** Saves the players' pack file (the original pack, or one made from the server's mods); null = cancelled. */
+    savePlayerPack(id: string): Promise<string | null>
+    /** Installs the pack into this computer's Minecraft (desktop app); progress comes as `progress` events. */
+    installPlayerPack(id: string, taskId: string): Promise<{ profileName: string; manual: number; versionId: string; tlauncher: boolean; tlauncherMods: boolean }>
+    /** Modpack catalog (Fabric/Forge/NeoForge) of Modrinth (default) or CurseForge. */
+    searchModpacks(query: ModpackQuery, source?: ModpackSource): Promise<ModpackPage>
     /** Versions of a catalog modpack that can run as a server, newest first. */
-    modpackVersions(projectId: string): Promise<ModpackVersion[]>
+    modpackVersions(projectId: string, source?: ModpackSource): Promise<ModpackVersion[]>
     /** «Создать копию»: what the copy would take and whether it can be made (nothing is written). */
     clonePlan(id: string, input: CloneInput): Promise<ClonePlan>
     /** Makes an independent copy; progress comes as `progress` events with this taskId. */
@@ -144,6 +164,8 @@ export interface InvokeApi {
   }
   players: {
     list(id: string): Promise<PlayerInfo[]>
+    /** Online by hour and day, the peak, who came back, the top by play time (last `days` days). */
+    analytics(id: string, days: number): Promise<PlayerAnalytics>
     inventory(id: string, player: string): Promise<PlayerInventory>
     action(id: string, action: PlayerAction): Promise<CommandResult>
     /** Item textures as data: URLs (vanilla from the official client jar, modded from mod jars); null = none. */
@@ -252,7 +274,8 @@ export interface InvokeApi {
     catalogInfo(id: string): Promise<{ sources: CatalogSource[]; categories: Record<CatalogSource, string[]> }>
     searchCatalog(id: string, query: CatalogQuery): Promise<CatalogPage>
     /** CurseForge needs the user's own API key (console.curseforge.com). */
-    curseforgeStatus(): Promise<{ configured: boolean }>
+    /** configured: the user's own key; builtin: the official build carries a key (CurseForge works without one). */
+    curseforgeStatus(): Promise<{ configured: boolean; builtin?: boolean }>
     /** Checks and saves the key ('' removes it). */
     setCurseforgeKey(key: string): Promise<{ configured: boolean }>
     /** Curated collections that fit this server. */
@@ -314,6 +337,24 @@ export interface InvokeApi {
     check(sshPassword?: string): Promise<boolean>
     forget(): Promise<void>
   }
+  /** Copies of backups in the user's own Google Drive. */
+  drive: {
+    /** available: this build can sign in to Google; connected: a Drive is linked. */
+    status(): Promise<DriveStatus>
+    /** Opens Google's sign-in in the browser and waits for the user to allow access. */
+    connect(): Promise<DriveStatus>
+    /** Forgets the Drive here and revokes the access at Google. The copies on the Drive stay. */
+    disconnect(): Promise<DriveStatus>
+    updateSettings(patch: Partial<DriveSettings>): Promise<DriveSettings>
+    /** The server's last copy: uploading, done or failed (also comes as `drive:status`). */
+    serverStatus(id: string): Promise<DriveServerStatus>
+    list(id: string): Promise<DriveBackup[]>
+    /** Copies a backup now, whatever the schedule. */
+    upload(id: string, backupId: string): Promise<void>
+    /** Takes a copy back into the server's backups; returns its backup id, for the usual restore. */
+    download(id: string, fileId: string): Promise<string>
+    remove(id: string, fileId: string): Promise<void>
+  }
   /** The journal of actions: the app, the 24/7 panel, Telegram commands and system events. */
   journal: {
     list(filter?: AuditFilter, limit?: number): Promise<AuditEntry[]>
@@ -338,6 +379,15 @@ export interface InvokeApi {
     endUserSessions(userId: string): Promise<number>
     audit(limit?: number, userId?: string, serverId?: string): Promise<AuditEntry[]>
     changePassword(oldPassword: string, newPassword: string): Promise<void>
+    /** Two-factor sign-in (TOTP) of the current user. */
+    twoFactorStatus(): Promise<{ enabled: boolean; recoveryLeft: number }>
+    /** A new secret and its otpauth:// link for the QR code; on only after twoFactorEnable. */
+    twoFactorBegin(): Promise<{ secret: string; uri: string }>
+    /** Confirms with a code from the app; returns 10 one-time recovery codes (shown once). */
+    twoFactorEnable(code: string): Promise<string[]>
+    twoFactorDisable(password: string, code: string): Promise<void>
+    /** Owner: turn off another user's 2FA (lost phone). */
+    twoFactorReset(userId: string): Promise<void>
   }
   watchdog: {
     /** Health, attempts, the next planned attempt and the history. */
@@ -360,6 +410,10 @@ export interface InvokeApi {
     setPinned(id: string, key: string, pinned: boolean): Promise<string[]>
     /** The owner checked the files after a failed automatic recovery: allow starting again. */
     clearRecovery(id: string): Promise<void>
+    /** What moving to another Minecraft version would do to each mod and plugin (nothing changes). */
+    migrationPlan(id: string, to: string): Promise<MigrationPlan>
+    /** One-click version change with a test start; a failed start puts everything back (world too). */
+    migrate(id: string, to: string, disableMissing: boolean, taskId: string): Promise<MigrationResult>
   }
   world: {
     /** Singleplayer worlds found in the launchers on this computer (official, Prism, Modrinth App, CurseForge). */
@@ -450,9 +504,14 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
     'clonePlan',
     'clone',
     'cancelClone',
-    'exportClientPack'
+    'exportClientPack',
+    'playerPack',
+    'pickWorldZip',
+    'templateVersions',
+    'savePlayerPack',
+    'installPlayerPack'
   ],
-  players: ['list', 'inventory', 'action', 'itemIcons', 'rollbackPreview', 'rollback', 'rollbackUndoList', 'rollbackUndo', 'rollbackTimeline'],
+  players: ['analytics', 'list', 'inventory', 'action', 'itemIcons', 'rollbackPreview', 'rollback', 'rollbackUndoList', 'rollbackUndo', 'rollbackTimeline'],
   cloud: ['status', 'acceptConsent', 'decline', 'refresh', 'linkTelegram', 'openBot', 'openRollback'],
   tools: ['status', 'install', 'sparkProfile', 'chunky', 'acceptBluemap', 'resetDimension'],
   telegram: ['status', 'setToken', 'clear', 'link', 'setEvents', 'setBridge', 'test'],
@@ -485,10 +544,11 @@ export const API_METHODS: { [NS in Namespace]: (keyof InvokeApi[NS])[] } = {
   properties: ['get', 'save'],
   backups: ['list', 'status', 'createManual', 'runAutoNow', 'restore', 'remove', 'reveal', 'updateSettings', 'areaPreview', 'areaRollback', 'areaUndoList', 'areaUndo'],
   watchdog: ['status', 'check', 'reset'],
-  access: ['me', 'users', 'updateUser', 'removeUser', 'invite', 'invites', 'revokeInvite', 'sessions', 'endSession', 'endUserSessions', 'audit', 'changePassword'],
-  updates: ['status', 'check', 'apply', 'rollback', 'setPinned', 'clearRecovery'],
+  access: ['me', 'users', 'updateUser', 'removeUser', 'invite', 'invites', 'revokeInvite', 'sessions', 'endSession', 'endUserSessions', 'audit', 'changePassword', 'twoFactorStatus', 'twoFactorBegin', 'twoFactorEnable', 'twoFactorDisable', 'twoFactorReset'],
+  updates: ['status', 'check', 'apply', 'rollback', 'setPinned', 'clearRecovery', 'migrationPlan', 'migrate'],
   world: ['localWorlds', 'importLocal', 'importPick', 'exportZip', 'exportToGame'],
   vps: ['status', 'install', 'password', 'resetPassword', 'openPanel', 'check', 'forget'],
+  drive: ['status', 'connect', 'disconnect', 'updateSettings', 'serverStatus', 'list', 'upload', 'download', 'remove'],
   journal: ['list', 'clear', 'export']
 }
 
@@ -507,5 +567,6 @@ export const EVENT_NAMES: (keyof CraftEvents)[] = [
   'cloud',
   'tunnel',
   'vps:log',
+  'drive:status',
   'protection'
 ]

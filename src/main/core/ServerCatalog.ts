@@ -120,9 +120,9 @@ export async function catalogVersions(type: CatalogType, includeUnstable = false
 }
 
 /** Runs an installer jar (`--installServer`) and streams its last output line as progress. */
-function runInstaller(javaPath: string, installer: string, dir: string, label: string, onProgress: Progress): Promise<void> {
+function runInstaller(javaPath: string, installer: string, dir: string, label: string, onProgress: Progress, args: string[] = ['--installServer']): Promise<void> {
   return new Promise<void>((resolve, reject) => {
-    const p = spawn(javaPath || 'java', ['-jar', installer, '--installServer'], { cwd: dir, windowsHide: true, env: javaEnv() })
+    const p = spawn(javaPath || 'java', ['-jar', installer, ...args], { cwd: dir, windowsHide: true, env: javaEnv() })
     let tail = ''
     const onOut = (d: Buffer) => {
       tail = (tail + d.toString()).slice(-4000)
@@ -134,6 +134,22 @@ function runInstaller(javaPath: string, installer: string, dir: string, label: s
     p.on('error', reject)
     p.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(t("Установщик {0} завершился с кодом {1}:\n{2}", label, code, tail.slice(-800))))))
   })
+}
+
+/**
+ * Installs Forge or NeoForge into a game folder (.minecraft) with the official installer's client mode.
+ * Returns the version id it created (e.g. "1.20.1-forge-47.3.0", "neoforge-21.1.77").
+ */
+export async function installClientLoader(type: 'forge' | 'neoforge', mcVersion: string, loaderVersion: string, mcDir: string, javaPath: string, workDir: string, onProgress: Progress): Promise<string> {
+  const full = type === 'forge' ? `${mcVersion}-${loaderVersion}` : loaderVersion
+  const url =
+    type === 'forge'
+      ? `https://maven.minecraftforge.net/net/minecraftforge/forge/${full}/forge-${full}-installer.jar`
+      : `https://maven.neoforged.net/releases/net/neoforged/neoforge/${full}/neoforge-${full}-installer.jar`
+  const installer = join(workDir, `${type}-${full}-installer.jar`)
+  await downloadFile(url, installer, { hash: await mavenSha1(url), onProgress: pct(onProgress, type === 'forge' ? 'Forge' : 'NeoForge') })
+  await runInstaller(javaPath, installer, workDir, type === 'forge' ? 'Forge' : 'NeoForge', onProgress, ['--installClient', mcDir])
+  return type === 'forge' ? `${mcVersion}-forge-${loaderVersion}` : `neoforge-${loaderVersion}`
 }
 
 /** Maven repositories publish "<file>.sha1" next to every artifact. */

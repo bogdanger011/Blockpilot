@@ -23,7 +23,11 @@ const TEXT = {
     taken: 'Это имя уже занято',
     rate: 'Слишком много попыток. Подождите {0} с.',
     error: 'Не удалось войти: {0}',
-    hint: 'Пароль показан в консоли при первом запуске. Забыли — запустите на сервере: blockpilot-server --reset-password'
+    hint: 'Пароль показан в консоли при первом запуске. Забыли — запустите на сервере: blockpilot-server --reset-password',
+    totpCode: 'Код из приложения-аутентификатора',
+    codeHint: 'или один из резервных кодов',
+    needCode: 'Введите код из приложения',
+    badCode: 'Код не подошёл. Введите новый код из приложения'
   },
   en: {
     title: 'Sign in to BlockPilot',
@@ -47,7 +51,11 @@ const TEXT = {
     taken: 'This username is taken',
     rate: 'Too many attempts. Wait {0} s.',
     error: 'Could not sign in: {0}',
-    hint: 'The password was printed in the console on the first start. Forgot it? Run on the server: blockpilot-server --reset-password'
+    hint: 'The password was printed in the console on the first start. Forgot it? Run on the server: blockpilot-server --reset-password',
+    totpCode: 'Code from your authenticator app',
+    codeHint: 'or one of the recovery codes',
+    needCode: 'Enter the code from your app',
+    badCode: 'Wrong code. Enter a new code from the app'
   }
 }
 
@@ -64,7 +72,7 @@ export function LOGIN_HTML(lang: 'ru' | 'en'): string {
 <link rel="stylesheet" href="/login.css" />
 </head>
 <body>
-<div class="card" id="card" data-wrong="${esc(x.wrong)}" data-rate="${esc(x.rate)}" data-error="${esc(x.error)}" data-disabled="${esc(x.disabled)}" data-mismatch="${esc(x.mismatch)}" data-bad-invite="${esc(x.badInvite)}" data-taken="${esc(x.taken)}">
+<div class="card" id="card" data-wrong="${esc(x.wrong)}" data-rate="${esc(x.rate)}" data-error="${esc(x.error)}" data-disabled="${esc(x.disabled)}" data-mismatch="${esc(x.mismatch)}" data-bad-invite="${esc(x.badInvite)}" data-taken="${esc(x.taken)}" data-need-code="${esc(x.needCode)}" data-bad-code="${esc(x.badCode)}">
   <div class="logo"><span class="cube"></span><b>BlockPilot</b></div>
   <form id="f">
     <h1>${esc(x.title)}</h1>
@@ -73,6 +81,10 @@ export function LOGIN_HTML(lang: 'ru' | 'en'): string {
     <input id="u" name="username" autocomplete="username" maxlength="32" autocapitalize="off" spellcheck="false" />
     <label for="p">${esc(x.password)}</label>
     <input id="p" name="password" type="password" autocomplete="current-password" autofocus required maxlength="200" />
+    <div id="cw" hidden>
+      <label for="c">${esc(x.totpCode)} <span class="opt">· ${esc(x.codeHint)}</span></label>
+      <input id="c" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" autocapitalize="off" spellcheck="false" />
+    </div>
     <button id="b" type="submit">${esc(x.login)}</button>
     <p id="e" class="err" role="alert"></p>
     <p class="hint">${esc(x.hint)}</p>
@@ -109,6 +121,8 @@ export const LOGIN_JS = `(() => {
   if (location.hash === '#invite') show(true)
   const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-blockpilot': '1' }, body: JSON.stringify(body) })
   const why = (res, j) => res.status === 429 ? card.dataset.rate.replace('{0}', j.retryAfter || 60)
+    : j.error === 'code' ? card.dataset.needCode
+    : j.error === 'badcode' ? card.dataset.badCode
     : res.status === 401 ? card.dataset.wrong
     : res.status === 403 && j.error === 'disabled' ? card.dataset.disabled
     : j.error === 'invite' ? card.dataset.badInvite
@@ -119,11 +133,13 @@ export const LOGIN_JS = `(() => {
     const b = $('b'), e = $('e')
     b.disabled = true; e.textContent = ''
     try {
-      const res = await post('/auth/login', { username: $('u').value.trim(), password: $('p').value })
+      const res = await post('/auth/login', { username: $('u').value.trim(), password: $('p').value, code: $('c').value.trim() })
       const j = await res.json().catch(() => ({}))
       if (res.ok) { location.replace('/'); return }
       e.textContent = why(res, j)
-      $('p').select()
+      // the password was right and 2FA is on: ask for the code, keep the password
+      if (j.error === 'code' || j.error === 'badcode') { $('cw').hidden = false; $('c').value = ''; $('c').focus() }
+      else $('p').select()
     } catch (err) {
       e.textContent = card.dataset.error.replace('{0}', err.message)
     } finally { b.disabled = false }

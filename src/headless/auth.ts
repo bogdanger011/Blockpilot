@@ -6,7 +6,7 @@
 // The single-password file of earlier versions is migrated on first start: its password becomes the
 // owner account «owner» (signing in with the password alone keeps working), its sessions stay valid,
 // and the original file is kept as a backup.
-import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto'
 import { chmodSync, closeSync, copyFileSync, fstatSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import {
   OWNER_ONLY,
@@ -35,6 +35,8 @@ export interface StoredUser extends AccessGrants {
   createdAt: number
   createdBy?: string
   lastActiveAt?: number
+  /** Two-factor sign-in (TOTP). `recovery`: SHA-256 of the unused one-time codes. */
+  totp?: { secret: string; since: number; recovery: string[]; lastStep?: number }
 }
 
 interface StoredSession {
@@ -118,6 +120,75 @@ export function generatePassword(): string {
  */
 export function generateInviteCode(): string {
   return 'BP-' + randomGroups().toUpperCase()
+}
+
+// ---------------------------------------------------------------- TOTP (RFC 6238)
+// 30-second steps, 6 digits, HMAC-SHA1: what Google Authenticator, Aegis, 2FAS and the rest all speak.
+
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+
+export function base32Encode(buf: Buffer): string {
+  let bits = 0
+  let value = 0
+  let out = ''
+  for (const byte of buf) {
+    value = (value << 8) | byte
+    bits += 8
+    while (bits >= 5) {
+      out += B32[(value >>> (bits - 5)) & 31]
+      bits -= 5
+    }
+  }
+  if (bits > 0) out += B32[(value << (5 - bits)) & 31]
+  return out
+}
+
+function base32Decode(s: string): Buffer {
+  let bits = 0
+  let value = 0
+  const out: number[] = []
+  for (const ch of s.replace(/=+$/, '').toUpperCase()) {
+    const i = B32.indexOf(ch)
+    if (i < 0) continue
+    value = (value << 5) | i
+    bits += 5
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 255)
+      bits -= 8
+    }
+  }
+  return Buffer.from(out)
+}
+
+/** The 6-digit code of one 30-second step. */
+export function totpCode(secret: string, step: number): string {
+  const counter = Buffer.alloc(8)
+  counter.writeBigUInt64BE(BigInt(step))
+  const h = createHmac('sha1', base32Decode(secret)).update(counter).digest()
+  const o = h[h.length - 1] & 15
+  const n = ((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]
+  return String(n % 1_000_000).padStart(6, '0')
+}
+
+/** The step a code belongs to (this one, or one either side for clock drift), or null. Used steps never match again. */
+export function totpMatch(secret: string, code: string, now: number, lastStep = -1): number | null {
+  const c = code.replace(/\s+/g, '')
+  if (!/^\d{6}$/.test(c)) return null
+  const step = Math.floor(now / 30_000)
+  for (const s of [step, step - 1, step + 1]) {
+    if (s <= lastStep) continue
+    const want = Buffer.from(totpCode(secret, s))
+    if (timingSafeEqual(want, Buffer.from(c))) return s
+  }
+  return null
+}
+
+const RECOVERY_COUNT = 10
+const normRecovery = (code: string) => code.trim().toLowerCase().replace(/[^a-z0-9]/g, '')
+
+/** 10 one-time recovery codes, 2 groups of 5 (~49 bits each), shown once. */
+function newRecoveryCodes(): string[] {
+  return Array.from({ length: RECOVERY_COUNT }, () => randomGroups().split('-').slice(0, 2).join('-'))
 }
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
@@ -273,6 +344,8 @@ export class Auth {
     }
     owner.password = hashPassword(password)
     owner.status = 'active'
+    // whoever runs the server console may sign in: a lost phone must not lock the owner out for good
+    delete owner.totp
     const id = owner.id
     this.data.sessions = this.data.sessions.filter((s) => s.userId !== id)
     this.save()
@@ -315,7 +388,7 @@ export class Auth {
    * Returns a session token on success. An empty username means the owner account the old single password
    * became, so signing in the way earlier versions did keeps working.
    */
-  login(password: string, ip: string, agent: string, username = ''): { token?: string; retryAfter?: number; disabled?: boolean } {
+  login(password: string, ip: string, agent: string, username = '', code = ''): { token?: string; retryAfter?: number; disabled?: boolean; needCode?: boolean; wrongCode?: boolean } {
     this.reload()
     const wait = this.retryAfter(ip)
     if (wait !== null) return { retryAfter: wait }
@@ -327,8 +400,90 @@ export class Auth {
       return {}
     }
     if (user.status !== 'active') return { disabled: true }
+    if (user.totp) {
+      // the password was right; the second factor is a step of its own (not a failure until a code is wrong)
+      if (!code) return { needCode: true }
+      if (!this.useSecondFactor(user, code)) {
+        this.fail(ip)
+        return { wrongCode: true }
+      }
+    }
     this.failures.delete(ip)
     return { token: this.newSession(user, ip, agent) }
+  }
+
+  /** A current authenticator code, or one of the unused recovery codes (then used up). */
+  private useSecondFactor(user: StoredUser, code: string): boolean {
+    const totp = user.totp
+    if (!totp || typeof code !== 'string' || code.length > 40) return false
+    const step = totpMatch(totp.secret, code, this.now(), totp.lastStep ?? -1)
+    if (step !== null) {
+      totp.lastStep = step
+      this.save()
+      return true
+    }
+    const h = sha(normRecovery(code))
+    const i = totp.recovery.findIndex((r) => timingSafeEqual(Buffer.from(r), Buffer.from(h)))
+    if (i < 0) return false
+    totp.recovery.splice(i, 1)
+    this.save()
+    return true
+  }
+
+  // ------------------------------------------------------------------ two-factor sign-in
+
+  private pendingTotp = new Map<string, { secret: string; at: number }>()
+
+  twoFactorStatus(user: StoredUser): { enabled: boolean; recoveryLeft: number } {
+    this.reload()
+    const u = this.data.users.find((x) => x.id === user.id)
+    return { enabled: !!u?.totp, recoveryLeft: u?.totp?.recovery.length ?? 0 }
+  }
+
+  /** A new secret to scan; it takes effect only after twoFactorEnable confirms a code from it. */
+  twoFactorBegin(user: StoredUser): { secret: string; uri: string } {
+    const secret = base32Encode(randomBytes(20))
+    this.pendingTotp.set(user.id, { secret, at: this.now() })
+    const label = encodeURIComponent(`BlockPilot:${user.username}`)
+    return { secret, uri: `otpauth://totp/${label}?secret=${secret}&issuer=BlockPilot&algorithm=SHA1&digits=6&period=30` }
+  }
+
+  /** Confirms the scanned secret with a code from the app; returns the recovery codes (shown once). */
+  twoFactorEnable(user: StoredUser, code: string): string[] {
+    this.reload()
+    const u = this.data.users.find((x) => x.id === user.id)
+    const pending = this.pendingTotp.get(user.id)
+    if (!u || !pending || this.now() - pending.at > 15 * 60_000) throw new AuthError('invalid', tr("Начните настройку заново: код для сканирования устарел"))
+    const step = totpMatch(pending.secret, String(code ?? ''), this.now())
+    if (step === null) throw new AuthError('wrong', tr("Код не подошёл. Проверьте, что время на телефоне выставлено автоматически, и введите новый код"))
+    const recovery = newRecoveryCodes()
+    u.totp = { secret: pending.secret, since: this.now(), recovery: recovery.map((r) => sha(normRecovery(r))), lastStep: step }
+    this.pendingTotp.delete(user.id)
+    this.save()
+    return recovery
+  }
+
+  /** Turns 2FA off for yourself: needs the password and a current (or recovery) code. */
+  twoFactorDisable(user: StoredUser, password: string, code: string): void {
+    this.reload()
+    const u = this.data.users.find((x) => x.id === user.id)
+    if (!u?.totp) return
+    if (typeof password !== 'string' || !verifyPassword(password, u.password)) throw new AuthError('wrong', tr("Неверный пароль"))
+    if (!this.useSecondFactor(u, code)) throw new AuthError('wrong', tr("Код не подошёл"))
+    delete u.totp
+    this.save()
+  }
+
+  /** An owner turns off another user's 2FA (lost phone). The user is signed out everywhere. */
+  twoFactorReset(by: StoredUser, id: string): void {
+    this.reload()
+    if (by.role !== 'owner') throw new AuthError('forbidden', tr("Сбросить двухфакторный вход может только владелец"))
+    if (by.id === id) throw new AuthError('forbidden', tr("Свой двухфакторный вход отключите сами или сбросьте пароль на сервере: blockpilot-server --reset-password"))
+    const u = this.data.users.find((x) => x.id === id)
+    if (!u) throw new AuthError('not-found', tr("Пользователь не найден"))
+    delete u.totp
+    this.save()
+    this.dropSessions((s) => s.userId === id)
   }
 
   /** The user behind a session cookie, re-read from the trusted store on every request. */
@@ -491,6 +646,7 @@ export class Auth {
       createdAt: u.createdAt,
       createdBy: u.createdBy,
       lastActiveAt: u.lastActiveAt,
+      twoFactor: !!u.totp,
       sessions: this.data.sessions.filter((s) => s.userId === u.id && t - s.lastSeen < SESSION_TTL).length
     }
   }

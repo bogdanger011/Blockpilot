@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
-import { compareVersions, exportWorldToSaves, exportWorldZip, importWorld, listLocalWorlds, readLevel, savesRoots } from '../src/main/core/WorldTransfer'
+import { compareVersions, exportWorldToSaves, exportWorldZip, importWorld, inspectWorldZip, listLocalWorlds, readLevel, savesRoots } from '../src/main/core/WorldTransfer'
 import { createZip, walkFiles } from '../src/main/core/safeZip'
 import { listTopLevel, openZip } from '../src/main/core/zip'
 
@@ -131,5 +131,22 @@ describe('world transfer', () => {
     expect(p1.endsWith('Server World')).toBe(true)
     expect(p2.endsWith('Server World (2)')).toBe(true)
     expect(readFileSync(join(p2, 'DIM1', 'region', 'r.0.0.mca'), 'utf8')).toBe('end')
+  })
+})
+
+describe('world zip from Aternos', () => {
+  it('reads the name and version of the shallowest level.dat without unpacking', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'atz-'))
+    const src = join(dir, 'src')
+    makeWorld(join(src, 'world'), 'Our SMP', '1.21.1')
+    // a deeper level.dat (a datapack or a backup inside the world) must not win
+    makeWorld(join(src, 'world', 'backups', 'old'), 'Old', '1.16.5')
+    const zip = join(dir, 'aternos.zip')
+    await createZip(zip, await walkFiles(src, ''))
+    expect(await inspectWorldZip(zip)).toMatchObject({ name: 'Our SMP', version: '1.21.1', folder: 'world' })
+    const bad = join(dir, 'bad.zip')
+    writeFileSync(join(dir, 'x.txt'), 'x')
+    await createZip(bad, [{ abs: join(dir, 'x.txt'), name: 'x.txt', size: 1, mtime: new Date() }])
+    await expect(inspectWorldZip(bad)).rejects.toThrow(/level\.dat/)
   })
 })

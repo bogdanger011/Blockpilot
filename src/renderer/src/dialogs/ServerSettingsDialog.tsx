@@ -156,6 +156,13 @@ export function ServerSettingsDialog({ id }: { id: string }) {
             </span>
             <Toggle checked={cfg.autoRestart} onChange={(v) => set('autoRestart', v)} />
           </label>
+          <label className="flex items-center justify-between">
+            <span>
+              {t("Запускать вместе с BlockPilot")}
+              <span className="block text-[11px] text-ink-3">{t("С «Запуском вместе с Windows» в настройках программы сервер работает сам после включения компьютера")}</span>
+            </span>
+            <Toggle checked={!!cfg.startOnLaunch} onChange={(v) => set('startOnLaunch', v)} />
+          </label>
         </div>
         <SleepSection value={cfg.sleep} onChange={(v) => set('sleep', v)} />
         <ScheduleSection value={cfg.schedule} onChange={(v) => set('schedule', v)} />

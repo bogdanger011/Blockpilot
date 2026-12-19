@@ -1,10 +1,13 @@
 // Implements the typed API (shared/api.ts) on top of CraftCore + Electron dialogs/shell
 // and registers every method as an ipcMain handler named `<namespace>.<method>`.
-import { listLocalWorlds } from './core/WorldTransfer'
+import { serverTemplate } from '@shared/templates'
+import { DRIVE_DEFAULTS, googleApp } from './core/DriveBackups'
+import { inspectWorldZip, listLocalWorlds } from './core/WorldTransfer'
 import { bedrockStatus, installBedrock } from './core/Bedrock'
 import type { Host, UpdaterLike } from './host'
 import { cpus, homedir, release } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { copyFile, rm } from 'node:fs/promises'
 import type { ApiImpl } from '@shared/api'
 import type { ModFolder, VpsSaved } from '@shared/types'
 import { JsonStore } from './core/Store'
@@ -13,10 +16,12 @@ import { probeJava } from './core/JavaDetector'
 import { detectAllJava, javaRequirement } from './core/JavaInstaller'
 import { inspectServerFolder } from './core/ServerDetector'
 import { catalogVersions } from './core/ServerCatalog'
+import { getJson } from './core/http'
 import { isExecutableFile, safeResolve } from './core/FileManager'
 import { inspectMrpack, modpackVersions, searchModpacks } from './core/Modpack'
 import { buildClientPack } from './core/ClientPack'
 import { curseForgeCategories, validateCurseForgeKey } from './core/CurseForge'
+import { curseForgeModpackVersions, inspectCfPack, searchCurseForgeModpacks } from './core/CurseForgeModpack'
 import { CATEGORIES, catalogSources, featuredCollections, installFromCatalog, installedNames, isInstalled, searchCatalog } from './core/Catalog'
 import type { CatalogHit, CatalogQuery } from '@shared/types'
 import { lanIpFor, vpnAddresses } from './core/NetworkHelper'
@@ -37,6 +42,8 @@ export interface AppServices {
   botUsername: string
   /** Folder with the 24/7 package (blockpilot-server.cjs, renderer/, install-linux.sh…) for the VPS wizard. */
   server247Dir?: string
+  /** Desktop app: tray and launch-at-login follow the settings. */
+  applyDesktopSettings?: (s: import('@shared/types').AppSettings) => void
 }
 
 const webOnly = (): never => {
@@ -62,7 +69,18 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
   let vpsFile: JsonStore<{ saved?: VpsSaved }> | null = null
   const vpsStore = () => (vpsFile ??= new JsonStore<{ saved?: VpsSaved }>(join(host.userDataDir, 'vps.json'), {}))
   /** One SSH tunnel to the 24/7 panel, reused while it stays up. */
+  const driveStatus = () => ({
+    available: core.drive.available,
+    connected: core.secrets.has('gdrive'),
+    email: core.secrets.get('gdrive-email'),
+    settings: { ...DRIVE_DEFAULTS, ...core.settings.get().drive },
+    canConnect: host.kind === 'desktop'
+  })
+  /** World zips picked with servers.pickWorldZip: the only ones servers.create may move in. */
+  const pickedWorlds = new Set<string>()
   let panelTunnel: import('./core/VpsInstaller').PanelTunnel | null = null
+  /** One install at a time: closing the wizard does not stop the one already running. */
+  let vpsInstalling = false
   const tunnelToPanel = async (sshPassword?: unknown) => {
     const saved = vpsStore().get().saved
     if (!saved?.panelUrl) throw new Error(t("Сначала установите BlockPilot на сервер"))
@@ -98,6 +116,7 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
         if (!['auto', 'ru', 'en'].includes(next.language)) next.language = 'auto'
         next.backupMirror = typeof next.backupMirror === 'string' && next.backupMirror.trim() ? next.backupMirror.trim() : undefined
         await core.settings.set(next)
+        services.applyDesktopSettings?.(next)
         core.geo.enabled = next.geoIpEnabled
         applyLanguage(next.language)
         void core.guard.tick() // new thresholds apply at once
@@ -194,13 +213,59 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
         await host.openPath(dirOf(id))
       },
       catalogVersions: (type, unstable) => catalogVersions(type, unstable),
-      create: (input, taskId) => core.createServer(input, taskId).finally(syncCloud),
-      inspectModpack: (path) => inspectMrpack(String(path)),
-      searchModpacks: (query) => searchModpacks(String(query ?? '')),
-      modpackVersions: (projectId) => modpackVersions(String(projectId)),
+      create: (input, taskId) => {
+        // a world to move in must be one the user picked in this session (never an arbitrary path)
+        if (input?.worldZip && !pickedWorlds.has(input.worldZip)) throw new Error(t("Выберите архив с миром ещё раз"))
+        return core.createServer(input, taskId).finally(syncCloud)
+      },
+      inspectModpack: (path) => (/\.zip$/i.test(String(path)) ? inspectCfPack(String(path)) : inspectMrpack(String(path))),
+      searchModpacks: (query, source) => {
+        if (source !== 'curseforge') return searchModpacks(query ?? {})
+        const key = core.curseforgeKey()
+        if (!key) throw new Error(t("Сборки CurseForge недоступны: нет ключа CurseForge. Добавьте свой ключ в «Моды и плагины» → CurseForge"))
+        return searchCurseForgeModpacks(key, query ?? {})
+      },
+      modpackVersions: (projectId, source) => {
+        if (source !== 'curseforge') return modpackVersions(String(projectId))
+        const key = core.curseforgeKey()
+        if (!key) throw new Error(t("Сборки CurseForge недоступны: нет ключа CurseForge. Добавьте свой ключ в «Моды и плагины» → CurseForge"))
+        return curseForgeModpackVersions(key, String(projectId))
+      },
       clonePlan: (id, input) => core.clonePlan(id, input),
       clone: (id, input, taskId) => core.cloneServer(id, input, taskId).finally(syncCloud),
       cancelClone: (taskId) => core.cancelClone(taskId),
+      playerPack: (id) => core.playerPackInfo(id),
+      templateVersions: async (id) => {
+        const tpl = serverTemplate(String(id))
+        if (!tpl) throw new Error('bad template')
+        const all = (await catalogVersions('paper', false)).filter((v) => v.stable)
+        if (!tpl.plugins.length) return all
+        // a version counts when Modrinth has a Paper/Bukkit file of every plugin for it
+        const lists = await Promise.all(tpl.plugins.map((p) => getJson<{ game_versions: string[] }>(`https://api.modrinth.com/v2/project/${encodeURIComponent(p.id)}`).then((r) => new Set(r.game_versions))))
+        return all.filter((v) => lists.every((l) => l.has(v.id)))
+      },
+      pickWorldZip: async () => {
+        const p = await host.selectFile(t("Архив с миром (.zip): на Aternos — «Миры» → скачать"), undefined, [{ name: 'ZIP', extensions: ['zip'] }])
+        if (!p) return null
+        const info = await inspectWorldZip(p)
+        pickedWorlds.add(p)
+        return { path: p, name: info.name || info.folder, version: info.version, sizeMB: info.sizeMB }
+      },
+      savePlayerPack: async (id) => {
+        const s = core.server(id)
+        const file = await core.playerPackFile(id)
+        const ext = /\.zip$/i.test(file.path) ? 'zip' : 'mrpack'
+        const safe = (s.config.pack?.name ?? s.config.name).replace(/[<>:"/\\|?*]+/g, '').trim() || 'pack'
+        const picked = await host.saveFile(t("Сохранить сборку для игроков"), `${safe}.${ext}`, [{ name: ext === 'zip' ? 'CurseForge modpack' : 'Modrinth modpack', extensions: [ext] }])
+        if (picked) await copyFile(file.path, picked.endsWith(`.${ext}`) ? picked : `${picked}.${ext}`)
+        if (file.temp) await rm(dirname(file.path), { recursive: true, force: true }).catch(() => undefined)
+        return picked || null
+      },
+      installPlayerPack: async (id, taskId) => {
+        if (host.kind !== 'desktop') throw new Error(t("Установить сборку в Minecraft можно только в программе на компьютере игрока"))
+        const r = await core.installPlayerPack(id, String(taskId))
+        return { profileName: r.profileName, manual: r.manual.length, versionId: r.versionId, tlauncher: r.tlauncher, tlauncherMods: r.tlauncherMods }
+      },
       exportClientPack: async (id, address) => {
         const s = core.server(id)
         const safe = s.config.name.replace(/[<>:"/\\|?*]+/g, '').trim() || 'server'
@@ -215,6 +280,49 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       clear: async (days) => core.audit.clear(Date.now() - days * 86_400_000),
       export: async (format, filter) => core.audit.export(format, filter ?? {})
     },
+    drive: {
+      status: () => driveStatus(),
+      connect: async () => {
+        if (host.kind !== 'desktop') throw new Error(t("Подключить Google Drive можно только в программе на компьютере"))
+        const app = googleApp()
+        if (!app) throw new Error(t("Google Drive недоступен в этой сборке"))
+        const { connectGoogleDrive } = await import('./core/GoogleDrive')
+        const r = await connectGoogleDrive(app, (url) => host.openExternal(url))
+        await core.secrets.set('gdrive', r.refreshToken)
+        await core.secrets.set('gdrive-email', r.email)
+        return driveStatus()
+      },
+      disconnect: async () => {
+        const token = core.secrets.get('gdrive')
+        await core.secrets.set('gdrive', undefined)
+        await core.secrets.set('gdrive-email', undefined)
+        if (token) await (await import('./core/GoogleDrive')).revokeGoogleDrive(token)
+        return driveStatus()
+      },
+      updateSettings: async (patch) => {
+        const cur = { ...DRIVE_DEFAULTS, ...core.settings.get().drive }
+        const next = {
+          enabled: typeof patch.enabled === 'boolean' ? patch.enabled : cur.enabled,
+          keep: Math.max(1, Math.min(50, Math.round(Number(patch.keep ?? cur.keep)) || cur.keep)),
+          everyHours: Math.max(1, Math.min(168, Math.round(Number(patch.everyHours ?? cur.everyHours)) || cur.everyHours))
+        }
+        await core.settings.set({ ...core.settings.get(), drive: next })
+        return next
+      },
+      serverStatus: (id) => core.drive.status(id),
+      list: async (id) => (await core.drive.list(id)).map((f) => ({ id: f.id, name: f.name, size: f.size, createdAt: f.createdAt })),
+      upload: async (id, backupId) => {
+        const b = (await core.backups.list(id)).find((x) => x.id === backupId)
+        if (!b) throw new Error(t("Бэкап не найден"))
+        await core.drive.upload(id, b)
+      },
+      download: async (id, fileId) => {
+        const backupId = await core.drive.download(id, fileId)
+        host.send('backups:changed', { serverId: id })
+        return backupId
+      },
+      remove: (id, fileId) => core.drive.remove(fileId)
+    },
     vps: {
       status: () => ({
         available: host.kind === 'desktop' && !!services.server247Dir,
@@ -223,6 +331,9 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       }),
       install: async (input) => {
         if (host.kind !== 'desktop' || !services.server247Dir) throw new Error(t("Установка на VPS доступна только в программе на компьютере"))
+        if (vpsInstalling) throw new Error(t("Установка уже идёт — дождитесь её окончания"))
+        vpsInstalling = true
+        try {
         const { installOnVps } = await import('./core/VpsInstaller')
         const target = {
           host: String(input?.host ?? '').trim(),
@@ -235,12 +346,25 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
         const prev = vpsStore().get().saved
         const pinned = prev && prev.host === target.host && prev.port === target.port ? prev.fingerprint : undefined
         let fp: string | undefined
-        const r = await installOnVps(target, {
+        const opts = {
           packageDir: services.server247Dir,
           pinned,
-          onFingerprint: (f) => (fp = f),
-          log: (line, step) => host.send('vps:log', { line, step })
-        })
+          // the app has no panel password for this server (a first install that failed halfway): make one
+          resetPassword: !core.secrets.has('vps-panel') || prev?.host !== target.host,
+          onFingerprint: (f: string) => (fp = f),
+          log: (line: string, step?: import('./core/VpsInstaller').VpsStep) => host.send('vps:log', { line, step })
+        }
+        let r
+        try {
+          r = await installOnVps(target, opts)
+        } catch (e) {
+          // Oracle Linux images log in as opc: try it when the default ubuntu was refused
+          if (target.user === 'ubuntu' && target.keyPath && /ubuntu, с Oracle Linux — opc|Сервер не принял ключ/.test((e as Error).message)) {
+            host.send('vps:log', { line: t("Пользователь ubuntu не подошёл — пробую opc (образ Oracle Linux)…") })
+            target.user = 'opc'
+            r = await installOnVps(target, opts)
+          } else throw e
+        }
         if (r.password) await core.secrets.set('vps-panel', r.password)
         panelTunnel?.close()
         panelTunnel = null
@@ -261,6 +385,9 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
           }
         })
         return r
+        } finally {
+          vpsInstalling = false
+        }
       },
       password: () => core.secrets.get('vps-panel') ?? null,
       resetPassword: async (sshPassword) => {
@@ -304,7 +431,12 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       endSession: () => webOnly(),
       endUserSessions: () => webOnly(),
       audit: () => [],
-      changePassword: () => webOnly()
+      changePassword: () => webOnly(),
+      twoFactorStatus: () => ({ enabled: false, recoveryLeft: 0 }),
+      twoFactorBegin: () => webOnly(),
+      twoFactorEnable: () => webOnly(),
+      twoFactorDisable: () => webOnly(),
+      twoFactorReset: () => webOnly()
     },
     watchdog: {
       status: (id) => core.watchdogStatus(id),
@@ -317,7 +449,9 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       apply: (id, keys, taskId) => core.applyUpdates(id, keys, taskId),
       rollback: (id, txId, taskId) => core.rollbackUpdate(id, txId, taskId),
       setPinned: (id, key, pinned) => core.setUpdatePinned(id, key, pinned),
-      clearRecovery: (id) => core.clearUpdateRecovery(id)
+      clearRecovery: (id) => core.clearUpdateRecovery(id),
+      migrationPlan: (id, to) => core.migrationPlan(id, String(to)),
+      migrate: (id, to, disableMissing, taskId) => core.migrateVersion(id, String(to), !!disableMissing, String(taskId))
     },
     world: {
       localWorlds: () => listLocalWorlds(),
@@ -347,6 +481,7 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       exportToGame: async (id) => ({ path: await core.exportWorldToGame(id) })
     },
     players: {
+      analytics: (id, days) => core.playerAnalytics(id, Number(days) || 7),
       itemIcons: (id, ids) => {
         const s = core.server(id)
         return core.itemIcons.icons(s.dir, s.config.version, Array.isArray(ids) ? ids.map(String) : [])
@@ -506,11 +641,11 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       searchModrinth: (id, q) => core.mods.searchModrinth(core.modRef(id), q),
       catalogInfo: async (id) => {
         const type = core.server(id).config.type
-        const key = core.secrets.get('curseforge')
+        const key = core.curseforgeKey()
         const cf = key ? await curseForgeCategories(key, type).then((c) => c.map((x) => x.slug), () => [] as string[]) : []
         return { sources: catalogSources(type, !!key), categories: { ...CATEGORIES, curseforge: cf } }
       },
-      curseforgeStatus: async () => ({ configured: core.secrets.has('curseforge') }),
+      curseforgeStatus: async () => ({ configured: core.secrets.has('curseforge'), builtin: !!import.meta.env.MAIN_VITE_CURSEFORGE_KEY }),
       setCurseforgeKey: async (key) => {
         const k = String(key ?? '').trim()
         if (k) await validateCurseForgeKey(k)
@@ -526,7 +661,7 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
           sort: (['relevance', 'downloads', 'newest', 'updated'] as const).find((s) => s === query?.sort) ?? 'relevance',
           offset: Number(query?.offset) || 0
         }
-        const page = await searchCatalog(ref, q, core.secrets.get('curseforge'))
+        const page = await searchCatalog(ref, q, core.curseforgeKey())
         return { ...page, hits: await markInstalled(id, page.hits) }
       },
       featured: async (id) => {
@@ -537,7 +672,7 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       },
       installCatalog: async (id, source, projectId) => {
         if (!['modrinth', 'curseforge', 'hangar', 'spigot'].includes(source)) throw new Error('bad source')
-        return installFromCatalog(core.mods, core.modRef(id), source, String(projectId), core.secrets.get('curseforge'))
+        return installFromCatalog(core.mods, core.modRef(id), source, String(projectId), core.curseforgeKey())
       },
       doctor: (id) => core.doctor.report(core.modRef(id)),
       fixIssues: async (id, modIds) => {
