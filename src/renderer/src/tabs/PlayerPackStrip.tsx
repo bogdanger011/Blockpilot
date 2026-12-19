@@ -55,6 +55,7 @@ export function PlayerPackStrip({ serverId }: { serverId: string }) {
         'success',
         t('Сборка установлена в Minecraft'),
         t('Открой лаунчер Minecraft → профиль «{0}» → Играть. Сервер уже в списке серверов.', r.profileName) +
+          (r.tlauncher ? ' ' + (r.tlauncherMods ? t('В TLauncher выбери версию «{0}».', r.versionId) : t('В TLauncher моды Forge/NeoForge из сборки не подхватятся — играй через официальный лаунчер.')) : '') +
           (r.manual ? ' ' + t('{0} мод(ов) нужно скачать вручную — список в mods-to-download.txt.', r.manual) : '')
       )
       setInfo(await api.servers.playerPack(serverId))

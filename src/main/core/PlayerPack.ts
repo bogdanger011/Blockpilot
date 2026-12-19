@@ -68,7 +68,14 @@ export interface PlayerInstallResult {
   profileName: string
   gameDir: string
   manual: ManualMod[]
+  /** TLauncher is installed: the version shows up in its list too. */
+  tlauncher: boolean
+  /** …and its mods load there (Fabric reads them through fabric.addMods; Forge/NeoForge need the official launcher). */
+  tlauncherMods: boolean
 }
+
+/** TLauncher keeps one game folder for every version; its files sit in .minecraft. */
+export const hasTLauncher = (mcDir: string) => existsSync(join(mcDir, 'TlauncherProfiles.json')) || existsSync(join(mcDir, 'TLauncher.exe'))
 
 /** Writes a file through a temp copy, so a crash never leaves a half-written launcher file. */
 async function writeAtomic(path: string, data: string | Buffer): Promise<void> {
@@ -178,8 +185,15 @@ export async function installPackToMinecraft(o: PlayerInstallInput, onProgress: 
   try {
     // 1. the loader, as our own version that inherits from it (one per pack: two packs never share mods)
     const base = await loaderVersionJson(o, work, onProgress)
-    const version = { ...base, id: versionId }
-    delete (version as Record<string, unknown>).jar
+    const version: Record<string, unknown> = { ...base, id: versionId }
+    delete version.jar
+    // launchers with one shared game folder (TLauncher) would not look in ours: Fabric is told where the mods are
+    // (the official launcher sees the same folder twice, which Fabric skips)
+    if (o.loader === 'fabric') {
+      const args = (version.arguments ?? {}) as { jvm?: unknown[]; game?: unknown[] }
+      const flag = `-Dfabric.addMods=${join(gameDir, 'mods')}`
+      version.arguments = { ...args, jvm: [...(args.jvm ?? []).filter((a) => !(typeof a === 'string' && a.startsWith('-Dfabric.addMods='))), flag] }
+    }
     await mkdir(gameDir, { recursive: true })
     await writeAtomic(join(gameDir, `${versionId}.json`), JSON.stringify(version, null, 2))
 
@@ -199,7 +213,12 @@ export async function installPackToMinecraft(o: PlayerInstallInput, onProgress: 
     }
 
     // 3. the server in the multiplayer list, the profile in the launcher
-    if (o.server) await addToServerList(gameDir, o.server.name, o.server.address)
+    const tl = hasTLauncher(o.mcDir)
+    if (o.server) {
+      await addToServerList(gameDir, o.server.name, o.server.address)
+      // TLauncher plays from .minecraft itself: the server goes into that list too
+      if (tl) await addToServerList(o.mcDir, o.server.name, o.server.address)
+    }
     const profileName = `${o.name} (BlockPilot)`
     await addLauncherProfile(o.mcDir, `blockpilot-${slug.toLowerCase()}`, {
       name: profileName,
@@ -207,7 +226,7 @@ export async function installPackToMinecraft(o: PlayerInstallInput, onProgress: 
       gameDir,
       memoryGB: o.memoryGB
     })
-    return { versionId, profileName, gameDir, manual }
+    return { versionId, profileName, gameDir, manual, tlauncher: tl, tlauncherMods: tl && o.loader === 'fabric' }
   } finally {
     await rm(work, { recursive: true, force: true }).catch(() => undefined)
   }

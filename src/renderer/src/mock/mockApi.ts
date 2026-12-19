@@ -750,7 +750,7 @@ export function createMockApi(): CraftApi {
         }
         emit('progress', { taskId, phase: L('Готово', 'Done'), progress: 1, done: true })
         mockPlayerInstalled[id] = { profileName: 'All the Mods 10 (BlockPilot)', at: Date.now() }
-        return { profileName: 'All the Mods 10 (BlockPilot)', manual: 0 }
+        return { profileName: 'All the Mods 10 (BlockPilot)', manual: 0, versionId: 'BlockPilot-All-the-Mods-10', tlauncher: true, tlauncherMods: true }
       },
       exportClientPack: async () => {
         await wait(900)

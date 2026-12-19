@@ -264,7 +264,7 @@ export function buildApi(core: CraftCore, host: Host, services: AppServices): Ap
       installPlayerPack: async (id, taskId) => {
         if (host.kind !== 'desktop') throw new Error(t("Установить сборку в Minecraft можно только в программе на компьютере игрока"))
         const r = await core.installPlayerPack(id, String(taskId))
-        return { profileName: r.profileName, manual: r.manual.length }
+        return { profileName: r.profileName, manual: r.manual.length, versionId: r.versionId, tlauncher: r.tlauncher, tlauncherMods: r.tlauncherMods }
       },
       exportClientPack: async (id, address) => {
         const s = core.server(id)

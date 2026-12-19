@@ -151,7 +151,7 @@ export interface InvokeApi {
     /** Saves the players' pack file (the original pack, or one made from the server's mods); null = cancelled. */
     savePlayerPack(id: string): Promise<string | null>
     /** Installs the pack into this computer's Minecraft (desktop app); progress comes as `progress` events. */
-    installPlayerPack(id: string, taskId: string): Promise<{ profileName: string; manual: number }>
+    installPlayerPack(id: string, taskId: string): Promise<{ profileName: string; manual: number; versionId: string; tlauncher: boolean; tlauncherMods: boolean }>
     /** Modpack catalog (Fabric/Forge/NeoForge) of Modrinth (default) or CurseForge. */
     searchModpacks(query: ModpackQuery, source?: ModpackSource): Promise<ModpackPage>
     /** Versions of a catalog modpack that can run as a server, newest first. */

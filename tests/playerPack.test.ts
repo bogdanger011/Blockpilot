@@ -158,6 +158,9 @@ describe('pack for players', () => {
       inheritsFrom: '1.21.1',
       mainClass: 'net.fabricmc.loader.impl.launch.knot.KnotClient'
     })
+    // launchers with one game folder (TLauncher) find the mods through fabric.addMods
+    expect(version.arguments.jvm).toContain(`-Dfabric.addMods=${join(game, 'mods')}`)
+    expect(r.tlauncher).toBe(false)
     expect(existsSync(join(game, 'mods', 'common.jar'))).toBe(true)
     expect(existsSync(join(game, 'mods', 'sodium.jar'))).toBe(true)
     expect(existsSync(join(game, 'mods', 'server-only.jar'))).toBe(false)
