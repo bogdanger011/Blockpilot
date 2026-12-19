@@ -4,7 +4,7 @@
 // The panel listens on the VPS's 127.0.0.1 only: this app opens it through an SSH tunnel (openPanelTunnel).
 import { createHash, createPrivateKey, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { createServer, type AddressInfo } from 'node:net'
+import { createConnection, createServer, type AddressInfo } from 'node:net'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { join, posix } from 'node:path'
 import type { Client as SshClient, ConnectConfig, SFTPWrapper } from 'ssh2'
@@ -196,6 +196,38 @@ export function explainInstallFailure(code: number, out: string): string {
   return t("Установка не удалась (код {0}). Последние строки: {1}", code, tail)
 }
 
+/**
+ * Is the game port reachable from the internet? A one-off listener on the server's 25565 (Python, 25 s),
+ * and this computer connects to the public address. Undefined when it cannot be tested (no Python, the
+ * port is already taken by a running Minecraft server).
+ */
+export async function checkGamePort(s: { exec(cmd: string): Promise<{ code: number; out: string }> }, host: string, sudo: string, port = 25565): Promise<boolean | undefined> {
+  const py = `import socket,sys\ns=socket.socket()\ns.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)\ntry:\n s.bind(('0.0.0.0',${port}))\nexcept OSError:\n print('BP_PORT_BUSY');sys.exit(0)\ns.listen(1)\ns.settimeout(25)\nprint('BP_PORT_LISTEN',flush=True)\ntry:\n c,_=s.accept();c.sendall(b'BP');c.close();print('BP_PORT_HIT')\nexcept Exception:\n print('BP_PORT_NOHIT')`
+  const listening = s.exec(`command -v python3 >/dev/null 2>&1 || { echo BP_NO_PYTHON; exit 0; }; ${sudo}timeout 30 python3 -c ${shq(py)}`)
+  // give the listener a moment, then knock from here
+  await new Promise((r) => setTimeout(r, 2500))
+  const knocked = await new Promise<boolean>((resolve) => {
+    const sock = createConnection({ host, port, timeout: 7000 })
+    let got = ''
+    sock.on('data', (d) => {
+      got += d.toString()
+      if (got.includes('BP')) {
+        sock.destroy()
+        resolve(true)
+      }
+    })
+    sock.on('timeout', () => {
+      sock.destroy()
+      resolve(false)
+    })
+    sock.on('error', () => resolve(false))
+    sock.on('close', () => resolve(got.includes('BP')))
+  })
+  const r = await listening.catch(() => ({ code: 1, out: '' }))
+  if (/BP_NO_PYTHON|BP_PORT_BUSY/.test(r.out) || !/BP_PORT_LISTEN/.test(r.out)) return knocked ? true : undefined
+  return knocked
+}
+
 /** Installs or updates BlockPilot 24/7 on the server. */
 export async function installOnVps(c: VpsCredentials, o: InstallOptions): Promise<VpsResult> {
   validateTarget(c)
@@ -254,7 +286,11 @@ export async function installOnVps(c: VpsCredentials, o: InstallOptions): Promis
     const panelUrl = `http://127.0.0.1:${port}`
     const reachable = /BP_PANEL=up/.test(r.out)
     o.log(reachable ? t("Панель работает ✓ Она открывается только через SSH-туннель — кнопка «Открыть панель».") : t("⚠ Панель на сервере не запустилась. Журнал: journalctl -u blockpilot -n 50"), 'done')
-    return { panelUrl, password, reachable, os: os ? `${os[1]} ${os[2]}`.trim() : undefined, arch, memMB: mem || undefined }
+    o.log(t("Проверка порта 25565 снаружи…"), 'done')
+    const gamePortOpen = await checkGamePort(s, c.host.trim(), sudo)
+    if (gamePortOpen === false) o.log(t("⚠ Порт 25565 закрыт снаружи: друзья не зайдут. Открой его в Oracle — шаг 4 «Открыть порты» (Security List → Ingress Rules)."))
+    else if (gamePortOpen) o.log(t("Порт 25565 открыт снаружи ✓ Друзья смогут зайти."))
+    return { panelUrl, password, reachable, gamePortOpen, os: os ? `${os[1]} ${os[2]}`.trim() : undefined, arch, memMB: mem || undefined }
   } finally {
     s.end()
   }

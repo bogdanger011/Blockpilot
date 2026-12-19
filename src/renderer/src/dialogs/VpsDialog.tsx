@@ -409,6 +409,10 @@ function Install({ other, status, reload }: { other: boolean; status: VpsStatus 
               {reachable ? t("Готово! BlockPilot работает на сервере") : t("BlockPilot установлен, но панель на сервере не отвечает")}
             </div>
             {!reachable && <div className="mt-1 text-[12px] text-ink-2">{t("Подожди минуту и нажми «Проверить ещё раз». Не помогло — посмотри журнал на сервере: journalctl -u blockpilot -n 50")}</div>}
+            {result?.gamePortOpen === false && (
+              <div className="mt-1.5 text-[12px] text-warn-ink">{t("Порт 25565 закрыт снаружи — друзья пока не зайдут. Открой его в Oracle: шаг 4 «Открыть порты» (Security List → Ingress Rules), галочку Stateless не ставь.")}</div>
+            )}
+            {result?.gamePortOpen === true && <div className="mt-1.5 text-[12px] text-ink-2">{t("Порт 25565 открыт снаружи ✓ Друзья смогут зайти.")}</div>}
             {saved?.os && <div className="mt-1 text-[11.5px] text-ink-3">{saved.host} · {saved.os} · {saved.arch} · {saved.memMB ? `${Math.round(saved.memMB / 1024)} GB RAM` : ''}</div>}
           </div>
           <div className="text-[12px] text-ink-3">{t("Панель не открыта в интернет: кнопка «Открыть панель» подключается к ней через SSH. С другого компьютера — та же команда в терминале, потом http://localhost:{0}", sshPort)}</div>

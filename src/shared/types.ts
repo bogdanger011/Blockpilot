@@ -250,6 +250,8 @@ export interface VpsResult {
   password?: string
   /** The panel answered from this computer (Security List / provider firewall is open). */
   reachable: boolean
+  /** The game port 25565 answered from this computer: friends can join (undefined = could not test). */
+  gamePortOpen?: boolean
   os?: string
   arch?: string
   memMB?: number
