@@ -1516,8 +1516,11 @@ export class CraftCore {
       else this.updateLocked.add(id)
 
       // 1. world backup and a copy of the program files
-      host.progress(tr("Бэкап мира…"), 0)
-      backupId = await host.backup(tr("Перед переходом на {0}", to))
+      // a server that never ran has no world yet: nothing to back up (and nothing to put back)
+      if ((await findWorlds(s.dir)).length) {
+        host.progress(tr("Бэкап мира…"), 0)
+        backupId = await host.backup(tr("Перед переходом на {0}", to))
+      }
       snap = await snapshotProgram(s.dir, s.config.type, before.jarFile)
 
       // 2. the new core, and the Java the new version needs
