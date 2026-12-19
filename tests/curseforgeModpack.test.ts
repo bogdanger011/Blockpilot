@@ -36,7 +36,7 @@ beforeAll(async () => {
   configureEnv({
     fetch: async (input, init) => {
       const url = new URL(String(input))
-      if (url.hostname.endsWith('forgecdn.net')) {
+      if (url.hostname === 'edge.forgecdn.net') {
         const body = url.pathname.endsWith('pack.zip') ? packZip : url.pathname.endsWith('server.zip') ? serverZip : JAR
         return new Response(new Uint8Array(body), { status: 200, headers: { 'content-length': String(body.length) } })
       }

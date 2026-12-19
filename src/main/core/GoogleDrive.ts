@@ -4,7 +4,7 @@
 // Only the refresh token is kept (in Secrets, encrypted with the OS keychain).
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
-import { open, stat, rename, rm } from 'node:fs/promises'
+import { open, rename, rm } from 'node:fs/promises'
 import { createWriteStream } from 'node:fs'
 import { env } from './env'
 import { t } from '@shared/i18n'
@@ -74,7 +74,7 @@ export async function connectGoogleDrive(app: DriveApp, openBrowser: (url: strin
   try {
     const { code, redirect } = await new Promise<{ code: string; redirect: string }>((resolve, reject) => {
       let redirect = ''
-      const timer = setTimeout(() => reject(new Error(t("Время вышло: вход в Google не завершён. Попробуйте ещё раз."))), timeoutMs)
+      const timer = setTimeout(() => reject(new Error(t('Время вышло: вход в Google не завершён. Попробуйте ещё раз.'))), timeoutMs)
       server = createServer((req, res) => {
         const u = new URL(req.url ?? '/', 'http://127.0.0.1')
         if (u.pathname !== '/') {
@@ -85,16 +85,16 @@ export async function connectGoogleDrive(app: DriveApp, openBrowser: (url: strin
         const got = u.searchParams.get('code')
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
         if (u.searchParams.get('state') !== state || (!got && !err)) {
-          res.end(PAGE(false, t("Неверный ответ Google. Вернитесь в BlockPilot и попробуйте снова.")))
+          res.end(PAGE(false, t('Неверный ответ Google. Вернитесь в BlockPilot и попробуйте снова.')))
           return
         }
         clearTimeout(timer)
         if (err) {
-          res.end(PAGE(false, t("Доступ не выдан. Можно закрыть эту вкладку.")))
-          reject(new Error(err === 'access_denied' ? t("Вы не разрешили доступ к Google Drive") : t("Google ответил ошибкой: {0}", err)))
+          res.end(PAGE(false, t('Доступ не выдан. Можно закрыть эту вкладку.')))
+          reject(new Error(err === 'access_denied' ? t('Вы не разрешили доступ к Google Drive') : t('Google ответил ошибкой: {0}', err)))
           return
         }
-        res.end(PAGE(true, t("Google Drive подключён. Можно закрыть эту вкладку и вернуться в BlockPilot.")))
+        res.end(PAGE(true, t('Google Drive подключён. Можно закрыть эту вкладку и вернуться в BlockPilot.')))
         resolve({ code: got!, redirect })
       })
       server.on('error', (e) => {
@@ -112,7 +112,7 @@ export async function connectGoogleDrive(app: DriveApp, openBrowser: (url: strin
       })
     })
     const tok = await tokenRequest(app, { grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: redirect })
-    if (!tok.refresh_token) throw new Error(t("Google не выдал постоянный доступ. Отключите BlockPilot в настройках аккаунта Google (Сторонние приложения) и подключите снова."))
+    if (!tok.refresh_token) throw new Error(t('Google не выдал постоянный доступ. Отключите BlockPilot в настройках аккаунта Google (Сторонние приложения) и подключите снова.'))
     const email = await fetchJson<{ user?: { emailAddress?: string } }>(`${URLS.api}/about?fields=user(emailAddress)`, tok.access_token).then(
       (r) => r.user?.emailAddress,
       () => undefined
@@ -136,8 +136,8 @@ async function tokenRequest(app: DriveApp, params: Record<string, string>): Prom
     body: new URLSearchParams({ client_id: app.clientId, client_secret: app.clientSecret, ...params }).toString()
   })
   const body = (await res.json().catch(() => ({}))) as TokenReply & { error?: string }
-  if (body.error === 'invalid_grant') throw new DriveAuthError(t("Доступ к Google Drive отозван или устарел — подключите Google Drive заново"))
-  if (!res.ok || !body.access_token) throw new Error(t("Google не выдал доступ (HTTP {0}{1})", res.status, body.error ? `, ${body.error}` : ''))
+  if (body.error === 'invalid_grant') throw new DriveAuthError(t('Доступ к Google Drive отозван или устарел — подключите Google Drive заново'))
+  if (!res.ok || !body.access_token) throw new Error(t('Google не выдал доступ (HTTP {0}{1})', res.status, body.error ? `, ${body.error}` : ''))
   return body
 }
 
@@ -153,10 +153,10 @@ async function fetchJson<T>(url: string, token: string, init: RequestInit = {}):
 async function driveError(res: Response): Promise<Error> {
   const body = (await res.json().catch(() => null)) as { error?: { message?: string; errors?: { reason?: string }[] } } | null
   const reason = body?.error?.errors?.[0]?.reason
-  if (res.status === 401) return new DriveAuthError(t("Доступ к Google Drive отозван — подключите Google Drive заново"))
-  if (reason === 'storageQuotaExceeded') return new Error(t("На Google Drive закончилось место"))
-  if (res.status === 403 && /rate|limit/i.test(reason ?? '')) return new Error(t("Google Drive просит подождать (слишком много запросов). Попробуем позже."))
-  return new Error(t("Google Drive ответил HTTP {0}{1}", res.status, body?.error?.message ? `: ${body.error.message}` : ''))
+  if (res.status === 401) return new DriveAuthError(t('Доступ к Google Drive отозван — подключите Google Drive заново'))
+  if (reason === 'storageQuotaExceeded') return new Error(t('На Google Drive закончилось место'))
+  if (res.status === 403 && /rate|limit/i.test(reason ?? '')) return new Error(t('Google Drive просит подождать (слишком много запросов). Попробуем позже.'))
+  return new Error(t('Google Drive ответил HTTP {0}{1}', res.status, body?.error?.message ? `: ${body.error.message}` : ''))
 }
 
 /** Revokes the saved access at Google (best effort: disconnecting works offline too). */
@@ -240,22 +240,23 @@ export class DriveClient {
    * Google says it stopped, up to 5 times in a row.
    */
   async upload(path: string, name: string, folder: string, props: Record<string, string>, onProgress?: (sent: number, total: number) => void): Promise<string> {
-    const total = (await stat(path)).size
-    const start = await env.fetch(`${URLS.upload}/files?uploadType=resumable&fields=id`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${await this.token()}`,
-        'Content-Type': 'application/json; charset=UTF-8',
-        'X-Upload-Content-Type': 'application/zip',
-        'X-Upload-Content-Length': String(total)
-      },
-      body: JSON.stringify({ name, parents: [folder], appProperties: props })
-    })
-    if (!start.ok) throw await driveError(start)
-    const session = start.headers.get('location')
-    if (!session) throw new Error(t("Google Drive не начал загрузку"))
+    // size and data from one open handle: the file cannot change between the two
     const fh = await open(path, 'r')
     try {
+      const total = (await fh.stat()).size
+      const start = await env.fetch(`${URLS.upload}/files?uploadType=resumable&fields=id`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${await this.token()}`,
+          'Content-Type': 'application/json; charset=UTF-8',
+          'X-Upload-Content-Type': 'application/zip',
+          'X-Upload-Content-Length': String(total)
+        },
+        body: JSON.stringify({ name, parents: [folder], appProperties: props })
+      })
+      if (!start.ok) throw await driveError(start)
+      const session = start.headers.get('location')
+      if (!session) throw new Error(t('Google Drive не начал загрузку'))
       let sent = 0
       let failures = 0
       const buf = Buffer.alloc(CHUNK)
@@ -326,7 +327,7 @@ export class DriveClient {
         onProgress?.(got, size)
       }
       await new Promise<void>((resolve, reject) => out.end((e?: Error | null) => (e ? reject(e) : resolve())))
-      if (size && got !== size) throw new Error(t("Скачано {0} из {1} байт — попробуйте ещё раз", got, size))
+      if (size && got !== size) throw new Error(t('Скачано {0} из {1} байт — попробуйте ещё раз', got, size))
       await rename(partial, dest)
     } catch (e) {
       out.destroy()

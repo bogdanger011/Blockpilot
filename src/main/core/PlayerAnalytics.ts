@@ -1,7 +1,7 @@
 // Player analytics from the session log (<players>/<server>.sessions.jsonl, one line per finished visit):
 // online by hour of day and by day, the peak, who came back on another day, the top by play time.
 import { existsSync } from 'node:fs'
-import { appendFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, open, readFile, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { PlayerAnalytics } from '@shared/types'
 
@@ -24,9 +24,17 @@ export const sessionsFile = (historyFile: string) => historyFile.replace(/\.json
 export async function appendSession(file: string, line: string): Promise<void> {
   try {
     await mkdir(dirname(file), { recursive: true })
-    await appendFile(file, line, 'utf8')
+    // the size of the file we appended to, from the same open handle
+    const fh = await open(file, 'a')
+    let size = 0
+    try {
+      await fh.appendFile(line, 'utf8')
+      size = (await fh.stat()).size
+    } finally {
+      await fh.close()
+    }
     // a long-lived server: drop what is older than half a year once the file grows
-    if ((await stat(file)).size > MAX_BYTES) {
+    if (size > MAX_BYTES) {
       const keep = (await readSessions(file)).filter((s) => s.b > Date.now() - KEEP_DAYS * DAY)
       await writeFile(file, keep.map((s) => JSON.stringify(s)).join('\n') + '\n', 'utf8')
     }

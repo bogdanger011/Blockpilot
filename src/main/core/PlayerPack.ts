@@ -2,7 +2,7 @@
 // game folder (.minecraft/versions/BlockPilot-<pack>) with the loader and every mod of the pack — the
 // client-only ones too — plus a profile in the official launcher and the server in the multiplayer list.
 // The player's own worlds and mods are never touched. The game is started from their launcher, not from us.
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
@@ -79,8 +79,9 @@ export const hasTLauncher = (mcDir: string) => existsSync(join(mcDir, 'Tlauncher
 
 /** Writes a file through a temp copy, so a crash never leaves a half-written launcher file. */
 async function writeAtomic(path: string, data: string | Buffer): Promise<void> {
-  const tmp = `${path}.blockpilot-tmp`
-  await writeFile(tmp, data)
+  // a fresh name each time, created exclusively: nothing else can have put a file there first
+  const tmp = `${path}.${randomBytes(6).toString('hex')}.blockpilot-tmp`
+  await writeFile(tmp, data, { flag: 'wx', mode: 0o600 })
   await rename(tmp, path)
 }
 
@@ -96,7 +97,9 @@ async function loaderVersionJson(o: PlayerInstallInput, work: string, onProgress
     if (!lv) throw new Error(t('В сборке не указана версия загрузчика'))
     // the installer refuses to run without a launcher profile file
     const profiles = join(o.mcDir, 'launcher_profiles.json')
-    if (!existsSync(profiles)) await writeFile(profiles, JSON.stringify({ profiles: {} }, null, 2))
+    await writeFile(profiles, JSON.stringify({ profiles: {} }, null, 2), { flag: 'wx' }).catch((e: NodeJS.ErrnoException) => {
+      if (e.code !== 'EEXIST') throw e
+    })
     const id = await installClientLoader(o.loader, o.mcVersion, lv, o.mcDir, o.javaPath, work, onProgress)
     const file = join(o.mcDir, 'versions', id, `${id}.json`)
     if (!existsSync(file)) throw new Error(t('Установщик {0} не создал версию {1}', o.loader === 'forge' ? 'Forge' : 'NeoForge', id))

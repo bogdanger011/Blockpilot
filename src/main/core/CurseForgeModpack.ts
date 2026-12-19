@@ -66,7 +66,7 @@ const CF_CATEGORY: Record<PackCategory, RegExp> = {
   magic: /^magic$/i,
   hardcore: /^hardcore$/i,
   skyblock: /^skyblock$/i,
-  light: /^small|light/i,
+  light: /^(small|light)/i,
   vanilla: /^vanilla/i
 }
 const CF_WORDS: Record<PackCategory, string> = { horror: 'horror', adventure: 'adventure', tech: 'tech', magic: 'magic', hardcore: 'hardcore', skyblock: 'skyblock', light: 'light', vanilla: 'vanilla' }
