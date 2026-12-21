@@ -64,7 +64,8 @@ import { ItemIcons } from './core/ItemIcons'
 import { Secrets } from './core/Secrets'
 import { geyserPort } from './core/NetworkHelper'
 import { UpdateCenter, type UpdateHost, type UpdateServer } from './core/UpdateCenter'
-import { Watchdog } from './core/Watchdog'
+import { pingMinecraft, Watchdog } from './core/Watchdog'
+import { pingPublic } from './core/publicPing'
 import { ModScanner } from './core/ModScanner'
 import {
   abortError,
@@ -286,6 +287,18 @@ export async function setLevelHardcore(levelDat: string, on: boolean): Promise<v
   await rename(`${levelDat}.tmp`, levelDat)
 }
 
+/** Runs `fn` up to `tries` times with a growing pause (file locks that Windows lets go of a moment later). */
+async function retry(fn: () => Promise<void>, tries: number): Promise<void> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn()
+    } catch (e) {
+      if (i >= tries) throw e
+      await new Promise((r) => setTimeout(r, 700 * i))
+    }
+  }
+}
+
 export class CraftCore {
   readonly settings: JsonStore<AppSettings>
   readonly serversStore: JsonStore<ServersFile>
@@ -351,13 +364,15 @@ export class CraftCore {
       start: (id) => this.startServer(id, { skipModCheck: true, by: 'watchdog' }),
       maintenance: (id) => this.maintenanceOf(id),
       isSleeping: (id) => this.sleep?.isSleeping(id) ?? false,
+      probe: async (w) => pingMinecraft(await this.server(w.id).localHost().catch(() => '127.0.0.1'), w.state.port),
       notify: (text, kind) => this.telegram.notify(escapeHtml(text), kind),
       log: (id, line) => this.processes.all().find((s) => s.id === id)?.systemLine(line)
     })
     this.itemIcons = new ItemIcons(join(opts.dataDir, 'item-icons'))
     this.secrets = new Secrets(join(opts.dataDir, 'secrets.json'), opts.protect)
-    this.tunnel = new TunnelService(join(opts.dataDir, 'tools'), this.secrets, { openUrl: opts.openUrl })
+    this.tunnel = new TunnelService(join(opts.dataDir, 'tools'), this.secrets, { openUrl: opts.openUrl, probe: async (address) => (await pingPublic(address)).ok })
     this.tunnel.on('status', (st) => opts.emit('tunnel', st))
+    this.tunnel.on('running', () => this.verifyTunnel())
     this.telegram = new TelegramService(
       join(opts.dataDir, 'telegram.json'),
       {
@@ -556,6 +571,15 @@ export class CraftCore {
     s.on('state', () => {
       if (s.state.status === 'starting') this.oom.delete(s.id)
       if (!s.isRunning()) this.javaMem.delete(s.id)
+    })
+    // the tunnel leads to this server: its public address is checked again when the server comes up or goes away
+    let wasOnline = false
+    s.on('state', () => {
+      const online = s.state.status === 'online'
+      if (online === wasOnline) return
+      wasOnline = online
+      const st = this.tunnel.get()
+      if (st.state === 'running' && st.port === s.state.port) this.verifyTunnel()
     })
     // hardcore runs: a death is a hint to check whether everyone is dead; a leave can complete it too
     s.on('log-event', (ev: LogEvent) => {
@@ -895,6 +919,12 @@ export class CraftCore {
     const java = st.addresses.find((a) => a !== st.bedrockAddress)
     if (st.state === 'running' && java && java !== s.config.tunnelAddress) await this.updateServer(id, { tunnelAddress: java })
     return st
+  }
+
+  /** Opens the server's public address the way a friend would (as soon as the server on that port is online). */
+  private verifyTunnel(): void {
+    const port = this.tunnel.get().port
+    void this.tunnel.verify(() => this.processes.all().some((s) => s.state.status === 'online' && s.state.port === port))
   }
 
   // ------------------------------------------------------------ tools
@@ -1508,6 +1538,7 @@ export class CraftCore {
     let snap: string | undefined
     let backupId: string | undefined
     let newJar: string | undefined
+    let keepSnap = false
     try {
       host.progress(tr("Проверка модов и плагинов…"), 0)
       const plan = await planMigration(s.dir, s.config.type, before.version, to)
@@ -1577,9 +1608,31 @@ export class CraftCore {
           await this.stopServer(id).catch(() => undefined)
           await s.waitForExit()
         }
-        await restoreProgram(s.dir, snap, s.config.type, [before.jarFile, ...(newJar && newJar !== before.jarFile ? [newJar] : [])]).catch((e) => this.opts.logger?.error('Migration restore failed', e))
+        const jars = [before.jarFile, ...(newJar && newJar !== before.jarFile ? [newJar] : [])]
+        // Windows may hold the files of the server that has just stopped for a moment: a few tries before giving up
+        const failed = await retry(() => restoreProgram(s.dir, snap!, s.config.type, jars), 4).then(
+          () => undefined,
+          (e: Error) => tr("Файлы сервера вернуть не удалось ({0}). Старые ядро и моды сохранены в папке {1}.", e.message, snap!)
+        )
         await this.updateServer(id, before)
-        if (backupId) await this.backups.restore(id, backupId, false).catch((e) => this.opts.logger?.error('Migration world restore failed', e))
+        const worldFailed = backupId
+          ? await retry(() => this.backups.restore(id, backupId!, false), 4).then(
+              () => undefined,
+              (e: Error) => tr("Мир вернуть не удалось ({0}). Он цел в бэкапе «Перед переходом на {1}» — восстановите его во вкладке «Бэкапы».", e.message, to)
+            )
+          : undefined
+        if (failed || worldFailed) {
+          // never claim "everything is back" when it is not, and never delete the only copy of the old files
+          keepSnap = !!failed
+          const text = [reason, failed, worldFailed].filter(Boolean).join(' ')
+          this.opts.logger?.error('Migration rollback failed', new Error(text))
+          s.systemLine(tr("Переход на {0} не удался, и вернуть всё как было получилось не полностью. {1}", to, text))
+          host.notify(tr("{0}: переход на Minecraft {1} не удался, откат выполнен не полностью. {2}", s.config.name, to, text), false)
+          this.updateLocked.delete(id)
+          this.opts.emit('progress', { taskId, phase: tr("Ошибка"), done: true, error: text, step: 3, steps })
+          this.opts.emit('mods:changed', { serverId: id })
+          throw new Error(text)
+        }
         s.systemLine(tr("Переход на {0} не удался, всё возвращено как было. Причина: {1}", to, reason))
         host.notify(tr("{0}: переход на Minecraft {1} не удался, всё возвращено. {2}", s.config.name, to, reason), false)
         this.updateLocked.delete(id)
@@ -1593,7 +1646,7 @@ export class CraftCore {
       throw err
     } finally {
       this.updateLocked.delete(id)
-      if (snap) await rm(snap, { recursive: true, force: true }).catch(() => undefined)
+      if (snap && !keepSnap) await rm(snap, { recursive: true, force: true }).catch(() => undefined)
     }
   }
 

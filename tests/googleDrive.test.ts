@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { configureEnv, env } from '../src/main/core/env'
-import { authUrl, connectGoogleDrive, DriveAuthError, DriveClient, setGoogleUrls } from '../src/main/core/GoogleDrive'
+import { authUrl, connectGoogleDrive, DriveAuthError, DriveClient, joinProp, setGoogleUrls, splitProp } from '../src/main/core/GoogleDrive'
 import { DriveBackups } from '../src/main/core/DriveBackups'
 import type { BackupInfo } from '../src/shared/types'
 
@@ -80,6 +80,7 @@ class FakeGoogle {
       this.files.delete(fm[1])
       return new Response(null, { status: 204 })
     }
+    if (fm && u.searchParams.get('fields') === 'trashed') return this.files.has(fm[1]) ? json({ trashed: false }) : json({ error: { message: 'File not found' } }, 404)
     if (fm && u.searchParams.get('alt') === 'media') return new Response(new Uint8Array(this.files.get(fm[1])!.data), { status: 200 })
     return json({ error: { message: `unexpected ${method} ${u}` } }, 500)
   }
@@ -157,6 +158,30 @@ describe('DriveClient', () => {
     expect(existsSync(join(dir, 'short.zip.partial'))).toBe(false)
   })
 
+  it('makes the folder again when the user deleted it on the Drive', async () => {
+    const c = new DriveClient(APP, 'rt')
+    const first = await c.serverFolder('srv9', 'Мир')
+    g.files.delete(first)
+    const second = await c.serverFolder('srv9', 'Мир')
+    expect(second).not.toBe(first)
+    expect(g.files.has(second)).toBe(true)
+  })
+
+  it('a disk error while downloading fails the download only, not the app', async () => {
+    const c = new DriveClient(APP, 'rt')
+    const id = await c.upload(file, 'x.zip', await c.serverFolder('srv8', 's'), {})
+    // an "error" event nobody listens to would surface here as an uncaught exception and fail the run
+    await expect(c.download(id, join(dir, 'no-such-folder', 'b.zip'), data.length)).rejects.toThrow(/ENOENT/)
+  })
+
+  it('long Cyrillic world names fit the 124-byte limit of a property and come back whole', () => {
+    const worlds = ['Выживание с друзьями', 'Выживание с друзьями_nether', 'Выживание с друзьями_the_end'].join('|')
+    const props = splitProp('worlds', worlds)
+    for (const [k, v] of Object.entries(props)) expect(Buffer.byteLength(k + v)).toBeLessThanOrEqual(124)
+    expect(joinProp('worlds', props)).toBe(worlds)
+    expect(splitProp('worlds', 'world')).toEqual({ worlds: 'world' })
+  })
+
   it('turns a revoked access into DriveAuthError', async () => {
     g.refreshOk = false
     await expect(new DriveClient(APP, 'rt').quota()).rejects.toBeInstanceOf(DriveAuthError)
@@ -203,19 +228,24 @@ describe('DriveBackups', () => {
   })
 
   it('sends auto backups at most every N hours, manual ones always', async () => {
-    const { d } = setup({ keep: 10, everyHours: 6 })
+    const { d, logs } = setup({ keep: 10, everyHours: 6 })
+    /** The copy is up and written down (every finished copy leaves a line in the log). */
+    const uploaded = async (n: number) => {
+      for (let i = 0; i < 300 && logs.length < n; i++) await new Promise((r) => setTimeout(r, 10))
+      expect(logs).toHaveLength(n)
+    }
     const h = 3600_000
     d.onBackupCreated('srv', mk('t1.zip', 100 * h))
-    await settle()
+    await uploaded(1)
     d.onBackupCreated('srv', mk('t2.zip', 101 * h))
     await settle()
     d.onBackupCreated('srv', mk('t3.zip', 101.5 * h, 'manual'))
-    await settle()
+    await uploaded(2)
     // the manual copy at 101.5 h restarts the clock: the next auto one goes up from 107.5 h
     d.onBackupCreated('srv', mk('t4.zip', 107 * h))
     await settle()
     d.onBackupCreated('srv', mk('t5.zip', 108 * h))
-    await settle()
+    await uploaded(3)
     expect((await d.list('srv')).map((f) => f.name)).toEqual(['t5.zip', 't3.zip', 't1.zip'])
   })
 

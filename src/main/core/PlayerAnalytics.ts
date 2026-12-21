@@ -24,7 +24,19 @@ const HOUR = 3_600_000
 
 export const sessionsFile = (historyFile: string) => historyFile.replace(/\.json$/i, '') + '.sessions.jsonl'
 
-export async function appendSession(file: string, line: string): Promise<void> {
+/** Writes to one file go one after another: when the server stops, everyone leaves in the same moment. */
+const writing = new Map<string, Promise<void>>()
+
+export function appendSession(file: string, line: string): Promise<void> {
+  const next = (writing.get(file) ?? Promise.resolve()).then(() => append(file, line))
+  writing.set(file, next)
+  void next.then(() => {
+    if (writing.get(file) === next) writing.delete(file)
+  })
+  return next
+}
+
+async function append(file: string, line: string): Promise<void> {
   try {
     await mkdir(dirname(file), { recursive: true })
     // one read-write handle for the append, the size and the trim (Windows cannot trim an append handle)

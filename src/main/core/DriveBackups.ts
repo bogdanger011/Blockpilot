@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { BackupInfo, DriveServerStatus, DriveSettings } from '@shared/types'
-import { DriveAuthError, DriveClient, type DriveApp, type DriveFile } from './GoogleDrive'
+import { DriveAuthError, DriveClient, joinProp, splitProp, type DriveApp, type DriveFile } from './GoogleDrive'
 import { t } from '@shared/i18n'
 
 export interface DriveBackupsDeps {
@@ -102,7 +102,7 @@ export class DriveBackups extends EventEmitter {
             type: b.type,
             createdAt: String(b.createdAt),
             scope: b.scope,
-            worlds: b.worlds.join('|').slice(0, 100),
+            ...splitProp('worlds', b.worlds.join('|')),
             ...(b.serverVersion ? { version: b.serverVersion.slice(0, 60) } : {})
           },
           (sent, total) => {
@@ -167,7 +167,7 @@ export class DriveBackups extends EventEmitter {
       createdAt: f.createdAt,
       comment: t("Из Google Drive"),
       scope: f.props.scope === 'full' ? 'full' : 'worlds',
-      worlds: f.props.worlds ? f.props.worlds.split('|').filter(Boolean) : [],
+      worlds: joinProp('worlds', f.props).split('|').filter(Boolean),
       serverVersion: f.props.version
     }
     await writeFile(dest.replace(/\.zip$/, '.json'), JSON.stringify(side, null, 2), 'utf8')

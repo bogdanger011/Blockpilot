@@ -11,14 +11,8 @@ import { Button, cx } from '../components/ui'
 import { t } from '@shared/i18n'
 import { Link, TunnelPanel } from './TunnelPanel'
 import { routerGuide } from '@shared/routers'
+import { greyIp, planOrder, type PlanId } from '@shared/connectPlan'
 import { confirmAntivirus } from './antivirusNotice'
-
-export type PlanId = 'port' | 'tunnel' | 'radmin' | 'cloud'
-
-/** The order in which the ways are offered for this network. CGNAT: an open port can never work, so skip it. */
-export function planOrder(r: Pick<NetworkReport, 'nat'>): PlanId[] {
-  return r.nat === 'cgnat' ? ['tunnel', 'radmin', 'cloud'] : ['port', 'tunnel', 'radmin', 'cloud']
-}
 
 const PLAN_TITLE: Record<PlanId, () => string> = {
   port: () => t("Открыть порт на роутере"),
@@ -387,31 +381,66 @@ function DoubleNatHelp({ r }: { r: NetworkReport }) {
   )
 }
 
+/** server-ip in server.properties: the server listens on that one address, so other ways in do not reach it. */
+function BindStep({ id, r, setR, text }: { id: string; r: NetworkReport; setR: (r: NetworkReport) => void; text: string }) {
+  const [busy, setBusy] = useState(false)
+  return (
+    <Step
+      state={busy ? 'run' : 'bad'}
+      title={t("Убрать ограничение server-ip = {0}", r.bindIp)}
+      text={text}
+      action={
+        <Button
+          size="sm"
+          loading={busy}
+          onClick={async () => {
+            setBusy(true)
+            const next = await run(async () => (await api.properties.save(id, { 'server-ip': '' }), api.network.diagnose(id)), r.running ? t("Готово — перезапустите сервер") : t("server-ip очищен"))
+            if (next) setR(next)
+            setBusy(false)
+          }}
+        >
+          {t("Исправить")}
+        </Button>
+      }
+    />
+  )
+}
+
 // ------------------------------------------------------------------ plan 2: playit.gg
 
-function TunnelPlan({ id, port, onDone, onNext }: { id: string; port: number; onDone: (address: string) => void; onNext: () => void }) {
+function TunnelPlan({ id, r, setR, onDone, onNext }: { id: string; r: NetworkReport; setR: (r: NetworkReport) => void; onDone: (address: string) => void; onNext: () => void }) {
+  const port = r.port
   const server = useApp((s) => s.servers.find((x) => x.config.id === id))
   const [st, setSt] = useState<TunnelStatus | null>(null)
   useEffect(() => {
     void api.network.tunnelStatus().then(setSt)
     return api.on('tunnel', setSt)
   }, [])
-  const address = st?.state === 'running' ? st.addresses.find((a) => a !== st.bedrockAddress) ?? st.addresses[0] : undefined
+  const works = st?.state === 'running' && st.check === 'ok' && (st.port === undefined || st.port === port)
+  const address = works ? st.addresses.find((a) => a !== st.bedrockAddress) ?? st.addresses[0] : undefined
   return (
     <div className="space-y-3">
+      {!!r.bindIp && r.bindIp !== '0.0.0.0' && r.bindIp !== '127.0.0.1' && (
+        <div className="rounded-xl border border-line-soft bg-card px-3.5">
+          <BindStep id={id} r={r} setR={setR} text={t("Пока он вписан в server.properties, туннель не достучится до сервера.")} />
+        </div>
+      )}
       <Card>
-        <ol className="list-decimal space-y-1 pl-5 text-[12px] text-ink-2">
-          <li>{t("Нажмите кнопку ниже — откроется сайт playit.gg.")}</li>
-          <li>{t("Войдите (можно гостем, без регистрации) и нажмите «Accept».")}</li>
-          <li>{t("Вернитесь сюда: BlockPilot сам скачает агент и выдаст адрес для друзей.")}</li>
-        </ol>
-        <div className="mt-3">
+        {st && !st.linked && (
+          <ol className="mb-3 list-decimal space-y-1 pl-5 text-[12px] text-ink-2">
+            <li>{t("Нажмите кнопку ниже — откроется сайт playit.gg.")}</li>
+            <li>{t("Войдите (можно гостем, без регистрации) и нажмите «Accept».")}</li>
+            <li>{t("Вернитесь сюда: дальше BlockPilot всё сделает сам и покажет адрес, когда он заработает.")}</li>
+          </ol>
+        )}
+        <div>
           <TunnelPanel id={id} port={port} saved={server?.config.tunnelAddress} />
         </div>
       </Card>
       {address && (
         <Card tone="good">
-          <div className="text-[12.5px] font-semibold">{t("Туннель работает. Адрес для друзей:")}</div>
+          <div className="text-[12.5px] font-semibold">{t("Туннель работает, адрес проверен. Дайте его друзьям:")}</div>
           <AddressBox address={address} />
           <div className="mt-2.5 text-[12px] text-ink-2">{t("Попросите друга зайти по этому адресу. Получилось?")}</div>
           <div className="mt-2 flex gap-2">
@@ -423,6 +452,11 @@ function TunnelPlan({ id, port, onDone, onNext }: { id: string; port: number; on
             </Button>
           </div>
         </Card>
+      )}
+      {!address && st?.state === 'running' && st.check === 'no-answer' && (
+        <Button size="sm" icon={<ArrowRight className="size-3.5" />} onClick={onNext}>
+          {t("Попробовать другой способ")}
+        </Button>
       )}
       {!address && st?.state === 'error' && (
         <Card tone="warn">
@@ -440,6 +474,8 @@ function TunnelPlan({ id, port, onDone, onNext }: { id: string; port: number; on
 
 function RadminPlan({ id, r, setR, onDone, onNext }: { id: string; r: NetworkReport; setR: (r: NetworkReport) => void; onDone: (address: string) => void; onNext: () => void }) {
   const [busy, setBusy] = useState<string | null>(null)
+  const status = useApp((s) => s.servers.find((x) => x.config.id === id)?.state.status)
+  const online = status === 'online'
   const radmin = r.vpnAddresses.find((v) => /radmin/i.test(v.name)) ?? r.vpnAddresses[0]
   const portSuffix = r.port === 25565 ? '' : `:${r.port}`
   const javaBlocked = (r.javaBlocked?.length ?? 0) > 0
@@ -456,7 +492,7 @@ function RadminPlan({ id, r, setR, onDone, onNext }: { id: string; r: NetworkRep
         <Step
           state={radmin ? 'ok' : 'todo'}
           title={radmin ? t("{0} установлен на этом компьютере", radmin.name) : t("Установите Radmin VPN — вы и каждый друг")}
-          text={radmin ? undefined : <>{t("Бесплатно, установка за минуту:")} <Link href="https://www.radmin-vpn.com/ru/">radmin-vpn.com</Link></>}
+          text={radmin ? undefined : <>{t("Бесплатно, установка за минуту:")} <Link href="https://www.radmin-vpn.com/ru/">radmin-vpn.com</Link>. {t("Уже стоит? Включите его и нажмите «Я установил».")}</>}
           action={
             !radmin && (
               <Button size="sm" icon={<RefreshCw className="size-3.5" />} loading={busy === 'scan'} onClick={() => void act('scan', () => api.network.diagnose(id))}>
@@ -467,6 +503,18 @@ function RadminPlan({ id, r, setR, onDone, onNext }: { id: string; r: NetworkRep
         />
         <Step state={radmin ? 'todo' : 'skip'} title={t("Создайте сеть: «Сеть» → «Создать сеть»")} text={t("Придумайте имя и пароль и отправьте их другу.")} />
         <Step state={radmin ? 'todo' : 'skip'} title={t("Друг входит в неё: «Сеть» → «Присоединиться к сети»")} text={t("В списке Radmin у вас обоих должен появиться друг с зелёной точкой.")} />
+        {!!r.bindIp && r.bindIp !== '0.0.0.0' && r.bindIp !== radmin?.address && <BindStep id={id} r={r} setR={setR} text={t("Сервер слушает только этот адрес, поэтому через Radmin друг не зайдёт.")} />}
+        <Step
+          state={online ? 'ok' : status === 'starting' ? 'run' : 'todo'}
+          title={online ? t("Сервер запущен") : t("Запустить сервер")}
+          action={
+            (status === 'offline' || status === 'crashed') && (
+              <Button size="sm" onClick={() => void run(() => api.servers.start(id))}>
+                {t("Запустить")}
+              </Button>
+            )
+          }
+        />
         {r.firewall !== 'not-windows' && (
           <Step
             state={busy === 'fw' || busy === 'java' ? 'run' : fwProblem ? 'todo' : 'ok'}
@@ -495,7 +543,7 @@ function RadminPlan({ id, r, setR, onDone, onNext }: { id: string; r: NetworkRep
         <Card tone="good">
           <div className="text-[12.5px] font-semibold">{t("Адрес для друга в сети Radmin:")}</div>
           <AddressBox address={`${radmin.address}${portSuffix}`} />
-          <div className="mt-2.5 text-[12px] text-ink-2">{t("Сервер должен быть запущен. Друг зашёл?")}</div>
+          <div className="mt-2.5 text-[12px] text-ink-2">{online ? t("Друг зашёл?") : t("Сервер должен быть запущен. Друг зашёл?")}</div>
           <div className="mt-2 flex gap-2">
             <Button size="sm" variant="primary" onClick={() => onDone(`${radmin.address}${portSuffix}`)}>
               {t("Да, друг зашёл")}
@@ -556,6 +604,7 @@ const DONE_HOW: Record<PlanId, () => string> = {
 
 export function ConnectWizard({ id, report, setReport, rescan, scanning }: { id: string; report: NetworkReport; setReport: (r: NetworkReport) => void; rescan: () => void; scanning: boolean }) {
   const [order] = useState(() => planOrder(report))
+  const grey = greyIp(report)
   const [idx, setIdx] = useState(0)
   const [done, setDone] = useState<{ plan: PlanId; address: string } | null>(null)
   const plan = order[Math.min(idx, order.length - 1)]
@@ -580,11 +629,13 @@ export function ConnectWizard({ id, report, setReport, rescan, scanning }: { id:
 
   return (
     <div className="space-y-3">
-      {report.nat === 'cgnat' && idx === 0 && (
-        <Card tone="warn">
-          <div className="text-[12.5px] font-semibold">{t("Открыть порт у вас не получится — и это не ваша вина")}</div>
+      {grey && idx === 0 && (
+        <Card tone="good">
+          <div className="text-[13px] font-semibold">{t("Нужен сервер для всех? Вот туннель, скачивать ничего не надо")}</div>
           <div className="mt-1 text-[12px] leading-relaxed text-ink-2">
-            {t("Провайдер выдал роутеру «серый» адрес {0} (CGNAT): один внешний IP делят много абонентов, и подключения из интернета до вас не доходят. Поэтому сразу начнём со способа, которому это не мешает.", report.upnp.wanIp ?? '')}
+            {grey === 'sure'
+              ? t("У вас «серый» IP ({0}): провайдер делит один адрес на многих, поэтому открыть порт нельзя, и это не ваша вина. Туннелю это не мешает: друзья просто вводят адрес в Minecraft.", report.upnp.wanIp ?? '')
+              : t("Похоже, у вас «серый» IP: провайдер дал роутеру внутренний адрес {0}, и открытый порт, скорее всего, не поможет. Туннелю это не мешает: друзья просто вводят адрес в Minecraft.", report.upnp.wanIp ?? '')}
           </div>
         </Card>
       )}
@@ -612,7 +663,7 @@ export function ConnectWizard({ id, report, setReport, rescan, scanning }: { id:
       </div>
 
       {plan === 'port' && <PortPlan id={id} r={report} setR={setReport} onNext={next} onDone={(a) => setDone({ plan, address: a })} />}
-      {plan === 'tunnel' && <TunnelPlan id={id} port={report.port} onNext={next} onDone={(a) => setDone({ plan, address: a })} />}
+      {plan === 'tunnel' && <TunnelPlan id={id} r={report} setR={setReport} onNext={next} onDone={(a) => setDone({ plan, address: a })} />}
       {plan === 'radmin' && <RadminPlan id={id} r={report} setR={setReport} onNext={next} onDone={(a) => setDone({ plan, address: a })} />}
       {plan === 'cloud' && <CloudPlan />}
 

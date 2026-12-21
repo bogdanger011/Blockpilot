@@ -14,7 +14,8 @@ export type LogEvent =
   | { kind: 'saved' }
   | { kind: 'rcon-ready'; port: number }
   | { kind: 'eula' }
-  | { kind: 'bind-failed' }
+  /** noAddress: the address in server-ip does not exist on this computer (e.g. Radmin VPN is off) */
+  | { kind: 'bind-failed'; noAddress?: boolean }
   | { kind: 'cant-keep-up'; ms: number; ticks: number }
   | { kind: 'gamemode'; name: string; mode: Gamemode }
   | { kind: 'bedrock'; name: string }
@@ -141,6 +142,7 @@ const PATTERNS: [RegExp, (m: RegExpExecArray) => LogEvent | null][] = [
   [/^(?:\[[^\]]*: )?Saved the (?:game|world)/, () => ({ kind: 'saved' })],
   [/^RCON running on (\S+):(\d+)/, (m) => ({ kind: 'rcon-ready', port: Number(m[2]) })],
   [/^You need to agree to the EULA/, () => ({ kind: 'eula' })],
+  [/The exception was: .*Cannot assign requested address/i, () => ({ kind: 'bind-failed', noAddress: true })],
   [/FAILED TO BIND TO PORT/i, () => ({ kind: 'bind-failed' })],
   [
     /^Can't keep up! Is the server overloaded\? Running (\d+)ms or (\d+) ticks behind/,

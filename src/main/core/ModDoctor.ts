@@ -508,6 +508,10 @@ export function diagnoseLog(log: string, crashReport?: { name: string; text: str
   if (/java\.lang\.OutOfMemoryError|There is insufficient memory for the Java Runtime/.test(text)) {
     return { ...base, hint: 'memory', title: t("Серверу не хватило памяти"), explanation: t("Увеличьте ОЗУ в настройках запуска (для модовых сборок — 6–8 ГБ) или уберите тяжёлые моды.") }
   }
+  // server-ip holds an address this computer does not have now: Radmin VPN or Hamachi is off, or the router gave another one
+  if (/Cannot assign requested address/i.test(text)) {
+    return { ...base, hint: 'port', title: t("Адреса из server-ip нет на этом компьютере"), explanation: t("В «Свойствах» в поле server-ip вписан адрес, которого сейчас нет: выключен Radmin VPN (адреса 26.x.x.x) или роутер выдал другой IP. Очистите server-ip и запустите сервер снова — друзья и через Radmin зайдут без него.") }
+  }
   if (/FAILED TO BIND TO PORT|Address already in use|BindException/i.test(text)) {
     return { ...base, hint: 'port', title: t("Порт сервера уже занят"), explanation: t("Скорее всего, этот же сервер уже запущен, или порт занят другой программой. Закройте лишний java.exe или смените server-port в «Свойствах».") }
   }

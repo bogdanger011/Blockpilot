@@ -197,6 +197,12 @@ export class ManagedServer extends EventEmitter {
     return readPropertiesFile(join(this.dir, 'server.properties'))
   }
 
+  /** Where this computer reaches the server: with server-ip set it listens on that address only, not on localhost. */
+  async localHost(): Promise<string> {
+    const ip = (await this.properties())['server-ip']?.trim()
+    return ip && ip !== '0.0.0.0' && ip !== '::' ? ip : '127.0.0.1'
+  }
+
   /** Reads port / max players from server.properties so the UI shows them while offline. */
   async refreshStaticInfo(): Promise<void> {
     try {
@@ -278,7 +284,7 @@ export class ManagedServer extends EventEmitter {
           this.setState({ javaRequired: ev.required, lastError: t("Этому серверу нужна Java {0}", ev.required) })
         break
       case 'bind-failed':
-        this.setState({ lastError: t("Порт {0} уже занят другим процессом", this.state.port) })
+        this.setState({ lastError: ev.noAddress ? t("Адреса из server-ip нет на этом компьютере") : t("Порт {0} уже занят другим процессом", this.state.port) })
         break
       case 'login-failed':
       {
@@ -353,7 +359,7 @@ export class ManagedServer extends EventEmitter {
       const props = await this.properties()
       if (props['enable-rcon'] !== 'true') return
       const port = Number(props['rcon.port'] || this.config.rconPort || 25575)
-      const host = props['server-ip'] || '127.0.0.1'
+      const host = await this.localHost()
       try {
         await this.rcon.connect(host, port, props['rcon.password'] ?? '')
         this.setState({ rconConnected: true })

@@ -116,6 +116,7 @@ async function rig(o: Partial<WatchdogSettings> = {}, extra: Partial<WatchdogDep
     probe: async () => (r.port.ok ? { ok: true, ms: 5 } : { ok: false, error: 'ECONNREFUSED' }),
     notify: (text, kind) => void r.sent.push({ text, kind }),
     stopGraceMs: 60,
+    settleMs: 5,
     ...extra
   })
   watchdogs.push(r.wd)

@@ -69,6 +69,12 @@ describe('player analytics', () => {
     expect(await readSessions(file)).toEqual([{ n: 'A', a: 1, b: 2 }])
   })
 
+  it('keeps every visit when the server stops and everyone leaves at once', async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'sess-')), 'x.sessions.jsonl')
+    await Promise.all(Array.from({ length: 20 }, (_, i) => appendSession(file, JSON.stringify({ n: `p${i}`, a: 1, b: 2 }) + '\n')))
+    expect((await readSessions(file)).map((s) => s.n)).toEqual(Array.from({ length: 20 }, (_, i) => `p${i}`))
+  })
+
   it('trims visits older than half a year once the log grows', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'sess-'))
     const file = join(dir, 'x.sessions.jsonl')
