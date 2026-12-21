@@ -52,6 +52,8 @@ export interface WatchdogDeps {
   now?(): number
   /** Grace for a graceful stop of a hung server before the existing force stop. */
   stopGraceMs?: number
+  /** Pause between the pings of a server that has just started. */
+  settleMs?: number
 }
 
 interface Rec {
@@ -437,7 +439,14 @@ export class Watchdog {
       while (s.state.status === 'starting' && this.now() < until && !abort()) await new Promise((r) => setTimeout(r, 500))
       if (abort()) return
       if (s.state.status !== 'online') throw new Error(s.state.status === 'starting' ? t("сервер не запустился за {0} мин", w.startTimeoutMin) : (s.state.lastError ?? t("сервер упал при запуске")))
-      const ping = await (this.deps.probe ?? ((x: WatchedServer) => pingMinecraft('127.0.0.1', x.state.port)))(s)
+      // a server may drop the very first ping right after "Done": one refusal is not a failed start
+      const probe = this.deps.probe ?? ((x: WatchedServer) => pingMinecraft('127.0.0.1', x.state.port))
+      let ping = await probe(s)
+      for (let i = 0; i < 4 && !ping.ok && s.isRunning() && !abort(); i++) {
+        await new Promise((r) => setTimeout(r, this.deps.settleMs ?? 1500))
+        ping = await probe(s)
+      }
+      if (abort()) return
       if (!ping.ok) throw new Error(t("сервер запустился, но порт не отвечает ({0})", ping.error ?? '?'))
       ok = true
     } catch (e) {

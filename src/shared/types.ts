@@ -1402,8 +1402,14 @@ export interface TunnelStatus {
   accountStatus?: string
   /** First run: link to attach the agent to a playit.gg account. */
   claimUrl?: string
-  /** Public addresses the agent reported. */
+  /** Public addresses for friends; empty while the agent is not connected (they would lead nowhere). */
   addresses: string[]
+  /** The server port this tunnel leads to. */
+  port?: number
+  /** Why "starting" takes long: no free place for a computer in the account, or playit.gg cannot be reached. */
+  problem?: 'limit' | 'network'
+  /** Does the server answer at its public address? */
+  check?: 'checking' | 'ok' | 'no-answer' | 'server-off'
   /** Last agent output lines (for the details view). */
   lines: string[]
   error?: string

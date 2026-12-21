@@ -144,6 +144,16 @@ async function tokenRequest(app: DriveApp, params: Record<string, string>): Prom
 /** The saved access no longer works: the user must connect again. */
 export class DriveAuthError extends Error {}
 
+/** An answer of Google Drive other than success. */
+export class DriveError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message)
+  }
+}
+
 async function fetchJson<T>(url: string, token: string, init: RequestInit = {}): Promise<T> {
   const res = await env.fetch(url, { ...init, headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(init.headers ?? {}) } })
   if (!res.ok) throw await driveError(res)
@@ -156,7 +166,7 @@ async function driveError(res: Response): Promise<Error> {
   if (res.status === 401) return new DriveAuthError(t('Доступ к Google Drive отозван — подключите Google Drive заново'))
   if (reason === 'storageQuotaExceeded') return new Error(t('На Google Drive закончилось место'))
   if (res.status === 403 && /rate|limit/i.test(reason ?? '')) return new Error(t('Google Drive просит подождать (слишком много запросов). Попробуем позже.'))
-  return new Error(t('Google Drive ответил HTTP {0}{1}', res.status, body?.error?.message ? `: ${body.error.message}` : ''))
+  return new DriveError(t('Google Drive ответил HTTP {0}{1}', res.status, body?.error?.message ? `: ${body.error.message}` : ''), res.status)
 }
 
 /** Revokes the saved access at Google (best effort: disconnecting works offline too). */
@@ -209,7 +219,18 @@ export class DriveClient {
   /** "BlockPilot backups/<server name>"; found again by id, so renaming the server or the folder is fine. */
   async serverFolder(serverId: string, serverName: string): Promise<string> {
     const cached = this.folders.get(serverId)
-    if (cached) return cached
+    // the folder may have been deleted on the Drive since: a copy put into the trash would be lost with it
+    if (cached) {
+      const there = await this.api<{ trashed?: boolean }>(`/files/${encodeURIComponent(cached)}?fields=trashed`).then(
+        (r) => !r.trashed,
+        (e) => {
+          if (e instanceof DriveError && e.status === 404) return false
+          throw e
+        }
+      )
+      if (there) return cached
+      this.folders.delete(serverId)
+    }
     const root = await this.findOrCreate('BlockPilot backups', undefined, { bpRoot: '1' })
     const id = await this.findOrCreate(serverName.replace(/[\\/]/g, '_').slice(0, 100) || serverId, root, { bpServer: serverId })
     this.folders.set(serverId, id)
@@ -316,25 +337,45 @@ export class DriveClient {
     if (!res.ok || !res.body) throw await driveError(res)
     const partial = `${dest}.partial`
     const out = createWriteStream(partial)
+    // a full disk or a lost folder fails this download; without a listener it would take the whole app down
+    const broken = new Promise<never>((_, reject) => out.once('error', reject))
+    broken.catch(() => undefined)
     let got = 0
     try {
       const reader = res.body.getReader()
       for (;;) {
-        const { done, value } = await reader.read()
+        const { done, value } = await Promise.race([reader.read(), broken])
         if (done) break
         got += value.byteLength
-        if (!out.write(value)) await new Promise<void>((r) => out.once('drain', () => r()))
+        if (!out.write(value)) await Promise.race([new Promise<void>((r) => out.once('drain', () => r())), broken])
         onProgress?.(got, size)
       }
-      await new Promise<void>((resolve, reject) => out.end((e?: Error | null) => (e ? reject(e) : resolve())))
+      await Promise.race([new Promise<void>((resolve, reject) => out.end((e?: Error | null) => (e ? reject(e) : resolve()))), broken])
       if (size && got !== size) throw new Error(t('Скачано {0} из {1} байт — попробуйте ещё раз', got, size))
       await rename(partial, dest)
     } catch (e) {
+      void res.body.cancel().catch(() => undefined)
       out.destroy()
-      await rm(partial, { force: true })
+      await rm(partial, { force: true }).catch(() => undefined)
       throw e
     }
   }
+}
+
+/** Google keeps at most 124 bytes (name + value, UTF-8) per property: a longer text goes into name, name1, name2… */
+const PROP_BYTES = 110
+export function splitProp(name: string, value: string): Record<string, string> {
+  const parts: string[] = ['']
+  for (const ch of value) {
+    if (Buffer.byteLength(parts[parts.length - 1] + ch) > PROP_BYTES) parts.push('')
+    parts[parts.length - 1] += ch
+  }
+  return Object.fromEntries(parts.slice(0, 12).map((p, i) => [i ? `${name}${i}` : name, p]))
+}
+export function joinProp(name: string, props: Record<string, string>): string {
+  let out = props[name] ?? ''
+  for (let i = 1; props[`${name}${i}`] !== undefined; i++) out += props[`${name}${i}`]
+  return out
 }
 
 /** "bytes=0-8388607" → 8388608; no header = nothing stored yet. */

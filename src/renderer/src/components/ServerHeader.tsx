@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeftRight, ChevronDown, Clock, Copy, CopyPlus, FolderOpen, Globe2, Home, Link2, Network, Play, RotateCw, Settings2, Share2, Square, Wrench } from 'lucide-react'
 import { SERVER_TYPE_LABELS, formatDuration } from '@shared/minecraft'
-import type { LocalAddress, ServerSummary } from '@shared/types'
+import type { LocalAddress, ServerSummary, TunnelStatus } from '@shared/types'
 import { api } from '../api'
 import { run, useApp } from '../store'
 import { useNow } from '../lib/hooks'
@@ -12,6 +12,7 @@ import { copyText } from '../lib/storage'
 import { dateLocale, t } from '@shared/i18n'
 import { HEALTH } from '../dialogs/WatchdogSection'
 import { useCan } from '../access'
+import { isPlayitAddress } from '../dialogs/TunnelPanel'
 
 export function ServerHeader({ server }: { server: ServerSummary }) {
   const now = useNow(1000)
@@ -155,6 +156,17 @@ function AddressMenu({ server }: { server: ServerSummary }) {
   const openDialog = useApp((s) => s.openDialog)
   const address = server.state.address
   const port = address.split(':').pop() || '25565'
+  const [tunnel, setTunnel] = useState<TunnelStatus | null>(null)
+  // the built-in tunnel: its address is offered only while it works (an address typed in by hand is always shown)
+  const builtIn = !!tunnel?.linked && isPlayitAddress(server.config.tunnelAddress)
+  const tunnelOn = tunnel?.state === 'running' && String(tunnel.port ?? port) === port
+  const tunnelWorks = tunnelOn && tunnel.check === 'ok'
+
+  useEffect(() => {
+    if (!open) return
+    void api.network.tunnelStatus().then(setTunnel, () => setTunnel({ state: 'off', addresses: [], lines: [] }))
+    return api.on('tunnel', setTunnel)
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -194,7 +206,22 @@ function AddressMenu({ server }: { server: ServerSummary }) {
             note={t("Для тех, кто подключён к вашему роутеру")}
             onCopy={copy}
           />
-          {server.config.tunnelAddress && (
+          {builtIn && !tunnelWorks && (
+            <button
+              className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left hover:bg-fg/5"
+              onClick={() => {
+                setOpen(false)
+                openDialog({ kind: 'connect', id: server.config.id })
+              }}
+            >
+              <Globe2 className="mt-0.5 size-4 shrink-0 text-ink-3" />
+              <span className="min-w-0">
+                <span className="block text-[12.5px] text-ink">{t("Туннель playit.gg")} →</span>
+                <span className="block text-[11px] text-ink-3">{!tunnelOn ? t("Сейчас выключен. Включите его в окне «Друзьям», и здесь появится адрес") : tunnel?.check === 'server-off' ? t("Запустите сервер, и здесь появится адрес") : t("Адрес ещё не отвечает, подробности в окне «Друзьям»")}</span>
+              </span>
+            </button>
+          )}
+          {server.config.tunnelAddress && tunnel && (!builtIn || tunnelWorks) && (
             <AddressItem icon={<Globe2 className="size-4" />} label={t("Туннель playit.gg")} value={server.config.tunnelAddress} note={t("Для друзей из интернета, порты не нужны")} onCopy={copy} />
           )}
           {addrs?.vpn.map((v) => (

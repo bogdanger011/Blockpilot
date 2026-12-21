@@ -5,6 +5,7 @@ import { createServer, type Server } from 'node:http'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { greyIp, planOrder } from '../src/shared/connectPlan'
 import { classifyIp, classifyNat, defaultGateway, discoverGateway, geyserPort, javaBlockRules, parseDeviceDescription, parseJavaBlockRules, parseRoutePrint, parseTraceHops, probeRouter, upnpAddMapping, upnpExternalIp, upnpGetMapping } from '../src/main/core/NetworkHelper'
 import { NetworkService } from '../src/main/core/NetworkService'
 import type { ManagedServer } from '../src/main/core/ServerProcessManager'
@@ -277,5 +278,23 @@ describe('finding the real router', () => {
     expect(gw === undefined || classifyIp(gw) !== 'invalid').toBe(true)
     if (gw) await probeRouter(gw)
     expect(Date.now() - t0).toBeLessThan(8000)
+  })
+})
+
+describe('grey IP and the order of ways', () => {
+  const net = (wanIp?: string) => ({ nat: classifyNat(wanIp, '31.1.2.3'), upnp: { wanIp } })
+  it('tells a provider address from a modem at home', () => {
+    expect(greyIp(net('100.72.14.3'))).toBe('sure')
+    expect(greyIp(net('10.118.4.20'))).toBe('maybe')
+    expect(greyIp(net('172.20.1.5'))).toBe('maybe')
+    expect(greyIp(net('192.168.100.5'))).toBeNull()
+    expect(greyIp(net('31.1.2.3'))).toBeNull()
+    expect(greyIp(net(undefined))).toBeNull()
+  })
+  it('starts with the tunnel when an open port cannot (or hardly can) work', () => {
+    expect(planOrder(net('100.72.14.3'))).toEqual(['tunnel', 'radmin', 'cloud'])
+    expect(planOrder(net('10.118.4.20'))).toEqual(['tunnel', 'radmin', 'port', 'cloud'])
+    expect(planOrder(net('192.168.100.5'))[0]).toBe('port')
+    expect(planOrder(net('31.1.2.3'))[0]).toBe('port')
   })
 })

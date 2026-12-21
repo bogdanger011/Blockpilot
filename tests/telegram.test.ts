@@ -155,6 +155,8 @@ describe('Telegram in a group chat', () => {
     say(OWNER, `/start@MyServersBot ${code}`)
     expect(await until(() => tg.status().linked)).toBe(true)
     expect(tg.status().chatTitle).toBe('Friends')
+    // the confirmation comes a moment later: it must not count as an answer in the next test
+    expect(await until(() => sent.some((x) => x.chat_id === GROUP && /привязан/.test(x.text)))).toBe(true)
   })
   it('other members of the same group cannot run commands or read the server list', async () => {
     sent.length = 0

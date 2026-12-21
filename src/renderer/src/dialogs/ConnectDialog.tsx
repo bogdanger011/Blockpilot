@@ -12,6 +12,7 @@ import { Link, TunnelPanel } from './TunnelPanel'
 import { dateLocale, t } from '@shared/i18n'
 import { isModdedServer } from '@shared/minecraft'
 import { routerGuide } from '@shared/routers'
+import { greyIp } from '@shared/connectPlan'
 import { confirmAntivirus } from './antivirusNotice'
 
 type RowState = 'ok' | 'warn' | 'bad' | 'idle' | 'loading'
@@ -282,6 +283,12 @@ export function ConnectDialog({ id }: { id: string }) {
           </>
         )
       }
+    else if (greyIp(r) === 'maybe')
+      verdict = {
+        tone: 'warn',
+        title: t("Похоже, у провайдера «серый» IP"),
+        text: t("Провайдер дал роутеру внутренний адрес {0}, поэтому открытый порт, скорее всего, не поможет. Нужен сервер для всех? Включите туннель ниже, скачивать ничего не надо.", r.upnp.wanIp ?? '')
+      }
     else if (nat === 'double-nat')
       verdict = {
         tone: 'warn',
@@ -519,7 +526,7 @@ export function ConnectDialog({ id }: { id: string }) {
                     : nat === 'cgnat'
                       ? t("CGNAT у провайдера — входящие подключения невозможны")
                       : nat === 'double-nat'
-                        ? t("Двойной NAT")
+                        ? greyIp(r) ? t("Похоже, у провайдера «серый» IP") : t("Двойной NAT")
                         : nat === 'vpn'
                           ? t("Внешний адрес не совпадает (VPN?)")
                           : t("Тип подключения не определён")
@@ -586,7 +593,7 @@ export function ConnectDialog({ id }: { id: string }) {
             </p>
           </Collapsible>
 
-          <Collapsible title={t("Туннель playit.gg — играть без открытия порта")} defaultOpen={impossible}>
+          <Collapsible title={t("Туннель playit.gg — играть без открытия порта")} defaultOpen={!!greyIp(r)}>
             <TunnelPanel id={id} port={port} saved={server?.config.tunnelAddress} />
           </Collapsible>
           <Collapsible title={t("Если открыть порт нельзя (CGNAT, общежитие, мобильный интернет)")}>
@@ -594,7 +601,7 @@ export function ConnectDialog({ id }: { id: string }) {
               <div>
                 <div className="font-semibold text-ink">{t("1. Туннель playit.gg — проще всего, бесплатно")}</div>
                 <div>
-                  {t("Программа-агент сама создаёт подключение наружу, открывать порты не нужно. Зарегистрируйтесь на")} <Link href="https://playit.gg">playit.gg</Link>{t(", скачайте агент, создайте туннель «Minecraft Java» на локальный адрес")} <span className="font-mono">127.0.0.1:{port}</span> {t("— сервис выдаст готовый адрес для друзей. Работает при CGNAT и с Bedrock (UDP). Минус — небольшая дополнительная задержка.")}
+                  {t("Включается кнопкой в разделе выше. Отдельную программу playit скачивать не нужно: она займёт ещё одно место в вашем аккаунте. Работает при сером IP и с Bedrock. Минус — небольшая дополнительная задержка.")}
                 </div>
               </div>
               <div>

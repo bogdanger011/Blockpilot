@@ -23,5 +23,7 @@ describe('known crashes', () => {
   it('still reports memory and port problems', () => {
     expect(diagnoseLog('java.lang.OutOfMemoryError: Java heap space')?.hint).toBe('memory')
     expect(diagnoseLog('**** FAILED TO BIND TO PORT!')?.hint).toBe('port')
+    // server-ip = the Radmin address while Radmin is off: the port is free, the address is what is missing
+    expect(diagnoseLog('**** FAILED TO BIND TO PORT!\nThe exception was: java.net.BindException: Cannot assign requested address: bind')?.title).toMatch(/server-ip/)
   })
 })

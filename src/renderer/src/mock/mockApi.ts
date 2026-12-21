@@ -514,8 +514,8 @@ export function createMockApi(): CraftApi {
     vpnAddresses: [{ kind: 'vpn', name: 'Radmin VPN', address: '26.173.96.87' }],
     gatewayIp: '192.168.1.1',
     publicIp: '95.24.10.7',
-    upnp: { available: netState.upnpOn, routerName: 'Keenetic Viva', wanIp: demoFlag('cgnat') ? '100.72.14.3' : demoFlag('doublenat') ? '192.168.100.5' : '95.24.10.7', mapped: netState.mapped },
-    nat: demoFlag('cgnat') ? 'cgnat' : demoFlag('doublenat') ? 'double-nat' : 'public',
+    upnp: { available: netState.upnpOn, routerName: 'Keenetic Viva', wanIp: demoFlag('cgnat') ? '100.72.14.3' : demoFlag('greyip') ? '10.118.4.20' : demoFlag('doublenat') ? '192.168.100.5' : '95.24.10.7', mapped: netState.mapped },
+    nat: demoFlag('cgnat') ? 'cgnat' : demoFlag('doublenat') || demoFlag('greyip') ? 'double-nat' : 'public',
     router: { vendor: 'keenetic', model: 'Keenetic Viva' },
     upstreamIp: demoFlag('doublenat') ? '192.168.100.1' : undefined,
     firewall: netState.firewall ? 'ok' : 'missing',
@@ -1060,16 +1060,24 @@ export function createMockApi(): CraftApi {
     },
     network: {
       tunnelStatus: async () => mockTunnel,
-      tunnelStart: async () => {
+      tunnelStart: async (id) => {
         const linked = !!mockTunnel.linked
-        mockTunnel = linked ? { state: 'starting', linked, addresses: [], lines: [] } : { state: 'claiming', linked, claimUrl: 'https://playit.gg/claim/demo12345', addresses: [], lines: [] }
+        const port = get(id).state.port
+        const online = get(id).state.status === 'online'
+        mockTunnel = linked ? { state: 'starting', linked, port, addresses: [], lines: [] } : { state: 'claiming', linked, port, claimUrl: 'https://playit.gg/claim/demo12345', addresses: [], lines: [] }
         emit('tunnel', mockTunnel)
         setTimeout(() => {
-          mockTunnel = { state: 'starting', linked: true, addresses: [], lines: ['agent connected'] }
+          // #tunnellimit: the account has no free place for this computer
+          mockTunnel = { state: 'starting', linked: true, port, problem: demoFlag('tunnellimit') ? 'limit' : undefined, addresses: [], lines: ['agent connected'] }
           emit('tunnel', mockTunnel)
         }, linked ? 300 : 2500)
+        if (demoFlag('tunnellimit')) return mockTunnel
         setTimeout(() => {
-          mockTunnel = { state: 'running', linked: true, accountStatus: 'guest', addresses: ['brave-fox.gl.joinmc.link', 'brave-fox.gl.at.ply.gg:31000'], bedrockAddress: 'brave-fox.gl.at.ply.gg:31000', lines: ['agent connected', 'tunnel ready'] }
+          mockTunnel = { ...mockTunnel, check: online ? 'ok' : 'server-off' }
+          emit('tunnel', mockTunnel)
+        }, linked ? 2700 : 5300)
+        setTimeout(() => {
+          mockTunnel = { state: 'running', linked: true, port, check: 'checking', accountStatus: 'guest', addresses: ['brave-fox.gl.joinmc.link', 'brave-fox.gl.at.ply.gg:31000'], bedrockAddress: 'brave-fox.gl.at.ply.gg:31000', lines: ['agent connected', 'tunnel ready'] }
           emit('tunnel', mockTunnel)
         }, linked ? 1200 : 3800)
         return mockTunnel
