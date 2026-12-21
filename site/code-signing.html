@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code signing policy — BlockPilot</title>
+<meta name="description" content="How BlockPilot releases are built, approved and signed.">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<style>
+  .doc { max-width: 760px; margin: 0 auto; padding: 48px 20px 64px; line-height: 1.65; }
+  .doc h1 { font-size: 30px; margin: 0 0 6px; }
+  .doc h2 { font-size: 20px; margin: 32px 0 8px; }
+  .doc ul { padding-left: 22px; }
+  .doc li { margin: 4px 0; }
+  .doc hr { border: 0; border-top: 1px solid var(--line); margin: 48px 0; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-in">
+    <a class="brand" href="./"><img src="img/icon.svg" alt="" width="32" height="32"> BlockPilot</a>
+  </div>
+</header>
+
+<main class="doc">
+  <h1>Code signing policy</h1>
+  <p class="muted">Updated December 22, 2026. <a href="#ru">Кратко по-русски ниже</a>.</p>
+
+  <p><b>Status:</b> Windows installers of BlockPilot are <b>not signed yet</b>. We are seeking free code signing from SignPath Foundation. Once it is approved, this will apply:</p>
+  <p>Free code signing provided by <a href="https://signpath.io" rel="noopener">SignPath.io</a>, certificate by <a href="https://signpath.org" rel="noopener">SignPath Foundation</a>.</p>
+
+  <h2>Team roles</h2>
+  <ul>
+    <li>Committers and reviewers: <a href="https://github.com/bogdanger011" rel="noopener">bogdanger011</a></li>
+    <li>Approvers: <a href="https://github.com/bogdanger011" rel="noopener">bogdanger011</a></li>
+  </ul>
+
+  <h2>How releases are built</h2>
+  <ul>
+    <li>The source code is public under the MIT license: <a href="https://github.com/bogdanger011/Blockpilot" rel="noopener">github.com/bogdanger011/Blockpilot</a>.</li>
+    <li>Release installers are built by GitHub Actions from a version tag, not on a personal computer.</li>
+    <li>Every signing request will be approved by hand by an approver. Only BlockPilot's own builds will be signed.</li>
+  </ul>
+
+  <h2>Privacy policy</h2>
+  <p>What the app sends, where and why: <a href="privacy.html#en">privacy policy</a>.</p>
+
+  <h2>Uninstall</h2>
+  <p>Windows Settings → Apps → BlockPilot → Uninstall.</p>
+
+  <hr>
+  <h2 id="ru">По-русски</h2>
+  <p>Установщики BlockPilot для Windows пока <b>не подписаны</b>. Мы хотим получить бесплатную подпись SignPath Foundation. Установщики собирает GitHub из открытого кода, каждую подпись будет вручную подтверждать автор проекта.</p>
+</main>
+</body>
+</html>
