@@ -203,6 +203,10 @@ TPS берётся из `tps` (Paper/Spigot/Purpur), `forge tps` / `neoforge tps
 
 Ошибку можно прислать через **Настройки → «Скопировать отчёт об ошибке»**. В отчёт попадают версия, ОС, серверы и хвост журнала, а путь к домашней папке заменяется на `~`.
 
+## Code signing policy
+
+Установщики пока не подписаны. Кто выпускает версии и как они собираются: [Code signing policy](https://bogdanger011.github.io/Blockpilot/code-signing.html).
+
 ## Для разработчиков
 
 Сборка из исходников, архитектура, тесты и выпуск версий: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Безопасность и как сообщить об уязвимости: [SECURITY.md](SECURITY.md).

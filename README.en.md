@@ -50,6 +50,10 @@ See [CHANGELOG.md](CHANGELOG.md).
 
 Official builds show a consent screen on first launch. Sent: a random installation ID, app version, OS, system language, number of servers, and Telegram ID/@username only if you link Telegram. Never sent: worlds, files, logs, server settings, player names/IPs, RCON passwords. Your IP is not stored.
 
+## Code signing policy
+
+Installers are not signed yet. Who releases BlockPilot and how it is built: [Code signing policy](https://bogdanger011.github.io/Blockpilot/code-signing.html).
+
 ## For developers
 
 Building from source, architecture, tests, the cloud server and releasing: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) (in Russian; quick start: `npm install`, `npm run dev`, `npm test`). Security and reporting vulnerabilities: [SECURITY.md](SECURITY.md).
