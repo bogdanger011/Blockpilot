@@ -87,9 +87,14 @@ export function matchesFabric(version: string, predicate: string): boolean {
     const m = /^(>=|<=|>|<|=|~|\^)?(.+)$/.exec(part)
     if (!m) return true
     const [, op = '', v] = m
-    if (/[xX*]/.test(v) && !op) {
+    if (/^[xX*]$/.test(v)) return true
+    if (/\.[xX*](\.|$)/.test(v) && (!op || op === '=')) {
+      // "26.x" is every 26, "1.21.x" is every 1.21: the last number before the x sets the upper bound
       const base = v.replace(/\.[xX*].*$/, '')
-      return compareVersions(version, base) >= 0 && compareVersions(version, bump(`${base}.0`, '~')) < 0
+      const next = [...(parseVersion(base)?.nums ?? [])]
+      if (!next.length) return true
+      next[next.length - 1]++
+      return compareVersions(version, base) >= 0 && compareVersions(version, next.join('.')) < 0
     }
     const c = compareVersions(version, v)
     switch (op) {
