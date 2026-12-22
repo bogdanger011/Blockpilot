@@ -5,6 +5,7 @@ import type { AppSettings, CraftEvents } from '@shared/types'
 import { CraftCore } from './CraftCore'
 import { buildApi } from './ipc'
 import { electronHost, registerIpc } from './electronHost'
+import { electronFetch } from './electronFetch'
 import { withAudit } from './auditApi'
 import { configureEnv } from './core/env'
 import { Logger } from './core/Logger'
@@ -163,7 +164,7 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'clipboard-sanitized-write')
     configureEnv({
       trash: (p) => shell.trashItem(p),
-      fetch: (input, init) => net.fetch(input as string, init),
+      fetch: electronFetch(net),
       userAgent: `BlockPilot/${app.getVersion()} (desktop Minecraft server panel)`
     })
     logger.info(`BlockPilot ${app.getVersion()} started on ${process.platform} ${process.arch}`)
