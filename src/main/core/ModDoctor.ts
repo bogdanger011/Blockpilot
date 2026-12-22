@@ -38,9 +38,9 @@ interface Ver {
 
 export function parseVersion(raw: string): Ver | null {
   const s = raw.trim().replace(/^v/i, '').split('+')[0]
-  const m = /^(\d+(?:\.\d+)*)(?:-([0-9A-Za-z.-]+))?/.exec(s)
+  const m = /^(\d+(?:\.\d+)*)(?:-([0-9A-Za-z.-]*))?/.exec(s)
   if (!m) return null
-  return { nums: m[1].split('.').map(Number), pre: m[2] ? m[2].split('.') : [] }
+  return { nums: m[1].split('.').map(Number), pre: m[2] === undefined ? [] : m[2].split('.') } // "1.21.4-" is below every 1.21.4 pre-release
 }
 
 export function compareVersions(a: string, b: string): number {
@@ -59,6 +59,8 @@ export function compareVersions(a: string, b: string): number {
     const q = y.pre[i]
     if (p === undefined) return -1
     if (q === undefined) return 1
+    if (p === q) continue
+    if (!p || !q) return p ? 1 : -1
     const pn = /^\d+$/.test(p)
     const qn = /^\d+$/.test(q)
     if (pn && qn && Number(p) !== Number(q)) return Number(p) < Number(q) ? -1 : 1
@@ -157,7 +159,49 @@ function parseJsonLoose(text: string): Record<string, unknown> | null {
   }
 }
 
-async function readFabric(zip: ZipReader, file: string, nested: boolean, depth: number): Promise<ModDecl[]> {
+/**
+ * quilt.mod.json. Only the presence of required mods is checked: Quilt has its own version rules,
+ * and a wrong guess would block a server that works.
+ */
+export function parseQuiltDecl(text: string, file: string, nested: boolean): { decl: ModDecl; jars: string[] } | null {
+  const j = parseJsonLoose(text)
+  const q = j?.quilt_loader as Record<string, unknown> | undefined
+  if (!q || typeof q.id !== 'string') return null
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v])
+  const idOf = (v: unknown): string | null => {
+    const id = typeof v === 'string' ? v : (v as { id?: unknown } | null)?.id
+    return typeof id === 'string' ? id.slice(id.indexOf(':') + 1) : null // "group:id"
+  }
+  const depends: Record<string, string[]> = {}
+  for (const d of list(q.depends)) {
+    // an inner array is "any of these"; "optional" and "unless" are not a must either
+    if (Array.isArray(d) || (d && typeof d === 'object' && ('optional' in d || 'unless' in d))) continue
+    const id = idOf(d)
+    if (id) depends[id] = ['*']
+  }
+  const env = (j?.minecraft as { environment?: unknown } | undefined)?.environment
+  return {
+    decl: {
+      id: q.id,
+      name: String((q.metadata as { name?: unknown } | undefined)?.name ?? q.id),
+      version: String(q.version ?? ''),
+      file,
+      provides: list(q.provides).map(idOf).filter((x): x is string => !!x),
+      environment: typeof env === 'string' ? env : '*',
+      depends,
+      breaks: {},
+      nested
+    },
+    jars: list(q.jars).filter((x): x is string => typeof x === 'string')
+  }
+}
+
+async function readFabric(zip: ZipReader, file: string, nested: boolean, depth: number, loader: Loader): Promise<ModDecl[]> {
+  if (loader === 'quilt') {
+    // Quilt prefers its own file when a jar has both
+    const own = parseQuiltDecl((await zip.read('quilt.mod.json', 1024 * 1024))?.toString('utf8') ?? '', file, nested)
+    if (own) return [own.decl, ...(await readInner(zip, own.jars, depth, (inner) => readFabric(inner, file, true, depth + 1, loader)))]
+  }
   const raw = (await zip.read('fabric.mod.json', 1024 * 1024))?.toString('utf8')
   if (!raw) return []
   const j = parseJsonLoose(raw)
@@ -173,23 +217,27 @@ async function readFabric(zip: ZipReader, file: string, nested: boolean, depth: 
     breaks: depMap(j.breaks),
     nested
   }
-  const out = [decl]
-  if (depth < 3) {
-    for (const jar of Array.isArray(j.jars) ? j.jars : []) {
-      const path = (jar as { file?: string }).file
-      if (!path) continue
+  const jars = (Array.isArray(j.jars) ? j.jars : []).map((x) => (x as { file?: unknown } | null)?.file)
+  return [decl, ...(await readInner(zip, jars, depth, (inner) => readFabric(inner, file, true, depth + 1, loader)))]
+}
+
+/** Mods bundled inside a jar (jar-in-jar). */
+async function readInner(zip: ZipReader, paths: unknown[], depth: number, read: (inner: ZipReader) => Promise<ModDecl[]>): Promise<ModDecl[]> {
+  const out: ModDecl[] = []
+  if (depth >= 3) return out
+  for (const path of paths) {
+    if (typeof path !== 'string' || !path) continue
+    try {
       const buf = await zip.read(path, 64 * 1024 * 1024)
       if (!buf) continue
+      const inner = await openZipBuffer(buf)
       try {
-        const inner = await openZipBuffer(buf)
-        try {
-          out.push(...(await readFabric(inner, file, true, depth + 1)))
-        } finally {
-          inner.close()
-        }
-      } catch {
-        /* broken nested jar: the loader will complain itself */
+        out.push(...(await read(inner)))
+      } finally {
+        inner.close()
       }
+    } catch {
+      /* broken nested jar: the loader will complain itself */
     }
   }
   return out
@@ -233,18 +281,31 @@ export function parseModsTomlDecls(text: string, file: string): ModDecl[] {
   return mods
 }
 
-async function readJar(path: string, file: string, loader: Loader): Promise<ModDecl[]> {
-  const zip = await openZip(path)
-  try {
-    if (loader === 'fabric' || loader === 'quilt') return await readFabric(zip, file, false, 0)
-    const toml = (await zip.read('META-INF/neoforge.mods.toml', 1024 * 1024)) ?? (await zip.read('META-INF/mods.toml', 1024 * 1024))
-    if (!toml) return []
+async function readForge(zip: ZipReader, file: string, nested: boolean, depth: number, loader: Loader): Promise<ModDecl[]> {
+  const out: ModDecl[] = []
+  // one jar for both loaders has both files; Forge never reads the NeoForge one
+  const toml = (loader === 'neoforge' ? await zip.read('META-INF/neoforge.mods.toml', 1024 * 1024) : null) ?? (await zip.read('META-INF/mods.toml', 1024 * 1024))
+  if (toml) {
     const decls = parseModsTomlDecls(toml.toString('utf8'), file)
     // ${file.jarVersion} → Implementation-Version from the manifest
     const manifest = (await zip.read('META-INF/MANIFEST.MF', 256 * 1024))?.toString('utf8') ?? ''
     const impl = /^Implementation-Version:\s*(.+)$/m.exec(manifest)?.[1]?.trim()
-    for (const d of decls) if (d.version.includes('${') && impl) d.version = impl
-    return decls
+    for (const d of decls) {
+      if (d.version.includes('${') && impl) d.version = impl
+      d.nested = nested
+    }
+    out.push(...decls)
+  }
+  // jar-in-jar: libraries such as xaerolib come inside the mod that needs them
+  const meta = parseJsonLoose((await zip.read('META-INF/jarjar/metadata.json', 1024 * 1024))?.toString('utf8') ?? '')
+  const jars = (Array.isArray(meta?.jars) ? meta.jars : []).map((x) => (x as { path?: unknown } | null)?.path)
+  return [...out, ...(await readInner(zip, jars, depth, (inner) => readForge(inner, file, true, depth + 1, loader)))]
+}
+
+async function readJar(path: string, file: string, loader: Loader): Promise<ModDecl[]> {
+  const zip = await openZip(path)
+  try {
+    return loader === 'fabric' || loader === 'quilt' ? await readFabric(zip, file, false, 0, loader) : await readForge(zip, file, false, 0, loader)
   } finally {
     zip.close()
   }
@@ -322,7 +383,8 @@ export function checkMods(decls: ModDecl[], loader: Loader, mcVersion: string): 
     if (list.length < 2) continue
     issues.push({
       kind: 'duplicate',
-      severity: 'error',
+      // Fabric and Quilt load the newest copy and start anyway
+      severity: loader === 'fabric' || loader === 'quilt' ? 'warning' : 'error',
       modId: id,
       modName: list[0].name,
       requiredBy: [],
@@ -332,12 +394,14 @@ export function checkMods(decls: ModDecl[], loader: Loader, mcVersion: string): 
     })
   }
 
+  const fits = (d: ModDecl) => !d.depends.minecraft || matches(loader, mcVersion, d.depends.minecraft)
   for (const d of decls) {
     const entry = { version: d.version, decl: d }
     for (const id of [d.id, ...d.provides]) {
       const prev = provided.get(id)
-      // keep the newest of jar-in-jar copies, as the loader does
-      if (!prev || !prev.decl || compareVersions(d.version, prev.version) > 0) provided.set(id, entry)
+      // of the bundled copies the loader takes one made for this Minecraft, then the newest
+      const better = !prev?.decl || Number(fits(d)) - Number(fits(prev.decl)) || compareVersions(d.version, prev.version)
+      if (better === true || Number(better) > 0) provided.set(id, entry)
     }
   }
 
@@ -346,6 +410,8 @@ export function checkMods(decls: ModDecl[], loader: Loader, mcVersion: string): 
   const wrong = new Map<string, { preds: Set<string>; by: Set<string>; found: string; decl?: ModDecl }>()
   for (const d of decls) {
     if (d.environment === 'client') continue
+    // of several bundled copies the loader takes one: what the others need does not matter
+    if (d.nested && provided.get(d.id)?.decl !== d) continue
     for (const [dep, preds] of Object.entries(d.depends)) {
       if (dep === 'java') continue
       const have = provided.get(dep)
