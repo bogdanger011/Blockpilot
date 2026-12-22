@@ -864,14 +864,14 @@ export class CraftCore {
   // ------------------------------------------------------------ world transfer
 
   /** Replaces the server world with a singleplayer world; the old world goes to a backup first. */
-  async importWorld(id: string, source: string, force = false) {
+  async importWorld(id: string, source: string, force = false, announce = true) {
     const s = this.server(id)
     if (s.isRunning()) throw new Error(tr("Остановите сервер, чтобы заменить мир"))
     await this.sleep.cancel(id)
     let backupId: string | undefined
     if ((await findWorlds(s.dir)).length) backupId = (await this.backups.createBackup(id, 'manual', tr("Перед загрузкой другого мира"))).id
     const r = await importWorld({ serverDir: s.dir, serverVersion: s.config.version, bukkit: isPluginServer(s.config.type), source, force })
-    s.systemLine(tr("Загружен мир «{0}»{1}", r.name, r.version ? ` (Minecraft ${r.version})` : ''))
+    if (announce) s.systemLine(tr("Загружен мир «{0}»{1}", r.name, r.version ? ` (Minecraft ${r.version})` : ''))
     this.opts.emit('backups:changed', { serverId: id })
     return { ...r, backupId }
   }
@@ -1089,6 +1089,8 @@ export class CraftCore {
     if (input.acceptEula) await writeEula(cfg.directory)
     await this.persistConfig(cfg)
     const s = this.attach(cfg)
+    // the real port comes from server.properties: without waiting the summary would still say 25565
+    await s.refreshStaticInfo()
     this.emitServers()
     return this.summary(s)
   }
@@ -1361,7 +1363,7 @@ export class CraftCore {
       // moving in: the world from the zip goes in before the first start (nothing to back up yet)
       if (input.worldZip) {
         progress(tr("Перенос мира…"))
-        const r = await this.importWorld(summary.config.id, input.worldZip, true)
+        const r = await this.importWorld(summary.config.id, input.worldZip, true, false)
         this.server(summary.config.id).systemLine(tr("Мир перенесён: «{0}»{1}. Сервер обновит его при первом запуске, если версия новее мира.", r.name, r.version ? ` (Minecraft ${r.version})` : ''))
       }
 
@@ -1372,7 +1374,7 @@ export class CraftCore {
         await this.startServer(summary.config.id, { skipModCheck: true })
       }
       this.opts.emit('progress', { taskId, phase: tr(tr("Готово")), progress: 1, done: true, step: steps.length, steps })
-      return summary
+      return this.summary(this.server(summary.config.id))
     } catch (err) {
       this.opts.logger?.error(`Create server failed (${input.type} ${input.version})`, err)
       this.opts.emit('progress', { taskId, phase: tr(tr("Ошибка")), done: true, error: (err as Error).message.replace(/^\[[A-Z_]+\]\s*/, ''), step, steps })
