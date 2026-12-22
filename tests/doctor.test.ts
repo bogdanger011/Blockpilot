@@ -19,6 +19,18 @@ describe('version matching', () => {
     expect(matchesFabric('1.21.4', '~1.21.1')).toBe(true)
     expect(matchesFabric('1.22', '~1.21.1')).toBe(false)
     expect(matchesFabric('1.21.1', '1.21.x')).toBe(true)
+    expect(matchesFabric('1.22', '1.21.x')).toBe(false)
+    // MixinTrace says "26.x": the doctor used to block the start of a 26.2 server because of it
+    expect(matchesFabric('26.2', '26.x')).toBe(true)
+    expect(matchesFabric('26.2.1', '=26.x')).toBe(true)
+    expect(matchesFabric('27.1', '26.x')).toBe(false)
+    expect(matchesFabric('1.21.11', '26.x')).toBe(false)
+    expect(matchesFabric('1.21.1', '1.x.x')).toBe(true)
+    expect(matchesFabric('26.2', 'x')).toBe(true)
+    // a trailing "-" is below every pre-release
+    expect(matchesFabric('1.21.4', '>1.21.4-')).toBe(true)
+    expect(matchesFabric('5.0.0-beta.1', '^5.0.0-')).toBe(true)
+    expect(matchesFabric('1.21.1', '>=1.21- <1.21.1-')).toBe(false)
     expect(matchesFabric('1.20.6', '>=1.21')).toBe(false)
     expect(matchesFabric('0.16.9', '>=0.16.0 <0.17')).toBe(true)
     expect(matchesFabric('1.21.1', '1.21.4')).toBe(false)

@@ -164,7 +164,7 @@ describe.skipIf(process.env.CC_NET_LIVE !== '1')('external check (live, mcstatus
 describe('virtual LAN adapters', () => {
   it('recognises Radmin VPN / Hamachi and VM adapters', async () => {
     const { isVirtualAdapter, virtualLanName } = await import('../src/main/core/NetworkHelper')
-    expect(virtualLanName('26.173.96.87')).toBe('Radmin VPN')
+    expect(virtualLanName('26.10.20.30')).toBe('Radmin VPN')
     expect(virtualLanName('25.1.2.3')).toBe('Hamachi')
     expect(virtualLanName('192.168.1.5')).toBeUndefined()
     expect(isVirtualAdapter('Radmin VPN', '26.1.1.1')).toBe(true)
@@ -176,7 +176,7 @@ describe('virtual LAN adapters', () => {
   it('does not geolocate Radmin addresses', async () => {
     const { GeoIpService } = await import('../src/main/core/GeoIp')
     const geo = new GeoIpService()
-    expect(await geo.lookup('26.173.96.87')).toMatchObject({ local: true, country: 'Radmin VPN' })
+    expect(await geo.lookup('26.10.20.30')).toMatchObject({ local: true, country: 'Radmin VPN' })
   })
 })
 
@@ -214,14 +214,14 @@ describe('finding the real router', () => {
       'IPv4 Route Table',
       'Active Routes:',
       'Network Destination        Netmask          Gateway       Interface  Metric',
-      '          0.0.0.0          0.0.0.0         26.0.0.1    26.173.96.87      5',
+      '          0.0.0.0          0.0.0.0         26.0.0.1    26.10.20.30      5',
       '          0.0.0.0          0.0.0.0      172.29.0.1     172.29.5.10     15',
       '          0.0.0.0          0.0.0.0      192.168.1.1    192.168.1.42     35',
       '          0.0.0.0          0.0.0.0      192.168.0.1    192.168.0.77     55',
       ''
     ].join('\r\n')
     const adapters = new Map([
-      ['26.173.96.87', 'Radmin VPN'],
+      ['26.10.20.30', 'Radmin VPN'],
       ['172.29.5.10', 'vEthernet (WSL)'],
       ['192.168.1.42', 'Беспроводная сеть'],
       ['192.168.0.77', 'Ethernet']

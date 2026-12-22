@@ -54,6 +54,7 @@ export class Updater {
   }
 
   install(): void {
-    autoUpdater.quitAndInstall(false, true)
+    // silent: the installer keeps the folder and the per-user/per-machine mode of the installed copy, then starts the app
+    autoUpdater.quitAndInstall(true, true)
   }
 }

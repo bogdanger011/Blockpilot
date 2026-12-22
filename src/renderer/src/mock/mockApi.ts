@@ -511,7 +511,7 @@ export function createMockApi(): CraftApi {
     port: get(id).state.port,
     bindIp: '',
     lanIp: '192.168.1.42',
-    vpnAddresses: [{ kind: 'vpn', name: 'Radmin VPN', address: '26.173.96.87' }],
+    vpnAddresses: [{ kind: 'vpn', name: 'Radmin VPN', address: '26.10.20.30' }],
     gatewayIp: '192.168.1.1',
     publicIp: '95.24.10.7',
     upnp: { available: netState.upnpOn, routerName: 'Keenetic Viva', wanIp: demoFlag('cgnat') ? '100.72.14.3' : demoFlag('greyip') ? '10.118.4.20' : demoFlag('doublenat') ? '192.168.100.5' : '95.24.10.7', mapped: netState.mapped },
@@ -1096,7 +1096,7 @@ export function createMockApi(): CraftApi {
         get(id).config = { ...get(id).config, tunnelAddress: address || undefined }
         emit('servers:changed', servers.map((x) => ({ ...x })))
       },
-      addresses: async () => ({ lan: '192.168.1.42', vpn: [{ kind: 'vpn' as const, name: 'Radmin VPN', address: '26.173.96.87' }] }),
+      addresses: async () => ({ lan: '192.168.1.42', vpn: [{ kind: 'vpn' as const, name: 'Radmin VPN', address: '26.10.20.30' }] }),
       diagnose: async (id) => {
         await wait(900)
         // #noupnp: the second scan pretends the player has just switched UPnP on in the router

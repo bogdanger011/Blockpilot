@@ -2790,6 +2790,7 @@ export const EN: Record<string, string> = {
   "2. Какой был сервер": "2. What the server was",
   "как у мира": "like the world",
   "Мир из Minecraft {0} — на сервере {1} он не откроется. Выбери {0} или новее.": "The world is from Minecraft {0}: it will not open on {1}. Pick {0} or newer.",
+  "Сначала поставь моды во вкладке «Моды и плагины», потом запускай: без них сервер может удалить их блоки из мира.": "Add the mods in Mods and plugins first, then start: without them the server can remove their blocks from the world.",
   "Плагины и моды с Aternos не переносятся — их добавишь во вкладке «Моды и плагины».": "Plugins and mods from Aternos are not moved: add them in Mods and plugins.",
   "Переехать": "Move",
   "Сменить версию Minecraft": "Change Minecraft version",

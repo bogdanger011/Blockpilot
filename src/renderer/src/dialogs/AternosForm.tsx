@@ -19,6 +19,9 @@ const CORES: { id: CatalogType; label: string }[] = [
   { id: 'purpur', label: 'Purpur' }
 ]
 
+/** Cores with mods: a first start without the mods wipes their blocks from the world. */
+const MODDED: CatalogType[] = ['fabric', 'forge', 'neoforge']
+
 /** The address friends should type: the tunnel, a virtual LAN (Radmin…) or the home network. */
 async function friendAddress(s: ServerSummary): Promise<string> {
   if (s.config.tunnelAddress) return s.config.tunnelAddress
@@ -36,7 +39,10 @@ export function AternosForm({ onClose }: { onClose: () => void }) {
   const [version, setVersion] = useState('')
   const [eula, setEula] = useState(false)
   const [cracked, setCracked] = useState(false)
-  const [startAfter, setStartAfter] = useState(true)
+  // null = not touched: on for plain cores, off for modded ones
+  const [startChoice, setStartChoice] = useState<boolean | null>(null)
+  const modded = MODDED.includes(type)
+  const startAfter = startChoice ?? !modded
   const [taskId, setTaskId] = useState('')
   const [state, setState] = useState<'form' | 'installing' | 'error' | 'done'>('form')
   const [error, setError] = useState('')
@@ -113,6 +119,7 @@ export function AternosForm({ onClose }: { onClose: () => void }) {
           <div className="font-semibold">{t("Готово! Мир «{0}» переехал на твой сервер", world?.name ?? '')}</div>
           <div className="mt-1 text-[12px] text-ink-2">{t("Друзьям нужен новый адрес — старый адрес на aternos.me больше не твой сервер. Отправь им текст ниже.")}</div>
         </div>
+        {modded && !(startAfter && eula) && <div className="text-[12px] text-warn-ink">{t("Сначала поставь моды во вкладке «Моды и плагины», потом запускай: без них сервер может удалить их блоки из мира.")}</div>}
         <pre className="rounded-lg border border-line-soft bg-input p-3 font-sans text-[12.5px] whitespace-pre-wrap">{message}</pre>
         <div className="text-[11.5px] text-ink-3">{t("Если друзья не из твоей сети, открой «Как друзьям подключиться» в шапке сервера — там Radmin, порт и проверка из интернета.")}</div>
         <div className="flex justify-end gap-2 border-t border-line-soft pt-3">
@@ -193,7 +200,10 @@ export function AternosForm({ onClose }: { onClose: () => void }) {
         <div className="space-y-2.5 rounded-xl border border-line-soft bg-card p-3 animate-fade-in">
           <div className="text-[12.5px] font-semibold">{t("2. Какой был сервер")}</div>
           <div className="grid grid-cols-[1fr_160px] gap-2.5">
-            <Select value={type} onChange={(e) => setType(e.target.value as CatalogType)}>
+            <Select value={type} onChange={(e) => {
+                setType(e.target.value as CatalogType)
+                setStartChoice(null)
+              }}>
               {CORES.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.label}
@@ -219,8 +229,9 @@ export function AternosForm({ onClose }: { onClose: () => void }) {
           <EulaCheckbox checked={eula} onChange={setEula} note={t("(нужно для запуска)")} />
           <label className="flex items-center justify-between gap-3 text-[12.5px]">
             {t("Сразу запустить")}
-            <Toggle checked={startAfter} onChange={setStartAfter} />
+            <Toggle checked={startAfter} onChange={setStartChoice} />
           </label>
+          {modded && startAfter && <div className="text-[11.5px] text-warn-ink">{t("Сначала поставь моды во вкладке «Моды и плагины», потом запускай: без них сервер может удалить их блоки из мира.")}</div>}
         </div>
       )}
 

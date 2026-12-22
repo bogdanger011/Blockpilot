@@ -1,4 +1,5 @@
 // Global UI state (zustand) + subscription to main-process events.
+import { appendLogs } from '@shared/logs'
 import type { ServerTabId } from '@shared/appearance'
 import type { AccessMe } from '@shared/access'
 import { create } from 'zustand'
@@ -185,7 +186,7 @@ function subscribe(): void {
   api.on('server:log', ({ serverId, lines }) => {
     set((s) => {
       const prev = s.logs[serverId] ?? []
-      const next = prev.concat(lines)
+      const next = appendLogs(prev, lines)
       return { logs: { ...s.logs, [serverId]: next.length > MAX_LOGS ? next.slice(-MAX_LOGS) : next } }
     })
   })
