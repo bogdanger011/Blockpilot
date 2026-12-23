@@ -176,6 +176,16 @@ const PATTERNS: [RegExp, (m: RegExpExecArray) => LogEvent | null][] = [
   [DEATH_RE, (m) => ({ kind: 'death', name: m[1], message: m.input.slice(0, 200) })]
 ]
 
+/** The feedback of /stop: "Stopping the server", from a player or RCON "[Steve: Stopping the server]". */
+export function isStopCommand(line: string): boolean {
+  return /^(?:\[[^\]]+: )?Stopping the server/.test(extractMessage(line))
+}
+
+/** Lines the server prints when it goes down because of an error (chat starts with "<nick>" and never matches). */
+export function isFatalLine(line: string): boolean {
+  return /^(?:Encountered an unexpected exception|Exception in server tick loop|Failed to start the minecraft server|Failed to load datapacks, can't proceed|(?:\*+ )?FAILED TO BIND TO PORT|This crash report has been saved to)/i.test(extractMessage(line))
+}
+
 export function parseEvent(line: string): LogEvent | null {
   const msg = extractMessage(line)
   for (const [re, build] of PATTERNS) {

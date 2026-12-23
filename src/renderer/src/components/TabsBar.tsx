@@ -30,7 +30,7 @@ export function TabsBar({ playersOnline, mods = true }: { playersOnline: number;
     if (!tabs.some((x) => x.id === tab)) setTab('dashboard')
   }, [tabs.map((x) => x.id).join(','), tab])
   return (
-    <div className="flex gap-1 overflow-x-auto border-b border-line px-6">
+    <div className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line px-6">
       {tabs.map((t) => (
         <button
           key={t.id}

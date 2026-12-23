@@ -155,6 +155,69 @@ describe('autoRestart after a crash', () => {
   }, 20_000)
 })
 
+describe('a server that goes down with exit code 0', () => {
+  /** Plays a console log to a server object and ends its process with code 0. */
+  const play = async (lines: string[]) => {
+    const { ManagedServer } = await import('../src/main/core/ServerProcessManager')
+    const dir = tmp()
+    const s = new ManagedServer({ id: 'x', name: 'X', directory: dir, jarFile: 'server.jar', javaPath: 'java', memoryMinGB: 0, memoryMaxGB: 1, jvmArgs: '', serverArgs: '', type: 'vanilla', version: '1.21.1', autoRcon: false, autoRestart: false, createdAt: 0 } as never, { stopTimeoutSec: () => 5, allocRconPort: async () => 1, onConfigChange: () => undefined })
+    const raw = s as unknown as { proc: unknown; onLine(l: string, src: string): void; onProcessGone(code: number): void }
+    raw.proc = {}
+    s.setState({ status: 'starting' })
+    const seen: boolean[] = []
+    s.on('exited', (e: { crashed: boolean }) => seen.push(e.crashed))
+    for (const l of lines) raw.onLine(`[12:00:00] [Server thread/INFO]: ${l}`, 'stdout')
+    raw.onProcessGone(0)
+    expect(seen).toEqual([s.state.status === 'crashed'])
+    return s.state
+  }
+  const done = 'Done (3.2s)! For help, type "help"'
+
+  it('is a crash when it never came online or reported a fatal error', async () => {
+    expect((await play(["Failed to load datapacks, can't proceed with server load."])).status).toBe('crashed')
+    expect((await play(['Loading libraries, please wait...'])).lastError).toMatch(/не успев запуститься/)
+    // a crash in the middle of the game: vanilla saves the world, prints "Stopping server" and exits with 0
+    expect((await play([done, 'Encountered an unexpected exception', 'Stopping server', 'Saving worlds'])).status).toBe('crashed')
+    expect((await play(['**** FAILED TO BIND TO PORT!', 'Stopping server'])).lastError).toMatch(/Порт/)
+  })
+
+  it('a failed start whose Java stays alive is closed, not "starting" forever', async () => {
+    const { ManagedServer } = await import('../src/main/core/ServerProcessManager')
+    const { spawn } = await import('node:child_process')
+    const s = new ManagedServer({ id: 'x', name: 'X', directory: tmp(), jarFile: 'server.jar', javaPath: 'java', type: 'fabric', version: '1.21.1' } as never, { stopTimeoutSec: () => 5, allocRconPort: async () => 1, onConfigChange: () => undefined })
+    const raw = s as unknown as { proc: unknown; onLine(l: string, src: string): void; onProcessGone(code: number | null): void }
+    const lingering = () => {
+      const p = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: process.platform !== 'win32' })
+      p.on('exit', (code) => raw.onProcessGone(code))
+      raw.proc = p
+      s.setState({ status: 'starting' })
+      return p
+    }
+    s.lingerMs = 100
+    let p = lingering()
+    raw.onLine("[12:00:00] [main/WARN]: Failed to load datapacks, can't proceed with server load.", 'stdout')
+    await new Promise((r) => p.once('exit', r))
+    expect(s.state.status).toBe('crashed')
+    expect(s.state.lastError).toMatch(/не успев запуститься/)
+    // /stop in the console, the world is saved, and a mod's thread keeps Java alive: a normal stop
+    const raw2 = s as unknown as { fatalSeen: boolean }
+    raw2.fatalSeen = false
+    p = lingering()
+    for (const l of [done, 'Stopping the server', 'Stopping server', 'ThreadedAnvilChunkStorage: All dimensions are saved']) raw.onLine(`[12:00:00] [Server thread/INFO]: ${l}`, 'stdout')
+    await new Promise((r) => p.once('exit', r))
+    expect(s.state.status).toBe('offline')
+  }, 15_000)
+
+  it('is a normal stop after /stop, and a missing EULA is no crash', async () => {
+    expect((await play([done, 'Stopping the server', 'Stopping server'])).status).toBe('offline')
+    expect((await play([done, '[Steve: Stopping the server]', 'Stopping server'])).status).toBe('offline')
+    expect((await play([done, 'Stopping server'])).status).toBe('offline')
+    expect((await play(['You need to agree to the EULA in order to run the server. Go to eula.txt for more info.'])).status).toBe('offline')
+    // chat cannot fake it
+    expect((await play([done, '<Steve> Encountered an unexpected exception', 'Stopping server'])).status).toBe('offline')
+  })
+})
+
 describe('restoring a backup', () => {
   it('no start while the world is being replaced; afterwards it starts normally', async () => {
     const { core, id } = await setupServer('server-port=0\nlevel-name=world\n', process.execPath)

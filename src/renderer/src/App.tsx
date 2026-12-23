@@ -57,7 +57,7 @@ function Content() {
       <EmptyState
         icon={<Server className="size-5" />}
         title={t("Добавьте первый сервер")}
-        text={t("Импортируйте папку существующего сервера Minecraft или создайте новый: BlockPilot скачает Paper, Fabric, Vanilla, Purpur или NeoForge.")}
+        text={t("Импортируйте папку существующего сервера Minecraft или создайте новый: BlockPilot скачает Paper, Fabric, Forge, NeoForge, Vanilla или Purpur.")}
         action={
           <Button variant="primary" size="lg" icon={<Plus className="size-4" />} onClick={() => openDialog({ kind: 'add' })}>
             {t("Добавить сервер")}

@@ -165,11 +165,11 @@ export function Card({
       {(title || actions) && (
         <header className="flex items-center gap-3 border-b border-line-soft px-4 py-3">
           {icon && <span className="text-brand">{icon}</span>}
-          <div className="min-w-0 flex-1">
+          <div className="min-w-24 flex-1">
             <h3 className="truncate text-[13.5px] font-semibold text-ink">{title}</h3>
             {subtitle && <p className="truncate text-[11.5px] text-ink-3">{subtitle}</p>}
           </div>
-          {actions && <div className="flex items-center gap-2">{actions}</div>}
+          {actions && <div className="flex flex-wrap items-center justify-end gap-2">{actions}</div>}
         </header>
       )}
       <div className={clsx('min-h-0 flex-1', bodyClassName)}>{children}</div>

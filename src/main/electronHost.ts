@@ -2,6 +2,7 @@
 import { app, dialog, ipcMain, shell, type BrowserWindow } from 'electron'
 import type { ApiImpl } from '@shared/api'
 import type { Host } from './host'
+import { plainNetworkError } from './core/http'
 import { isTrustedSender } from './security'
 import { t } from '@shared/i18n'
 
@@ -65,7 +66,7 @@ export function registerIpc(api: ApiImpl, closing: () => boolean = () => false):
           return await fn(...args)
         } catch (err) {
           // Keep the message clean for the renderer (Electron prefixes it otherwise).
-          throw new Error((err as Error).message ?? String(err))
+          throw new Error(plainNetworkError((err as Error).message ?? String(err)))
         }
       })
     }

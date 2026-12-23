@@ -2,7 +2,7 @@
 // Modrinth search / install / update checks (by SHA-1 hash).
 import { createHash } from 'node:crypto'
 import { createReadStream, existsSync } from 'node:fs'
-import { copyFile, mkdir, readdir, rename, stat } from 'node:fs/promises'
+import { copyFile, mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import type { ModFolder, ModInfo, ModInstallResult, ModLoader, ModrinthHit, ModUpdateInfo, ServerType } from '@shared/types'
 import { isModdedServer, isPluginServer } from '@shared/minecraft'
@@ -219,6 +219,13 @@ export interface ModServerRef {
   isRunning: () => boolean
 }
 
+/** Windows does not let a running server's jar be moved or deleted; its own words for that ("Operation was aborted", EBUSY) say nothing. */
+export function lockedFile(e: Error, file: string): Error {
+  return /EBUSY|EPERM|EACCES|operation was aborted|being used/i.test(`${(e as NodeJS.ErrnoException).code ?? ''} ${e.message}`)
+    ? new Error(t("Файл {0} занят. Скорее всего, его держит запущенный сервер: остановите сервер и попробуйте снова.", file))
+    : e
+}
+
 export class ModManager {
   private metaCache = new Map<string, { key: string; meta: Meta }>()
   private hashCache = new Map<string, { key: string; sha1: string }>()
@@ -311,12 +318,12 @@ export class ModManager {
     if (target === fileName) return fileName
     const to = this.path(server, folder, target)
     if (existsSync(to)) throw new Error(t("Файл {0} уже существует", target))
-    await rename(from, to)
+    await rename(from, to).catch((e) => Promise.reject(lockedFile(e as Error, fileName)))
     return target
   }
 
   async remove(server: ModServerRef, folder: ModFolder, fileName: string): Promise<void> {
-    await env.trash(this.path(server, folder, fileName))
+    await env.trash(this.path(server, folder, fileName)).catch((e) => Promise.reject(lockedFile(e as Error, fileName)))
   }
 
   async install(server: ModServerRef, paths: string[]): Promise<ModInstallResult[]> {
@@ -412,7 +419,10 @@ export class ModManager {
     const target = this.path(server, folder, disabled ? `${info.fileName}.disabled` : info.fileName)
     const tmp = this.path(server, folder, `${info.fileName}.download`)
     await downloadFile(info.url, tmp, info.sha1 ? { hash: { algorithm: 'sha1', expected: info.sha1 } } : {})
-    await env.trash(this.path(server, folder, fileName))
+    await env.trash(this.path(server, folder, fileName)).catch(async (e) => {
+      await rm(tmp, { force: true }).catch(() => undefined)
+      throw lockedFile(e as Error, fileName)
+    })
     await rename(tmp, target)
     this.updates.get(serverId)?.delete(`${folder}/${fileName}`)
   }

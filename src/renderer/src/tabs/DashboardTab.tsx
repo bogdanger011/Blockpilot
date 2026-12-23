@@ -70,8 +70,8 @@ function PlayersPanel({ serverId, className }: { serverId: string; className?: s
                   <td className="border-t border-line-soft py-1.5 text-ink-2">{roleLabel(p)}</td>
                   <td className="border-t border-line-soft py-1.5 pr-2" onClick={(e) => e.stopPropagation()}>
                     <div className="flex justify-end gap-1.5">
-                      <Button size="sm" icon={<UserX className="size-3.5" />} onClick={() => openAction('kick', p)}>
-                        Quick Kick
+                      <Button size="sm" title="Quick Kick" icon={<UserX className="size-3.5" />} onClick={() => openAction('kick', p)}>
+                        <span className="max-[1260px]:hidden">Quick Kick</span>
                       </Button>
                       <Button size="sm" variant="danger" icon={<Gavel className="size-3.5" />} onClick={() => openAction('ban', p)}>
                         Ban
@@ -201,7 +201,7 @@ function StatTile({
         <span style={{ color }}>{icon}</span>
       </div>
       <div className="mt-0.5 flex items-baseline gap-1.5">
-        <span className="text-[19px] font-semibold tabular-nums">{value}</span>
+        <span className="shrink-0 whitespace-nowrap text-[19px] font-semibold tabular-nums">{value}</span>
         {sub && <span className="truncate text-[11px] text-ink-3">{sub}</span>}
       </div>
       <div className="mt-auto pt-2">
@@ -231,6 +231,7 @@ export function PerformancePanel({ serverId }: { serverId: string }) {
       icon={<BarChart3 className="size-4" />}
       title={t("Производительность")}
       subtitle={running ? (server?.state.rconConnected ? t("CPU/RAM процесса · TPS через RCON") : t("CPU/RAM процесса · TPS ждёт RCON")) : t("Сервер остановлен")}
+      bodyClassName="overflow-y-auto"
     >
       <div className="grid h-full grid-cols-3 gap-3 p-3">
         <StatTile
@@ -332,9 +333,9 @@ export function DashboardTab({ serverId }: { serverId: string }) {
   const type = useApp((s) => s.servers.find((x) => x.config.id === serverId)?.config.type)
   const addons = !type || supportsAddons(type)
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4">
+    <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto">
       <PlayerPackStrip serverId={serverId} />
-      <div className="grid min-h-0 flex-1 grid-cols-2 grid-rows-[minmax(0,1.25fr)_minmax(0,1fr)] gap-4">
+      <div className="grid min-h-[560px] flex-1 grid-cols-2 grid-rows-[minmax(0,1.25fr)_minmax(0,1fr)] gap-4">
       <PlayersPanel serverId={serverId} className={addons ? undefined : 'col-span-2'} />
       {addons && <ModsPanel serverId={serverId} />}
       <Card

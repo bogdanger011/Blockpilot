@@ -7,8 +7,12 @@ import type { ManagedServer } from './ServerProcessManager'
 
 const HISTORY = 150 // 5 minutes at 2s
 
+// Java formats numbers with the system locale: on Russian, German, French… Windows the server answers "20,0" and "1,3ms".
+// The lists put a space after their commas ("20,0, 19,9"), so a comma between two digits is always a decimal one.
+const decimalPoints = (text: string): string => text.replace(/(\d),(?=\d)/g, '$1.')
+
 export function parseTpsOutput(out: string): { tps: number | null; mspt: number | null } | null {
-  const text = out.replace(/\*/g, '')
+  const text = decimalPoints(out.replace(/\*/g, ''))
   // Paper / Spigot / Purpur: "TPS from last 1m, 5m, 15m: 20.0, 20.0, 20.0"
   let m = /TPS from last[^:]*:\s*([\d.]+)/i.exec(text)
   if (m) return { tps: Math.min(20, Number(m[1])), mspt: null }
@@ -30,7 +34,7 @@ export function parseTpsOutput(out: string): { tps: number | null; mspt: number 
 
 export function parseMsptOutput(out: string): number | null {
   // Paper `mspt`: "Server tick times (avg/min/max) from last 5s, 10s, 1m:\n◴ 1.2/0.8/3.1, …"
-  const m = /([\d.]+)\/[\d.]+\/[\d.]+/.exec(out)
+  const m = /([\d.]+)\/[\d.]+\/[\d.]+/.exec(decimalPoints(out))
   return m ? Number(m[1]) : null
 }
 

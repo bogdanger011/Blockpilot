@@ -25,6 +25,8 @@ export function openZipBuffer(buf: Buffer): Promise<ZipReader> {
 const MAX_ENTRIES = 250_000
 
 function wrap(err: Error | null, zip: ZipFile | undefined, resolve: (z: ZipReader) => void, reject: (e: Error) => void): void {
+  // errors with a code come from the disk; the rest is yauzl's "End of central directory record signature not found"
+  if (err && !(err as NodeJS.ErrnoException).code) return reject(new Error(t("Файл повреждён или это не ZIP-архив")))
   if (err || !zip) return reject(err ?? new Error(t("Не удалось открыть архив")))
   if (zip.entryCount > MAX_ENTRIES) {
     zip.close()

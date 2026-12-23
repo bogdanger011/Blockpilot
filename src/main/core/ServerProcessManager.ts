@@ -7,7 +7,9 @@ import { readFile, stat } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { isAbsolute, join, resolve } from 'node:path'
 import type { CommandResult, LogLevel, LogLine, ServerConfig, ServerRuntimeState } from '@shared/types'
-import { classifyLine, parseEvent, stripFormatting, type LogEvent } from './LogParser'
+import { compareMcVersions, isModdedServer } from '@shared/minecraft'
+import { realJava } from './JavaDetector'
+import { classifyLine, isFatalLine, isStopCommand, parseEvent, stripFormatting, type LogEvent } from './LogParser'
 import { RconClient } from './RconClient'
 import { readPropertiesFile, writePropertiesFile } from './ConfigParser'
 import { isEulaAccepted, writeEula } from './ServerCatalog'
@@ -31,6 +33,15 @@ export function splitArgs(s: string): string[] {
   return (s.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((a) => a.replace(/^(["'])(.*)\1$/, '$2'))
 }
 
+/**
+ * The command that writes the world to disk. `flush` waits for every chunk, but on Paper/Spigot 1.8 and 1.9 it never
+ * ends: the server hangs and fills the disk with "All chunks are saved" (700 MB of log in half a minute).
+ */
+export function saveAllCommand(type: ServerConfig['type'], version: string): string {
+  const known = /^\d+\.\d+/.test(version)
+  return type !== 'vanilla' && !isModdedServer(type) && known && compareMcVersions(version, '1.10') < 0 ? 'save-all' : 'save-all flush'
+}
+
 export function buildLaunchArgs(cfg: ServerConfig, hasUserJvmArgs = false): string[] {
   const args: string[] = []
   const isArgsFile = cfg.jarFile.toLowerCase().endsWith('.txt')
@@ -39,7 +50,10 @@ export function buildLaunchArgs(cfg: ServerConfig, hasUserJvmArgs = false): stri
   args.push(`-Xmx${cfg.memoryMaxGB}G`)
   // Make console output UTF-8 on every OS (Windows consoles default to cp866/cp1251).
   args.push('-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8', '-Dsun.stdout.encoding=UTF-8', '-Dsun.stderr.encoding=UTF-8')
-  args.push(...splitArgs(cfg.jvmArgs))
+  const own = splitArgs(cfg.jvmArgs)
+  // Java 8–17 reads the console and writes logs in the Windows code page: "say Привет" reached players as garbage
+  if (!own.some((a) => a.startsWith('-Dfile.encoding='))) args.push('-Dfile.encoding=UTF-8')
+  args.push(...own)
   if (isArgsFile) args.push(`@${cfg.jarFile}`)
   else args.push('-jar', cfg.jarFile)
   args.push(...splitArgs(cfg.serverArgs))
@@ -136,7 +150,15 @@ export class ManagedServer extends EventEmitter {
   private lastLevel: LogLevel = 'info'
   private remainder = { stdout: '', stderr: '' }
   private stopRequested = false
+  /** Somebody typed /stop in the game or the console: the server going away is not a crash. */
+  private stopCommandSeen = false
+  /** The server itself reported a fatal error. Minecraft then often still exits with code 0. */
+  private fatalSeen = false
   private stopTimer: NodeJS.Timeout | null = null
+  /** Runs after a fatal error: mods' threads often keep Java alive although the server inside is gone. */
+  private lingerTimer: NodeJS.Timeout | null = null
+  /** How long a failed start may take to exit by itself. */
+  lingerMs = 15_000
   private rconTimer: NodeJS.Timeout | null = null
   private crashTimes: number[] = []
   private exitWaiters: (() => void)[] = []
@@ -221,8 +243,10 @@ export class ManagedServer extends EventEmitter {
   private pushLine(text: string, level: LogLevel): void {
     const line: LogLine = { id: ++this.lineId, time: Date.now(), text, level }
     this.logs.push(line)
-    if (this.logs.length > MAX_LOG_LINES) this.logs.splice(0, this.logs.length - MAX_LOG_LINES)
+    // trimmed in steps: moving 5000 lines for every new one froze the program when a server flooded its console
+    if (this.logs.length > MAX_LOG_LINES * 1.2) this.logs.splice(0, this.logs.length - MAX_LOG_LINES)
     this.pending.push(line)
+    if (this.pending.length > MAX_LOG_LINES * 1.2) this.pending.splice(0, this.pending.length - MAX_LOG_LINES)
     if (!this.flushTimer) {
       this.flushTimer = setTimeout(() => {
         this.flushTimer = null
@@ -244,15 +268,50 @@ export class ManagedServer extends EventEmitter {
     for (const l of lines) this.onLine(l, src)
   }
 
+  private repeat = { key: '', count: 0 }
+
+  /** A server stuck in a loop prints one line thousands of times a second: after 100 in a row they are only counted. */
+  private repeated(raw: string): boolean {
+    // without the time at the start: "[12:00:01] [Server thread/INFO]: …"
+    const key = raw.replace(/^\[[\d:. ]{5,}/, '')
+    if (key === this.repeat.key) {
+      if (++this.repeat.count === 100) this.systemLine(t("Сервер без остановки повторяет одну и ту же строку. Повторы скрыты."))
+      return this.repeat.count >= 100
+    }
+    if (this.repeat.count >= 100) this.systemLine(t("Скрыто повторов: {0}", this.repeat.count - 99))
+    this.repeat = { key, count: 0 }
+    return false
+  }
+
   private onLine(raw: string, src: 'stdout' | 'stderr'): void {
+    if (this.repeated(raw)) return
     const text = stripFormatting(raw).replace(/^>\s*/, '')
     if (!text.trim()) return
     let level = classifyLine(text, this.lastLevel)
     if (src === 'stderr' && level === 'info' && !text.startsWith('[')) level = 'warn'
     this.lastLevel = level
     this.pushLine(text, level)
+    // the last line of a stop: the whole world is on disk, a healthy server exits within a second or two
+    if (this.state.status === 'stopping' && /ThreadedAnvilChunkStorage: All dimensions are saved/.test(text)) this.endLingering(this.lingerMs)
+    if (isStopCommand(text)) this.stopCommandSeen = true
+    else if (isFatalLine(text)) {
+      this.fatalSeen = true
+      if (this.state.status === 'starting' && /Failed to load datapacks|Failed to start the minecraft server/i.test(text)) this.endLingering(this.lingerMs)
+    }
     const ev = parseEvent(text)
     if (ev) this.handleEvent(ev)
+  }
+
+  /** Without this a failed start stayed "starting…" forever, with no reason shown. */
+  private endLingering(ms: number): void {
+    if (this.lingerTimer) clearTimeout(this.lingerTimer)
+    this.lingerTimer = setTimeout(() => {
+      this.lingerTimer = null
+      const pid = this.proc?.pid
+      if (!pid || this.state.status === 'online') return
+      this.systemLine(this.fatalSeen ? t("Сервер остановился из-за ошибки, но процесс Java остался. Закрываю его.") : t("Сервер остановлен и мир сохранён, но какой-то мод держит процесс Java. Закрываю его."))
+      killTree(pid)
+    }, ms)
   }
 
   private handleEvent(ev: LogEvent): void {
@@ -274,6 +333,8 @@ export class ManagedServer extends EventEmitter {
         break
       case 'stopping':
         if (this.state.status !== 'stopping') this.setState({ status: 'stopping' })
+        // the STOP button has its own timer; /stop in the console or the game had none
+        if (!this.stopRequested) this.endLingering(this.deps.stopTimeoutSec() * 1000)
         break
       case 'eula':
         this.setState({ eulaRequired: true, lastError: t("Необходимо принять EULA") })
@@ -423,6 +484,7 @@ export class ManagedServer extends EventEmitter {
     }
 
     const hasUserJvmArgs = existsSync(join(cfg.directory, 'user_jvm_args.txt'))
+    const java = await realJava(this.config.javaPath || 'java')
     // the app may have started shutting down while the checks above awaited
     if (this.deps.closing?.()) throw new CraftError('CLOSING', t("BlockPilot закрывается — серверы сейчас не запускаются"))
     if (this.launchCancelled) {
@@ -430,8 +492,9 @@ export class ManagedServer extends EventEmitter {
       return
     }
     const args = buildLaunchArgs(this.config, hasUserJvmArgs)
-    const java = this.config.javaPath || 'java'
     this.stopRequested = false
+    this.stopCommandSeen = false
+    this.fatalSeen = false
     this.lastLevel = 'info'
     this.remainder = { stdout: '', stderr: '' }
     this.systemLine(t("Запуск: {0} {1}", java, args.join(' ')))
@@ -482,10 +545,16 @@ export class ManagedServer extends EventEmitter {
       this.remainder[src] = ''
     }
     const wasStopping = this.state.status === 'stopping'
-    const crashed = !this.stopRequested && !wasStopping && (error !== undefined || code !== 0)
+    // a failed start (broken datapack, busy port) and a crash in the middle of the game end in the usual
+    // "Stopping server" and exit code 0: without this they looked like a normal stop
+    const neverOnline = this.state.onlineAt === undefined && !this.state.eulaRequired
+    const silentCrash = !this.stopCommandSeen && (this.fatalSeen || neverOnline)
+    const crashed = !this.stopRequested && (error !== undefined || (code !== 0 && !wasStopping) || silentCrash)
     this.proc = null
     if (this.stopTimer) clearTimeout(this.stopTimer)
     this.stopTimer = null
+    if (this.lingerTimer) clearTimeout(this.lingerTimer)
+    this.lingerTimer = null
     if (this.rconTimer) clearTimeout(this.rconTimer)
     this.rconTimer = null
     this.rcon.close()
@@ -499,7 +568,7 @@ export class ManagedServer extends EventEmitter {
       playersOnline: 0,
       rconConnected: false,
       lastExitCode: code,
-      lastError: error ?? (crashed ? (this.state.lastError ?? t("Сервер аварийно завершился (код {0})", code)) : this.state.lastError)
+      lastError: error ?? (crashed ? (this.state.lastError ?? (code === 0 || this.fatalSeen ? (neverOnline ? t("Сервер закрылся, не успев запуститься") : t("Сервер упал из-за ошибки")) : t("Сервер аварийно завершился (код {0})", code))) : this.state.lastError)
     })
     this.emit('exited', { crashed })
     const waiters = this.exitWaiters
@@ -600,7 +669,7 @@ export class ManagedServer extends EventEmitter {
    * (the reply arrives after saving); over stdin we wait for the "Saved the game" log line.
    */
   async saveAll(flush = true, timeoutMs = 120_000): Promise<boolean> {
-    const cmd = flush ? 'save-all flush' : 'save-all'
+    const cmd = flush ? saveAllCommand(this.config.type, this.config.version) : 'save-all'
     if (this.rcon.connected) {
       const out = await this.query(cmd, timeoutMs)
       if (out !== null) return true
