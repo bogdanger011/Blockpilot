@@ -20,13 +20,13 @@ import {
   parseSparkPing,
   parseStatsJson
 } from '../src/main/core/PlayerTracker'
-import { parseTpsOutput } from '../src/main/core/ResourceMonitor'
+import { parseMsptOutput, parseTpsOutput } from '../src/main/core/ResourceMonitor'
 import { ModManager, parseModsToml, parsePluginYml } from '../src/main/core/ModManager'
 import { BackupManager, type BackupTarget } from '../src/main/core/BackupManager'
 import { safeResolve } from '../src/main/core/FileManager'
-import { buildLaunchArgs, splitArgs } from '../src/main/core/ServerProcessManager'
+import { buildLaunchArgs, ManagedServer, saveAllCommand, splitArgs } from '../src/main/core/ServerProcessManager'
 import { versionFromFileName } from '../src/main/core/ServerDetector'
-import { parseJavaVersionOutput } from '../src/main/core/JavaDetector'
+import { isJavaShim, parseJavaHome, parseJavaVersionOutput } from '../src/main/core/JavaDetector'
 import { isPrivateIp } from '../src/main/core/GeoIp'
 import { actionToCommands } from '../src/main/CraftCore'
 import { compareMcVersions, DEFAULT_BACKUP_SETTINGS, recommendedJavaFor } from '../src/shared/minecraft'
@@ -299,6 +299,16 @@ describe('parsers', () => {
     expect(parseTpsOutput('The game is running normallyTarget tick rate: 20.0 per second.\nAverage time per tick: 0.2ms (Target: 50.0ms)')).toEqual({ tps: 20, mspt: 0.2 })
     expect(parseTpsOutput('Average time per tick: 100.0ms (Target: 50.0ms)')?.tps).toBe(10)
   })
+  it('reads the same answers with a decimal comma (Russian, German… system locale)', () => {
+    expect(parseTpsOutput('The game is running normallyTarget tick rate: 20,0 per second.\nAverage time per tick: 1,3ms (Target: 50,0ms)')).toEqual({ tps: 20, mspt: 1.3 })
+    expect(parseTpsOutput('Average time per tick: 306,4ms (Target: 50,0ms)')?.tps).toBeCloseTo(3.26, 2)
+    expect(parseTpsOutput('TPS from last 1m, 5m, 15m: 18,5, 19,9, 20,0')).toEqual({ tps: 18.5, mspt: null })
+    expect(parseTpsOutput('TPS from last 1m, 5m, 15m: 20, 19, 18')).toEqual({ tps: 20, mspt: null })
+    expect(parseTpsOutput('Overall: Mean tick time: 4,000 ms. Mean TPS: 20,000')).toEqual({ tps: 20, mspt: 4 })
+    expect(parseTpsOutput('Overall: 18,500 TPS (54,054 ms/tick)')).toEqual({ tps: 18.5, mspt: 54.054 })
+    expect(parseMsptOutput('◴ 1,2/0,8/3,1, 1,4/0,9/5,0')).toBe(1.2)
+    expect(parseMsptOutput('◴ 1.2/0.8/3.1, 1.4/0.9/5.0')).toBe(1.2)
+  })
   it('versions, java, ips', () => {
     expect(versionFromFileName('paper-1.21.1-133.jar')).toBe('1.21.1')
     expect(versionFromFileName('purpur-26.3-2400.jar')).toBe('26.3')
@@ -309,6 +319,11 @@ describe('parsers', () => {
     expect(recommendedJavaFor('1.18.2')).toBe(17)
     expect(recommendedJavaFor('1.12.2')).toBe(8)
     expect(parseJavaVersionOutput('openjdk version "21.0.5" 2024-10-15\nOpenJDK Runtime Environment Temurin-21.0.5+11')).toEqual({ version: '21.0.5', major: 21, vendor: 'Eclipse Temurin' })
+    // Oracle's PATH launcher: the server would run as its child, and its 10 MB would be shown as the server's memory
+    expect(isJavaShim('C:\\Program Files\\Common Files\\Oracle\\Java\\javapath\\java.exe')).toBe(true)
+    expect(isJavaShim('C:\\Program Files (x86)\\Common Files\\Oracle\\Java\\java8path\\java.exe')).toBe(true)
+    expect(isJavaShim('C:\\Program Files\\Java\\jdk-21\\bin\\java.exe')).toBe(false)
+    expect(parseJavaHome('Property settings:\r\n    java.home = C:\\Program Files\\Java\\jdk-26.0.1\r\n    java.version = 26.0.1\r\n')).toBe('C:\\Program Files\\Java\\jdk-26.0.1')
     expect(parseJavaVersionOutput('java version "1.8.0_421"\nJava(TM) SE Runtime Environment')?.major).toBe(8)
     expect(isPrivateIp('192.168.1.5')).toBe(true)
     expect(isPrivateIp('8.8.8.8')).toBe(false)
@@ -316,6 +331,8 @@ describe('parsers', () => {
   it('builds launch args (jar and Forge args file)', () => {
     const cfg = { memoryMinGB: 2, memoryMaxGB: 8, jvmArgs: '-XX:+UseG1GC "-Dfoo=a b"', jarFile: 'server.jar', serverArgs: 'nogui' } as ServerConfig
     const args = buildLaunchArgs(cfg)
+    expect(args).toContain('-Dfile.encoding=UTF-8')
+    expect(buildLaunchArgs({ ...cfg, jvmArgs: '-Dfile.encoding=cp1251' }).filter((a) => a.startsWith('-Dfile.encoding'))).toEqual(['-Dfile.encoding=cp1251'])
     expect(args.slice(0, 2)).toEqual(['-Xms2G', '-Xmx8G'])
     expect(args).toContain('-Dfoo=a b')
     expect(args.slice(-3)).toEqual(['-jar', 'server.jar', 'nogui'])
@@ -639,5 +656,45 @@ describe('downloads', () => {
     await expect(downloadFile('http://example.com/server.jar', dest)).rejects.toThrow(/HTTPS/)
     await expect(downloadFile('file:///etc/passwd', dest)).rejects.toThrow(/HTTPS/)
     expect(existsSync(dest)).toBe(false)
+  })
+})
+
+describe('a server that floods its console', () => {
+  it('Paper before 1.10 gets no "flush": it never ends there', () => {
+    expect(saveAllCommand('paper', '1.8.8')).toBe('save-all')
+    expect(saveAllCommand('paper', '1.9.4')).toBe('save-all')
+    expect(saveAllCommand('paper', '1.10.2')).toBe('save-all flush')
+    expect(saveAllCommand('paper', '26.4.1')).toBe('save-all flush')
+    expect(saveAllCommand('vanilla', '1.8.8')).toBe('save-all flush')
+    expect(saveAllCommand('forge', '1.7.10')).toBe('save-all flush')
+  })
+
+  it('does not freeze the program: repeats are counted, the buffer stays small', () => {
+    const s = new ManagedServer({ id: 'f', name: 'F', directory: '.', type: 'paper', version: '1.8.8' } as never, {} as never)
+    const feed = (s as unknown as { onChunk(src: string, d: string): void }).onChunk.bind(s, 'stdout')
+    const started = Date.now()
+    feed('[12:00:01] [Server thread/INFO]: ThreadedAnvilChunkStorage (world): All chunks are saved\n'.repeat(200_000))
+    feed('[12:00:02 INFO]: next\n')
+    const texts = s.getLogs().map((l) => l.text)
+    expect(texts.length).toBeLessThan(120)
+    expect(texts.at(-2)).toMatch(/199.?\d{3}/)
+    expect(texts.at(-1)).toMatch(/next/)
+    feed(Array.from({ length: 100_000 }, (_, i) => `[12:00:03 INFO]: line ${i}\n`).join(''))
+    expect(s.getLogs().length).toBeLessThanOrEqual(6000)
+    expect(Date.now() - started).toBeLessThan(5000)
+  })
+})
+
+describe('plain words instead of system errors', () => {
+  it('a mod file held by the running server', async () => {
+    const { lockedFile } = await import('../src/main/core/ModManager')
+    expect(lockedFile(new Error('Operation was aborted'), 'a.jar').message).toMatch(/a\.jar.*остановите сервер/)
+    expect(lockedFile(Object.assign(new Error('x'), { code: 'EBUSY' }), 'a.jar').message).toMatch(/остановите сервер/)
+    expect(lockedFile(new Error('ENOENT: no such file'), 'a.jar').message).toBe('ENOENT: no such file')
+  })
+
+  it('a file that is not a zip', async () => {
+    const { openZipBuffer } = await import('../src/main/core/zip')
+    await expect(openZipBuffer(Buffer.from('not a zip at all, just some text'))).rejects.toThrow('не ZIP-архив')
   })
 })

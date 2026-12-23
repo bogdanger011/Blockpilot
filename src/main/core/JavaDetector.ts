@@ -45,6 +45,39 @@ export function probeJava(javaPath: string): Promise<JavaInstall | null> {
   })
 }
 
+/** Oracle's installer puts a small java.exe into PATH that starts the real one as a child process. */
+export function isJavaShim(javaPath: string): boolean {
+  return /[\\/]Oracle[\\/]Java[\\/]java(?:8)?path(?:_target_\d+)?[\\/]java\.exe$/i.test(javaPath)
+}
+
+export function parseJavaHome(out: string): string | null {
+  return /^\s*java\.home = (.+?)\s*$/m.exec(out)?.[1] ?? null
+}
+
+const realPaths = new Map<string, Promise<string>>()
+
+/**
+ * The java.exe behind Oracle's shim. A server started through the shim shows the shim's memory (10 MB)
+ * and CPU instead of its own, and silently moves to another Java when Oracle's updater runs.
+ */
+export function realJava(javaPath: string): Promise<string> {
+  // a bare "java" on Windows is usually that shim too: it comes first in PATH
+  if (!isJavaShim(javaPath) && !(isWin && /^java(?:\.exe)?$/i.test(javaPath))) return Promise.resolve(javaPath)
+  const known = realPaths.get(javaPath)
+  if (known) return known
+  const found = new Promise<string>((resolve) => {
+    execFile(javaPath, ['-XshowSettings:properties', '-version'], { timeout: 10000, windowsHide: true }, (_err, stdout, stderr) => {
+      const home = parseJavaHome(`${stderr}\n${stdout}`)
+      const real = home ? join(home, 'bin', JAVA_BIN) : ''
+      resolve(real && existsSync(real) ? real : javaPath)
+    })
+  })
+  realPaths.set(javaPath, found)
+  // the updater may point the shim elsewhere later
+  void found.then(() => setTimeout(() => realPaths.delete(javaPath), 60_000).unref?.())
+  return found
+}
+
 async function subdirs(dir: string): Promise<string[]> {
   try {
     const entries = await readdir(dir, { withFileTypes: true })
@@ -141,7 +174,8 @@ export async function detectJavaInstalls(extraBinaries: string[] = []): Promise<
     seen.add(real)
     unique.push(p)
   }
-  const probed = await Promise.all(unique.map((p) => probeJava(p)))
+  const real = [...new Map((await Promise.all(unique.map(realJava))).map((p) => [isWin ? p.toLowerCase() : p, p])).values()]
+  const probed = await Promise.all(real.map((p) => probeJava(p)))
   const result = probed.filter((x): x is JavaInstall => x !== null)
   result.sort((a, b) => b.major - a.major)
   return result

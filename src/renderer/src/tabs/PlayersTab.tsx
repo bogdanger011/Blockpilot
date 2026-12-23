@@ -98,7 +98,7 @@ export function PlayersTab({ serverId }: { serverId: string }) {
             <thead className="sticky top-0 z-10 bg-raised text-[11px] tracking-wide text-ink-3 uppercase">
               <tr>
                 {[t("Игрок"), t("Статус"), t("IP / Гео"), t("Пинг"), t("Режим"), t("HP / Еда"), 'XP', t("Координаты"), t("Роль"), ''].map((h, i) => (
-                  <th key={i} className="border-b border-line px-3 py-2 font-semibold first:pl-4">
+                  <th key={i} className="border-b border-line px-3 py-2 font-semibold first:pl-4 last:sticky last:right-0 last:bg-raised">
                     {h}
                   </th>
                 ))}
@@ -138,7 +138,7 @@ export function PlayersTab({ serverId }: { serverId: string }) {
                   <td className="border-b border-line-soft px-3 py-2">
                     <RoleBadges p={p} />
                   </td>
-                  <td className="border-b border-line-soft px-3 py-2" onClick={(e) => e.stopPropagation()}>
+                  <td className="sticky right-0 border-b border-line-soft bg-panel px-3 py-2" onClick={(e) => e.stopPropagation()}>
                     <div className="flex justify-end gap-1.5">
                       {p.online && (
                         <>

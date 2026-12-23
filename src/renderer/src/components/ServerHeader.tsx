@@ -21,18 +21,23 @@ export function ServerHeader({ server }: { server: ServerSummary }) {
   const canNetwork = useCan('network.manage', id)
   const st = state.status
   const running = st === 'starting' || st === 'online' || st === 'stopping'
-  const [restarting, setRestarting] = useState(false)
+  // by server id: the header stays when another server is opened
+  const [restarting, setRestarting] = useState<string | null>(null)
+  // the checks before the start (mods, Java) can take a while: the button answers the click at once
+  const [preparing, setPreparing] = useState<string | null>(null)
   const uptime = state.startedAt ? formatDuration(now - state.startedAt) : '—'
   const openDialog = useApp((s) => s.openDialog)
 
   const statusTone = state.sleeping && st === 'offline' ? 'blue' : st === 'online' ? 'green' : st === 'crashed' ? 'red' : st === 'offline' ? 'gray' : 'yellow'
 
   return (
-    <div className="flex items-center gap-4 px-6 pt-5 pb-4">
-      <ServerIcon preset={config.icon} dataUrl={server.iconDataUrl} size={46} className="shadow-lg shadow-black/30" />
+    // in a small window the buttons go to a second line instead of squeezing the name and covering the address
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-6 pt-5 pb-4">
+      <div className="flex min-w-0 flex-[1_1_440px] items-center gap-4">
+      <ServerIcon preset={config.icon} dataUrl={server.iconDataUrl} size={46} className="shrink-0 shadow-lg shadow-black/30" />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2.5">
-          <h1 className="truncate text-[21px] font-bold tracking-tight">{config.name}</h1>
+          <h1 title={config.name} className="truncate text-[21px] font-bold tracking-tight">{config.name}</h1>
           <Badge tone={statusTone}>
             {statusMeta(st, state.sleeping).label}
             {st === 'online' && ` · ${state.playersOnline}/${state.maxPlayers}`}
@@ -49,12 +54,13 @@ export function ServerHeader({ server }: { server: ServerSummary }) {
           )}
         </div>
         <div className="mt-1 flex items-center gap-4 text-[12px] text-ink-3">
-          <span className="flex items-center gap-1.5">
+          <span className="flex shrink-0 items-center gap-1.5">
             <Clock className="size-3.5" /> {t("Аптайм:")} <span className="text-ink-2 tabular-nums">{running ? uptime : '—'}</span>
           </span>
           <AddressMenu server={server} />
           {state.lastError && !running && <span className="truncate text-danger-ink">⚠ {state.lastError}</span>}
         </div>
+      </div>
       </div>
 
       <div className="flex items-center gap-2">
@@ -90,8 +96,15 @@ export function ServerHeader({ server }: { server: ServerSummary }) {
           size="lg"
           icon={<Play className="size-4 fill-current" />}
           disabled={running}
-          loading={st === 'starting'}
-          onClick={() => void run(() => api.servers.start(id))}
+          loading={st === 'starting' || preparing === id}
+          onClick={async () => {
+            setPreparing(id)
+            try {
+              await run(() => api.servers.start(id))
+            } finally {
+              setPreparing((x) => (x === id ? null : x))
+            }
+          }}
         >
           START
         </Button>
@@ -112,14 +125,14 @@ export function ServerHeader({ server }: { server: ServerSummary }) {
           icon={<RotateCw className="size-4" />}
           disabled={st !== 'online'}
           // spins only for a restart started here (not for a plain STOP or START)
-          loading={restarting}
+          loading={restarting === id}
           title={t("Перезапустить сервер с сохранением мира")}
           onClick={async () => {
-            setRestarting(true)
+            setRestarting(id)
             try {
               await run(() => api.servers.restart(id))
             } finally {
-              setRestarting(false)
+              setRestarting((x) => (x === id ? null : x))
             }
           }}
         >
@@ -190,7 +203,7 @@ function AddressMenu({ server }: { server: ServerSummary }) {
   }
 
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="relative shrink-0">
       <button className="group flex items-center gap-1.5 hover:text-ink-2" title={t("Адреса сервера")} onClick={() => setOpen(!open)}>
         <Link2 className="size-3.5" />
         <span className="font-mono text-ink-2">{address}</span>

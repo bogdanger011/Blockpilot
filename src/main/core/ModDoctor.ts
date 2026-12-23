@@ -405,6 +405,15 @@ export function checkMods(decls: ModDecl[], loader: Loader, mcVersion: string): 
     }
   }
 
+  // Fabric and Quilt leave out a bundled mod that does not fit, unless another mod asks for it:
+  // Nyf's Spiders for 1.21.1 carries a library for 1.21 and works
+  const asked = new Set(decls.flatMap((d) => Object.keys(d.depends).filter((x) => x !== d.id && !d.provides.includes(x))))
+  // (when the outer mod does not name a Minecraft version itself, its bundled parts are the only hint)
+  const optional = (d: ModDecl) => {
+    const outer = topByFile.get(d.file)
+    return d.nested && (loader === 'fabric' || loader === 'quilt') && !!outer?.depends.minecraft && fits(outer) && ![d.id, ...d.provides].some((x) => asked.has(x))
+  }
+
   // missing / wrong version — grouped per dependency
   const missing = new Map<string, { preds: Set<string>; by: Set<string> }>()
   const wrong = new Map<string, { preds: Set<string>; by: Set<string>; found: string; decl?: ModDecl }>()
@@ -412,6 +421,7 @@ export function checkMods(decls: ModDecl[], loader: Loader, mcVersion: string): 
     if (d.environment === 'client') continue
     // of several bundled copies the loader takes one: what the others need does not matter
     if (d.nested && provided.get(d.id)?.decl !== d) continue
+    if (optional(d)) continue
     for (const [dep, preds] of Object.entries(d.depends)) {
       if (dep === 'java') continue
       const have = provided.get(dep)
@@ -481,8 +491,23 @@ const RE_FABRIC_MISSING = /Mod '([^']+)' \(([^)]+)\) \S+ requires (?:version (.+
 const RE_FABRIC_WRONG = /Mod '([^']+)' \(([^)]+)\) \S+ requires version (.+?) of (?:'([^']+)' \()?([A-Za-z0-9_.-]+)\)?, but only the wrong version is present: (\S+)!/g
 const RE_FORGE_MISSING = /Mod ID: '([^']+)', Requested by: '([^']+)', Expected range: '([^']*)', Actual version: '([^']*)'/g
 
+/** The installed mod whose code shows up first in a stack trace ("at knot//wraith.alloyforgery.Recipe…" → alloyforgery). */
+export function modInTrace(trace: string, modIds: string[]): string | undefined {
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+  const byName = new Map(modIds.filter((id) => !['minecraft', 'java', 'forge', 'neoforge', 'fabric'].includes(id)).map((id) => [norm(id), id]))
+  for (const m of trace.matchAll(/^\s*at (?:\S*\/)?([\w$.]+)\(/gm)) {
+    if (/^(?:java|javax|jdk|sun|net\.minecraft|com\.mojang|net\.fabricmc|org\.spongepowered)\./.test(m[1])) continue
+    // packages only: the last two parts are the class and the method
+    for (const part of m[1].split('.').slice(0, -2)) {
+      const id = byName.get(norm(part))
+      if (id) return id
+    }
+  }
+  return undefined
+}
+
 /** Turns a server log (+ crash report) into a human explanation. Returns null when nothing is recognised. */
-export function diagnoseLog(log: string, crashReport?: { name: string; text: string }): CrashDiagnosis | null {
+export function diagnoseLog(log: string, crashReport?: { name: string; text: string }, modIds: string[] = []): CrashDiagnosis | null {
   const issues: ModIssue[] = []
   const add = (kind: 'missing' | 'version', by: string, dep: string, depName: string | undefined, req: string, found?: string) => {
     const same = issues.find((i) => i.kind === kind && i.modId === dep)
@@ -526,6 +551,21 @@ export function diagnoseLog(log: string, crashReport?: { name: string; text: str
   for (const m of text.matchAll(/Failed to create mod instance\. ModID: ([A-Za-z0-9_.-]+)/g)) if (!suspects.includes(m[1])) suspects.push(m[1])
   const startFailed = /Failed to start the minecraft server|Exception in server tick loop|Encountered an unexpected exception/i.test(text)
   const base = { at: Date.now(), suspects, crashReport: crashReport?.name, issues }
+
+  // these name the file, so they come before the general "the loader refused"
+  const badJar = /(?:Error analyzing|Error reading|Failed to read|Invalid (?:mod )?file)[^\n]*?([^\\/[\]\n]+\.jar)\b[^\n]*(?:ZipException|zip END header|ZipError|not a (?:zip|jar))/i.exec(text)
+  if (badJar) {
+    return { ...base, hint: 'mods', title: t("Повреждён файл {0}", badJar[1]), explanation: t("Файл скачался не до конца. Удалите его и поставьте заново из каталога.") }
+  }
+  if (/Could not create the Java Virtual Machine|Unrecognized (?:VM )?option|Error occurred during initialization of VM/i.test(text) && !/Could not reserve enough space|insufficient memory/i.test(text)) {
+    const flag = /(?:Unrecognized (?:VM )?option:?|Improperly specified VM option|Conflicting collector combinations in option list;?|Unsupported VM option)\s*'?([^'\s]+)?/i.exec(text)?.[1]
+    return {
+      ...base,
+      hint: 'unknown',
+      title: flag ? t("Java не знает параметр запуска: {0}", flag) : t("Java не приняла параметры запуска"),
+      explanation: t("Откройте «Настройки запуска» и уберите лишнее из поля «Дополнительные JVM-флаги», потом запустите сервер снова.")
+    }
+  }
 
   const loaderBlocked = /Incompatible mods? found!|Mod resolution failed|Missing or unsupported mandatory dependencies/i.test(text)
   if (issues.length || loaderBlocked) {
@@ -576,7 +616,25 @@ export function diagnoseLog(log: string, crashReport?: { name: string; text: str
   if (brokenJar) {
     return { ...base, hint: 'mods', title: brokenJar[1] ? t("Повреждён файл {0}", brokenJar[1]) : t("Повреждён файл мода или ядра"), explanation: t("Файл скачался не до конца. Удалите его и поставьте заново из каталога.") }
   }
-  if (/java\.lang\.OutOfMemoryError|There is insufficient memory for the Java Runtime/.test(text)) {
+  // the data of a mod or datapack (recipes, tags, world generation) could not be read: the server exits without a crash report
+  const dataFailed = /Failed to load datapacks, can't proceed/i.exec(text)
+  if (dataFailed && !/OutOfMemoryError/.test(text)) {
+    const mod = modInTrace(text.slice(dataFailed.index), modIds)
+    return {
+      ...base,
+      suspects: mod ? [mod] : suspects,
+      hint: 'unknown',
+      title: mod ? t("Сервер не запустился из-за мода: {0}", mod) : t("Сервер не запустился: ошибка в данных мода или датапака"),
+      explanation: mod
+        ? t("Мод не смог загрузить свои данные (рецепты, теги или генерацию мира). Обновите его или выключите во вкладке «Моды» и запустите сервер снова.")
+        : t("Не загрузились рецепты, теги или генерация мира. Выключите последний добавленный мод или датапак и запустите сервер снова. Подробности — в консоли после строки «Failed to load datapacks».")
+    }
+  }
+  // the other way round from OutOfMemoryError: Java asked Windows for more than the computer can give
+  if (/There is insufficient memory for the Java Runtime|Could not reserve enough space/.test(text)) {
+    return { ...base, hint: 'memory', title: t("Компьютеру не хватило памяти для сервера"), explanation: t("Серверу выделено больше ОЗУ, чем сейчас свободно. Уменьшите ОЗУ в «Настройках запуска» или закройте лишние программы.") }
+  }
+  if (/java\.lang\.OutOfMemoryError/.test(text)) {
     return { ...base, hint: 'memory', title: t("Серверу не хватило памяти"), explanation: t("Увеличьте ОЗУ в настройках запуска (для модовых сборок — 6–8 ГБ) или уберите тяжёлые моды.") }
   }
   // server-ip holds an address this computer does not have now: Radmin VPN or Hamachi is off, or the router gave another one

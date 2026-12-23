@@ -1,6 +1,6 @@
 // «Переезд с Aternos»: what the window gets back after the move, and the console it shows.
 import { afterAll, describe, expect, it, vi } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
@@ -15,6 +15,7 @@ vi.mock('../src/main/core/ServerCatalog', async (orig) => ({
   installServerSoftware: async (type: string, version: string, dir: string) => {
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, 'server.jar'), 'jar')
+    if (version === 'no-network') throw new Error('net::ERR_ABORTED')
     return { jarFile: 'server.jar', type, version }
   }
 }))
@@ -40,6 +41,33 @@ async function worldZip(): Promise<string> {
   await createZip(zip, await walkFiles(src, ''))
   return zip
 }
+
+describe('a creation that failed', () => {
+  const input = { type: 'paper' as const, version: 'no-network', javaPath: 'auto', acceptEula: true, autoRcon: false, startAfter: false, memoryMaxGB: 1 }
+
+  it('leaves no folder behind and says what happened in plain words', async () => {
+    const seen: string[] = []
+    const dir = join(root, 'failed')
+    const core = new CraftCore({ dataDir: join(root, 'data-f'), serversDir: dir, emit: (_c: string, p: unknown) => void seen.push(String((p as { error?: string })?.error ?? '')) } as never)
+    await expect(core.createServer({ ...input, name: 'x' }, 'a')).rejects.toThrow()
+    expect(readdirSync(dir)).toEqual([])
+    expect(seen.join(' ')).toMatch(/Нет связи с интернетом.*ERR_ABORTED/)
+    expect(seen.join(' ')).not.toContain('net::')
+  })
+
+  it("keeps a folder that was there before, with everything in it", async () => {
+    const dir = join(root, 'failed2')
+    mkdirSync(join(dir, 'mine'), { recursive: true })
+    writeFileSync(join(dir, 'mine', 'world.txt'), 'x')
+    mkdirSync(join(dir, 'empty'))
+    const core = new CraftCore({ dataDir: join(root, 'data-g'), serversDir: dir, emit: () => undefined })
+    await expect(core.createServer({ ...input, name: 'mine' }, 'a')).rejects.toThrow()
+    await expect(core.createServer({ ...input, name: 'empty' }, 'b')).rejects.toThrow()
+    expect(readdirSync(join(dir, 'mine'))).toEqual(['world.txt'])
+    expect(existsSync(join(dir, 'empty'))).toBe(true)
+    expect(existsSync(join(dir, 'mine-2'))).toBe(false)
+  })
+})
 
 describe('move from Aternos', () => {
   it('returns the real port when 25565 is taken, and reports the world once', async () => {

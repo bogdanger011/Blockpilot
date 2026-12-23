@@ -9,6 +9,7 @@
 // x-blockpilot header and a same-origin Origin (CSRF), on top of SameSite=Strict cookies.
 // Several users: every call, upload, download, prompt answer and event is checked on this side against
 // the user's role and servers (policy.ts), with the user read from the account store, not the request.
+import { plainNetworkError } from '../main/core/http'
 import { createServer as createHttp, type IncomingMessage, type ServerResponse, type Server } from 'node:http'
 import { createServer as createHttps } from 'node:https'
 import { createReadStream, createWriteStream, existsSync, readFileSync } from 'node:fs'
@@ -504,7 +505,7 @@ export function startWebServer(o: WebServerOptions): Promise<Server> {
           return json(res, 200, { result: filterResult(user, ns, method, result) ?? null })
         } catch (err) {
           if (rule.audit) audit.add({ action, userId: user.id, username: user.username, ip: ipOf(req), serverId, ok: false, error: (err as Error).message })
-          return json(res, 200, { error: (err as Error).message ?? String(err) })
+          return json(res, 200, { error: plainNetworkError((err as Error).message ?? String(err)) })
         } finally {
           release?.()
         }

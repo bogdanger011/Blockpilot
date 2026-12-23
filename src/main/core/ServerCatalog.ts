@@ -119,8 +119,23 @@ export async function catalogVersions(type: CatalogType, includeUnstable = false
   }
 }
 
+/** The official installers download dozens of files and give up on the first broken connection. */
+export const isDownloadFailure = (output: string): boolean => /invalid checksum|failed to download|download(?:ing)? .*failed|libraries? failed|SocketException|SocketTimeout|UnknownHost|SSLException|Connection reset|timed out|Premature EOF/i.test(output)
+
+/** Runs an installer; after a broken download once more: it keeps the files it already has. */
+async function runInstaller(javaPath: string, installer: string, dir: string, label: string, onProgress: Progress, args?: string[]): Promise<void> {
+  try {
+    await runInstallerOnce(javaPath, installer, dir, label, onProgress, args)
+  } catch (err) {
+    if (!isDownloadFailure((err as Error).message)) throw err
+    onProgress(t("{0}: связь прервалась, пробую ещё раз…", label))
+    await new Promise((r) => setTimeout(r, 2000))
+    await runInstallerOnce(javaPath, installer, dir, label, onProgress, args)
+  }
+}
+
 /** Runs an installer jar (`--installServer`) and streams its last output line as progress. */
-function runInstaller(javaPath: string, installer: string, dir: string, label: string, onProgress: Progress, args: string[] = ['--installServer']): Promise<void> {
+function runInstallerOnce(javaPath: string, installer: string, dir: string, label: string, onProgress: Progress, args: string[] = ['--installServer']): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     const p = spawn(javaPath || 'java', ['-jar', installer, ...args], { cwd: dir, windowsHide: true, env: javaEnv() })
     let tail = ''

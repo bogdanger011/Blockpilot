@@ -1,7 +1,7 @@
 // Wires all core modules together. Has no Electron dependency — Electron specifics
 // (dialogs, shell, window) live in ipc.ts / index.ts, which lets tests drive the core directly.
 import { analyze, readSessions, sessionsFile } from './core/PlayerAnalytics'
-import { downloadFile } from './core/http'
+import { plainNetworkError, downloadFile } from './core/http'
 import { planMigration, restoreProgram, snapshotProgram } from './core/VersionMigration'
 import { serverTemplate } from '@shared/templates'
 import { installFromCatalog } from './core/Catalog'
@@ -48,7 +48,7 @@ import { plusActive, type ProtectionAlert } from '@shared/types'
 import type { LogEvent } from './core/LogParser'
 import { DEFAULT_BACKUP_SETTINGS, isModdedServer, isPluginServer, recommendedJavaFor } from '@shared/minecraft'
 import { JsonStore } from './core/Store'
-import { ManagedServer, ServerProcessManager } from './core/ServerProcessManager'
+import { saveAllCommand, ManagedServer, ServerProcessManager } from './core/ServerProcessManager'
 import { offlineUuid, PlayerTracker } from './core/PlayerTracker'
 import { PlayerRollback } from './core/PlayerRollback'
 import { AreaRollback } from './core/AreaRollback'
@@ -804,7 +804,12 @@ export class CraftCore {
 
   /** Offline check before a start (cached per file): dangerous untrusted files stop it. */
   private async modSecurityGate(s: ManagedServer): Promise<void> {
-    const report = await this.modScanner.scan(s.id, this.scanTarget(s), { online: false }).catch(() => null)
+    // hundreds of new mods take half a minute: without a word START looked broken
+    const slow = setTimeout(() => s.systemLine(tr(tr("Проверяю моды и плагины на вирусы перед запуском. После добавления новых файлов это может занять до минуты…"))), 1500)
+    const report = await this.modScanner
+      .scan(s.id, this.scanTarget(s), { online: false })
+      .catch(() => null)
+      .finally(() => clearTimeout(slow))
     if (!report) return
     if (report.host.length && !this.hostWarned) {
       this.hostWarned = true
@@ -1026,11 +1031,15 @@ export class CraftCore {
     try {
       const log = s
         .getLogs()
+        // this run only: the log still holds the previous start, and its error was reported again
+        .filter((l) => l.time >= since)
         .slice(-800)
         .map((l) => l.text)
         .join('\n')
       const report = await latestCrashReport(s.dir, since)
-      let diagnosis = diagnoseLog(log, report)
+      const loader = loaderOf(s.config.type)
+      const mods = loader === 'none' ? [] : await this.doctor.scanner.scan(s.dir, loader).catch(() => [])
+      let diagnosis = diagnoseLog(log, report, mods.map((m) => m.id))
       // a damaged mod config explains many "it just crashes" cases the log does not name
       if (!diagnosis || diagnosis.hint === 'unknown') {
         const broken = await findBrokenConfigs(s.dir).catch(() => [])
@@ -1224,7 +1233,13 @@ export class CraftCore {
    * One-click server creation: Java → server software → settings → (first start).
    * Everything not given is chosen automatically.
    */
+  /** Folders of servers being created right now: another creation takes a different one. */
+  private creatingDirs = new Set<string>()
+
   async createServer(input: CreateServerInput, taskId: string): Promise<ServerSummary> {
+    let claimed: string | undefined
+    // a folder made by this call: a failed creation takes it away again
+    let ownDir: string | undefined
     const pack = input.modpack?.path || input.modpack?.projectId ? input.modpack : undefined
     const steps = pack ? ['Java', tr("Ядро сервера"), tr("Моды сборки"), tr("Настройка"), tr("Запуск")] : ['Java', tr(tr("Ядро сервера")), tr(tr("Настройка")), tr(tr("Запуск"))]
     let step = 0
@@ -1269,8 +1284,12 @@ export class CraftCore {
       if (input.folderName?.trim()) {
         if (existsSync(dir) && (await readdir(dir)).length > 0) throw new Error(tr(tr("Папка {0} уже существует и не пуста"), dir))
       } else {
-        for (let i = 2; existsSync(dir) && (await readdir(dir)).length > 0; i++) dir = join(parent, `${base}-${i}`)
+        for (let i = 2; this.creatingDirs.has(dir) || (existsSync(dir) && (await readdir(dir)).length > 0); i++) dir = join(parent, `${base}-${i}`)
       }
+      if (this.creatingDirs.has(dir)) throw new Error(tr("Папка {0} уже существует и не пуста", dir))
+      this.creatingDirs.add(dir)
+      claimed = dir
+      if (!existsSync(dir)) ownDir = dir
 
       // 1. Java
       progress(tr(tr("Определение нужной версии Java…")))
@@ -1320,6 +1339,7 @@ export class CraftCore {
         icon: input.icon,
         acceptEula: input.acceptEula
       })
+      ownDir = undefined
 
       // the pack file stays with the server: «Pack for players» gives it (client-only mods too) to the players
       const keptFrom = cfDownload?.path ?? packPath
@@ -1377,8 +1397,11 @@ export class CraftCore {
       return this.summary(this.server(summary.config.id))
     } catch (err) {
       this.opts.logger?.error(`Create server failed (${input.type} ${input.version})`, err)
-      this.opts.emit('progress', { taskId, phase: tr(tr("Ошибка")), done: true, error: (err as Error).message.replace(/^\[[A-Z_]+\]\s*/, ''), step, steps })
+      if (ownDir) await rm(ownDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => undefined)
+      this.opts.emit('progress', { taskId, phase: tr(tr("Ошибка")), done: true, error: plainNetworkError((err as Error).message).replace(/^\[[A-Z_]+\]\s*/, ''), step, steps })
       throw err
+    } finally {
+      if (claimed) this.creatingDirs.delete(claimed)
     }
   }
 
@@ -1910,7 +1933,7 @@ export class CraftCore {
           if ((await s.query('save-off', 15_000)) === null) throw new Error(tr(tr("[CLONE_STOP] Сервер не ответил на save-off по RCON. Выберите «Остановить на время копирования».")))
           savingOff = true
           s.systemLine(tr(tr("Копия сервера: автосохранение выключено на время копирования")))
-          if ((await s.query('save-all flush', 180_000)) === null) throw new Error(tr(tr("[CLONE_STOP] Сервер не подтвердил сохранение мира — копия могла бы получиться повреждённой. Выберите «Остановить на время копирования».")))
+          if ((await s.query(saveAllCommand(s.config.type, s.config.version), 180_000)) === null) throw new Error(tr(tr("[CLONE_STOP] Сервер не подтвердил сохранение мира — копия могла бы получиться повреждённой. Выберите «Остановить на время копирования».")))
         } else if (how === 'stop') {
           progress(tr(tr("Остановка сервера (мир сохраняется)…")))
           this.cloneLocked.add(id)

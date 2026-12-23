@@ -6,6 +6,12 @@ import { ensureSpace } from './diskSpace'
 import { env } from './env'
 import { t } from '@shared/i18n'
 
+/** "net::ERR_ABORTED" and "fetch failed" mean nothing to a person; the code stays at the end for support. */
+export function plainNetworkError(message: string): string {
+  const say = (code: string) => t("Нет связи с интернетом или сайт не отвечает. Проверьте подключение и попробуйте снова. ({0})", code)
+  return message === 'fetch failed' ? say(message) : message.replace(/net::(ERR_[A-Z_]+)/g, (_, code: string) => say(code))
+}
+
 export async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await env.fetch(url, {
     ...init,

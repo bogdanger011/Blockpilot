@@ -131,7 +131,7 @@ export function BackupsTab({ serverId }: { serverId: string }) {
               }
               tone="blue"
             />
-            <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-[12.5px]">
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-[12.5px] max-[1260px]:grid-cols-1">
               <label className="flex items-center justify-between gap-2">
                 <span className="text-ink-2">{t("Интервал")}</span>
                 <Select className="w-32" value={settings?.intervalMinutes ?? 15} onChange={(e) => patch({ intervalMinutes: Number(e.target.value) })}>
@@ -258,7 +258,7 @@ export function BackupsTab({ serverId }: { serverId: string }) {
               <thead className="sticky top-0 z-10 bg-raised text-[11px] tracking-wide text-ink-3 uppercase">
                 <tr>
                   {[t("Тип"), t("Дата и время"), t("Комментарий"), t("Содержимое"), t("Размер"), ''].map((h, i) => (
-                    <th key={i} className="border-b border-line px-3 py-2 font-semibold first:pl-4">
+                    <th key={i} className="border-b border-line px-3 py-2 font-semibold first:pl-4 last:sticky last:right-0 last:bg-raised">
                       {h}
                     </th>
                   ))}
@@ -288,7 +288,7 @@ export function BackupsTab({ serverId }: { serverId: string }) {
                       {b.serverVersion && <span className="ml-1 text-ink-3">· {b.serverVersion}</span>}
                     </td>
                     <td className="border-b border-line-soft px-3 py-2 tabular-nums">{formatBytes(b.size)}</td>
-                    <td className="border-b border-line-soft px-3 py-2">
+                    <td className="sticky right-0 border-b border-line-soft bg-panel px-3 py-2">
                       <div className="flex justify-end gap-1.5">
                         <Button size="sm" icon={<ArchiveRestore className="size-3.5" />} onClick={() => void restore(b)}>
                           {t("Восстановить")}

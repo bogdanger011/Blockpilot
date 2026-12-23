@@ -15,6 +15,13 @@ describe('known crashes', () => {
     ['frozen tick', 'A single server tick took 60.00 seconds (should be max 0.05)\nConsidering it to be crashed, server will forcibly shutdown.', /завис/],
     ['world locked', 'java.io.IOException: The directory is already locked', /занят другой программой/],
     ['disk full', 'java.io.IOException: No space left on device', /место на диске/],
+    [
+      'broken mod on Fabric',
+      "[main/ERROR]: Incompatible mods found!\nnet.fabricmc.loader.impl.FormattedException: Mod discovery failed!\nCaused by: java.lang.RuntimeException: Error analyzing [C:\\Мои документы\\Сервер (1)\\mods\\битый мод.jar]: java.util.zip.ZipException: zip END header not found",
+      /^Повреждён файл битый мод\.jar$/
+    ],
+    ['JVM flag', "Unrecognized VM option 'NoSuchFlag'\nError: Could not create the Java Virtual Machine.\nError: A fatal exception has occurred. Program will exit.", /NoSuchFlag/],
+    ['too much memory', 'Error occurred during initialization of VM\nCould not reserve enough space for 943718400KB object heap', /^Компьютеру не хватило памяти/],
     ['broken jar', 'java.util.zip.ZipException: zip END header not found', /Повреждён файл/]
   ])('%s', (_name, log, title) => {
     expect(diagnoseLog(log)?.title).toMatch(title)

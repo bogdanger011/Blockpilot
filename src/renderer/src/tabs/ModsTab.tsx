@@ -187,7 +187,7 @@ export function ModsTab({ serverId }: { serverId: string }) {
               <thead className="sticky top-0 z-10 bg-raised text-[11px] tracking-wide text-ink-3 uppercase">
                 <tr>
                   {[t("Мод"), t("Версия"), t("Загрузчик"), t("Файл"), t("Размер"), t("Включён"), ''].map((h, i) => (
-                    <th key={i} className="border-b border-line px-3 py-2 font-semibold first:pl-4">
+                    <th key={i} className={cx('border-b border-line px-3 py-2 font-semibold first:pl-4', i === 3 && 'max-[1280px]:hidden')}>
                       {h}
                     </th>
                   ))}
@@ -203,7 +203,7 @@ export function ModsTab({ serverId }: { serverId: string }) {
                           <ModIcon mod={m} />
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 font-semibold">
-                              <span className="truncate">{m.name}</span>
+                              <span className="truncate" title={`${m.folder}/${m.fileName}`}>{m.name}</span>
                               {m.update && (
                                 <Badge tone="green" title={t("Доступно {0}", m.update.versionNumber)}>
                                   <ArrowUpCircle className="size-3" /> {m.update.versionNumber}
@@ -220,7 +220,7 @@ export function ModsTab({ serverId }: { serverId: string }) {
                       <td className="border-b border-line-soft px-3 py-2">
                         <Badge tone={LOADER_TONE[m.loader]}>{m.loader}</Badge>
                       </td>
-                      <td className="max-w-[220px] truncate border-b border-line-soft px-3 py-2 font-mono text-[11px] text-ink-3" title={`${m.folder}/${m.fileName}`}>
+                      <td className="max-w-[220px] truncate max-[1280px]:hidden border-b border-line-soft px-3 py-2 font-mono text-[11px] text-ink-3" title={`${m.folder}/${m.fileName}`}>
                         {m.folder}/{m.fileName}
                       </td>
                       <td className="border-b border-line-soft px-3 py-2 text-ink-2 tabular-nums">{formatBytes(m.size)}</td>

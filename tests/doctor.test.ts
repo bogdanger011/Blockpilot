@@ -92,12 +92,31 @@ describe('checkMods', () => {
     expect(issues.map((i) => i.kind).sort()).toEqual(['duplicate', 'version'])
     expect(issues.find((i) => i.kind === 'version')).toMatchObject({ modId: 'minecraft', severity: 'error', files: ['old.jar'] })
   })
+  it('Fabric skips a bundled library that does not fit, so it is no reason to block the start', () => {
+    // Nyf's Spiders 3.0.2: made for 1.21.1, carries forgeconfigapiport for 1.21
+    const mods = (needs: Record<string, string[]>) => [
+      decl('nyfsspiders', '3.0.2', { minecraft: ['1.21.1'], ...needs }),
+      decl('forgeconfigapiport', '21.0.0', { minecraft: ['1.21'] }, { nested: true, file: 'nyfsspiders.jar' })
+    ]
+    expect(checkMods(mods({}), 'fabric', '1.21.1')).toEqual([])
+    // asked for by a mod, it must load: that is a real problem
+    expect(checkMods(mods({ forgeconfigapiport: ['*'] }), 'fabric', '1.21.1')).toHaveLength(1)
+  })
   it('ignores client-only mods (the loader does not load them on a server)', () => {
     expect(checkMods([decl('sodium', '0.6', { something_client: ['*'] }, { environment: 'client' })], 'fabric', '1.21.1')).toEqual([])
   })
 })
 
 describe('crash log diagnosis', () => {
+  it('names the mod whose data stopped the start', () => {
+    const log = `[main/WARN]: Failed to load datapacks, can't proceed with server load. You can either fix your datapacks or reset to vanilla with --safeMode
+java.util.concurrent.ExecutionException: java.lang.ArrayIndexOutOfBoundsException: Index 0 out of bounds for length 0
+\tat java.base/java.util.concurrent.CompletableFuture.reportGet(CompletableFuture.java:396) ~[?:?]
+\tat knot//net.minecraft.class_1863.method_20705(class_1863.java:72)
+\tat knot//wraith.alloyforgery.recipe.AlloyForgeRecipe.bind(AlloyForgeRecipe.java:91)`
+    expect(diagnoseLog(log, undefined, ['fabric-api', 'alloy_forgery'])).toMatchObject({ title: expect.stringContaining('alloy_forgery'), suspects: ['alloy_forgery'] })
+    expect(diagnoseLog(log)!.title).toMatch(/данных мода или датапака/)
+  })
   it('understands the Fabric "Incompatible mods found" block', () => {
     const log = `[main/ERROR]: Incompatible mods found!
 	 - Mod 'Archers (RPG Series)' (archers) 3.1.3+1.21.1 requires any version of structure_pool_api, which is missing!
