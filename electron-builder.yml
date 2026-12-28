@@ -26,6 +26,8 @@ electronFuses:
   enableNodeCliInspectArguments: false
   enableEmbeddedAsarIntegrityValidation: true
   onlyLoadAppFromAsar: true
+  # flipping the fuses breaks the ad-hoc signature that Apple Silicon requires: sign again afterwards
+  resetAdHocDarwinSignature: true
 # Auto-update source. Builds upload into a draft; the Release workflow publishes it once every platform's
 # files (latest*.yml included) are attached, so installed apps never see a release without its update metadata.
 publish:
