@@ -13,28 +13,32 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx electron-vite build && npm run server:build
-      - run: npx electron-builder --mac --publish never
+      - run: npx electron-builder --mac dir --x64 --arm64 --publish never -c.electronFuses.resetAdHocDarwinSignature=true
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      - name: Inspect new and published builds
-        run: |
-          ls -la release
-          curl -fsSL -o /tmp/old.zip https://github.com/bogdanger011/Blockpilot/releases/download/v1.8.3/BlockPilot-1.8.3-mac-arm64.zip
-          mkdir -p /tmp/old /tmp/na /tmp/nx
-          ditto -xk /tmp/old.zip /tmp/old
-          ditto -xk release/*-mac-arm64.zip /tmp/na
-          ditto -xk release/*-mac-x64.zip /tmp/nx
-          for d in old na nx; do
-            echo "=== $d"; app=/tmp/$d/BlockPilot.app
-            file "$app/Contents/MacOS/BlockPilot"
-            codesign -dv "$app/Contents/MacOS/BlockPilot" 2>&1 | head -8 || true
-            codesign --verify --verbose=2 "$app/Contents/MacOS/BlockPilot" 2>&1 || true
-            codesign --verify --deep --verbose=2 "$app" 2>&1 || true
-            fw="$app/Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework"
-            codesign --verify --verbose=2 "$fw" 2>&1 || true
-            find "$app" -name '*.node' -exec file {} +
+      - run: |
+          for a in mac mac-arm64; do codesign --verify --deep --strict --verbose=2 release/$a/BlockPilot.app 2>&1 || true; done
+          release/mac/BlockPilot.app/Contents/MacOS/BlockPilot > /tmp/run.log 2>&1 & pid=$!
+          sleep 15; if kill -0 $pid 2>/dev/null; then echo "x64: running after 15 s"; kill $pid; else echo "x64: exited early"; fi
+          ditto -ck --sequesterRsrc --keepParent release/mac-arm64/BlockPilot.app arm.zip
+      - uses: actions/upload-artifact@v5
+        with:
+          name: arm
+          path: arm.zip
+          retention-days: 1
+  launch-arm64:
+    needs: package
+    runs-on: macos-15
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: arm
+      - run: |
+          curl -fsSL -o old.zip https://github.com/bogdanger011/Blockpilot/releases/download/v1.8.3/BlockPilot-1.8.3-mac-arm64.zip
+          for v in old arm; do
+            ditto -xk $v.zip $v
+            $v/BlockPilot.app/Contents/MacOS/BlockPilot > $v.log 2>&1 & pid=$!
+            sleep 15
+            if kill -0 $pid 2>/dev/null; then echo "RESULT $v: running after 15 s"; kill $pid; else rc=0; wait $pid || rc=$?; echo "RESULT $v: exited, code $rc"; fi
+            tail -5 $v.log
           done
-          echo "=== launch x64"
-          /tmp/nx/BlockPilot.app/Contents/MacOS/BlockPilot > /tmp/run.log 2>&1 & pid=$!
-          sleep 15; if kill -0 $pid 2>/dev/null; then echo "still running after 15 s"; kill $pid; else echo "exited early"; fi
-          tail -20 /tmp/run.log
